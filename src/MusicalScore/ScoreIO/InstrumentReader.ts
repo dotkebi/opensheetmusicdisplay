@@ -1536,6 +1536,8 @@ export class InstrumentReader {
           symbolEnum = RhythmSymbolEnum.COMMON;
         } else if (symbolAttribute.value === "cut") {
           symbolEnum = RhythmSymbolEnum.CUT;
+        } else if (symbolAttribute.value === "single-number") {
+          symbolEnum = RhythmSymbolEnum.SINGLE_NUMBER;
         }
       }
 

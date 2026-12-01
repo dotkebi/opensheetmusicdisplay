@@ -112,4 +112,6 @@ export enum RhythmSymbolEnum {
     NONE = 0,
     COMMON = 1,
     CUT = 2,
+    /** MusicXML `<time symbol="single-number">`: only the numerator is drawn (the "2" of 18th-century prints). */
+    SINGLE_NUMBER = 3,
 }

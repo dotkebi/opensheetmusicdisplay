@@ -2063,6 +2063,10 @@ export class VexFlowConverter {
             case RhythmSymbolEnum.CUT:
                 timeSpec = "C|";
                 break;
+            case RhythmSymbolEnum.SINGLE_NUMBER:
+                // no denominator: the VexFlowPatch TimeSignature centers the lone numerator on the staff
+                timeSpec = (rhythm.NumeratorGroups?.join("+") ?? rhythm.Rhythm.Numerator).toString();
+                break;
             default:
         }
         return new VF.TimeSignature(timeSpec);
