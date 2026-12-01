@@ -10,6 +10,12 @@ import { Glyph } from './glyph';
 import { StaveModifier } from './stavemodifier';
 
 const assertIsValidFraction = (timeSpec) => {
+  // VexflowPatch: a lone numerator (MusicXML <time symbol="single-number">), e.g. "2"
+  if (/^\d+(?:\+\d+)*$/.test(timeSpec) &&
+      timeSpec.split('+').every(number => Number.isSafeInteger(Number(number)) && Number(number) > 0)) {
+    return;
+  }
+
   const numbers = timeSpec.split('/').filter(number => number !== '');
 
   if (numbers.length !== 2) {
@@ -86,7 +92,7 @@ export class TimeSignature extends StaveModifier {
       assertIsValidFraction(timeSpec);
     }
 
-    const [topDigits, botDigits] = timeSpec
+    const [topDigits, botDigits = []] = timeSpec
       .split('/')
       .map(number => number.split(''));
 
@@ -133,6 +139,8 @@ export class TimeSignature extends StaveModifier {
     const botStartX = (width - botWidth) / 2.0;
 
     const that = this;
+    // VexflowPatch: a lone numerator (no bottom digits) is centered between the two rows, i.e. on the staff's middle
+    const topLineOf = () => (botDigits.length === 0 ? (that.topLine + that.bottomLine) / 2 : that.topLine);
     glyph.renderToStave = function renderToStave(x) {
       let start_x = x + topStartX;
       for (let i = 0; i < this.topGlyphs.length; ++i) {
@@ -142,7 +150,7 @@ export class TimeSignature extends StaveModifier {
           glyph.metrics.outline,
           glyph.scale,
           start_x + glyph.x_shift,
-          this.stave.getYForLine(that.topLine)
+          this.stave.getYForLine(topLineOf())
         );
         start_x += glyph.getMetrics().width;
       }
