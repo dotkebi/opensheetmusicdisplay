@@ -14,7 +14,9 @@ import { TestUtils } from "../../Util/TestUtils";
  * - below: I solo violin m233, the slur under C5-F#4-A4, stems up, ran through the F#4, whose head rests on the bottom
  *   line (also III flute 2 m393, C5-F#4-G4).
  * - below, far out: I solo violin m105, the slur under C5/A5 - A3/D4 - C5/A5, stems up, through the chord, as the curve
- *   can't go that deep between ends at the C5s; its ends go down to the chord instead (GraphicalSlur.retryWithEndsOutward()).
+ *   can't go that deep between ends at the C5s; its ends go down to the chord and it wraps it in a short round arc instead
+ *   (GraphicalSlur.retryWithEndsOutward()). Not in an arc held that shallow that it grazes a note, though: m214, the slur
+ *   over D5-D6-C#6-B5-A5-G5-G4-F#4 sixteenths, stems down, its top note next to its start, moved its ends up (in the app).
  * Same as osmd-dart test/slur_inside_staff_notes_test.dart.
  */
 describe("Slur over the notes inside the staff between its ends", () => {
@@ -71,10 +73,21 @@ describe("Slur over the notes inside the staff between its ends", () => {
     const underChord: string = score(c5a5("", b("begin", "begin")) + c5a5(start("below"), b("continue", "continue")) +
         chordOf(sixteenth("A", 3), sixteenth("D", 4), "", b("continue", "continue")) + c5a5(stop, b("end", "end")) +
         fourC5A5 + fourC5A5 + fourC5A5, 4);
+    /** I m214, solo violin: D6, the slur above from D5 over D6-C#6-B5-A5-G5-G4 to F#4 (and D4-F#4-A4), sixteenths, stems down
+     *  to the G4 */
+    const sixteenthStem: (step: string, alter: number, octave: number, stem: string, beams: string, slur?: string) => string =
+        (step, alter, octave, stem, beams, slur = "") => note(step, alter, octave, "16th", 2, stem, slur, beams);
+    const overRun: string = score(sixteenthStem("D", 0, 6, "down", b("begin", "begin")) +
+        sixteenthStem("D", 0, 5, "down", b("continue", "continue"), start("above")) +
+        sixteenthStem("D", 0, 6, "down", b("continue", "continue")) + sixteenthStem("C", 1, 6, "down", b("end", "end")) +
+        sixteenthStem("B", 0, 5, "down", b("begin", "begin")) + sixteenthStem("A", 0, 5, "down", b("continue", "continue")) +
+        sixteenthStem("G", 0, 5, "down", b("continue", "continue")) + sixteenthStem("G", 0, 4, "down", b("end", "end")) +
+        sixteenthStem("F", 1, 4, "up", b("begin", "begin"), stop) + sixteenthStem("D", 0, 4, "up", b("continue", "continue")) +
+        sixteenthStem("F", 1, 4, "up", b("continue", "continue")) + sixteenthStem("A", 0, 4, "up", b("end", "end")), 3);
 
-    async function slurOf(xml: string): Promise<GraphicalSlur> {
+    async function slurOf(xml: string, width: number = 1000): Promise<GraphicalSlur> {
         const div: HTMLElement = TestUtils.getDivElement(document);
-        div.style.width = "1000px";
+        div.style.width = `${width}px`;
         const osmd: OpenSheetMusicDisplay = new OpenSheetMusicDisplay(div, { autoResize: false, backend: "svg" });
         await osmd.load(xml);
         osmd.render();
@@ -121,14 +134,38 @@ describe("Slur over the notes inside the staff between its ends", () => {
         expect(curve, `the curve under the F#4 is at ${curve}, its notehead's bottom at ${noteY}`).to.be.greaterThan(noteY + 0.2);
     });
 
-    it("goes under the chord far below its ends with its ends moved down, in a shallow arc (slur below, stems up)", async () => {
+    it("wraps the chord far below its ends in a short round arc, its ends moved down (slur below, stems up)", async () => {
         const slur: GraphicalSlur = await slurOf(underChord);
         const { curve, noteY } = curveOver(slur, slur.staffEntries[1], false);
         expect(noteY, "the A3's bottom").to.be.closeTo(6.5, 0.01);
-        expect(curve, `the curve under the chord is at ${curve}, the A3's bottom at ${noteY}`).to.be.greaterThan(noteY + 0.2);
-        // the ends went down to the chord, so the arc beyond them is shallow, not a deep U from the C5s
-        const ends: number = Math.min(slur.bezierStartPt.y, slur.bezierEndPt.y);
-        expect(ends, "the ends' y").to.be.greaterThan(noteY - 1.5);
-        expect(curve - ends, "the arc's depth beyond the ends").to.be.lessThan(1.5);
+        // as in Eulenburg's print: the ends a little past the noteheads' middle (0.5 over their bottom), the curve's lowest
+        // point 0.8 to 1 space under the notehead, the notehead SlurNoteHeadYOffset plus the curve's thickness off, a round
+        // arc (steep tangents at its ends, alike), not a flat line under the chord. Same ranges as osmd-dart's test.
+        const shape: string = `ends ${slur.bezierStartPt.y}, ${slur.bezierEndPt.y}; over the note ${curve}; the A3's bottom ${noteY}`;
+        for (const end of [slur.bezierStartPt.y, slur.bezierEndPt.y]) {
+            expect(noteY - end, `the end over the A3's bottom: ${shape}`).to.be.within(0.1, 0.4);
+        }
+        expect(curve - noteY, `the curve under the A3: ${shape}`).to.be.within(0.6, 0.85);
+        let lowest: number = -Infinity;
+        for (let i: number = 0; i <= 400; i++) {
+            lowest = Math.max(lowest, slur.calculateCurvePointAtIndex(i / 400).y);
+        }
+        expect(lowest - noteY, `the curve's lowest point under the A3's bottom: ${shape}`).to.be.within(0.7, 1);
+        const angle: (end: PointF2D, control: PointF2D) => number = (end, control) =>
+            Math.atan2(Math.abs(control.y - end.y), Math.abs(control.x - end.x)) * 180 / Math.PI;
+        const [startAngle, endAngle] = [angle(slur.bezierStartPt, slur.bezierStartControlPt), angle(slur.bezierEndPt, slur.bezierEndControlPt)];
+        expect(Math.min(startAngle, endAngle), `the tangents at the ends: ${startAngle}, ${endAngle}`).to.be.at.least(35);
+        expect(Math.abs(startAngle - endAngle), `the tangents at the ends: ${startAngle}, ${endAngle}`).to.be.lessThan(2);
+    });
+
+    it("does not graze the top note near its start in a shallow arc (slur above, stems down)", async () => {
+        // narrow, as in the score. The app moves the ends up to the D6 here, and an arc no deeper than endsOutwardArcMaxDepth
+        // over them came 0.19 near it; the curve it had passes it 0.5 off. This curve, its ends at the D5 and the F#4, 0.3
+        // off. Same as osmd-dart's test.
+        const slur: GraphicalSlur = await slurOf(overRun, 600);
+        const { curve, noteY } = curveOver(slur, slur.staffEntries[1], true);
+        expect(noteY, "the D6's top").to.be.closeTo(-3, 0.01);
+        expect(noteY - curve, `the curve over the D6 at ${curve}, ends ${slur.bezierStartPt.y}, ${slur.bezierEndPt.y}`)
+            .to.be.greaterThan(0.25);
     });
 });
