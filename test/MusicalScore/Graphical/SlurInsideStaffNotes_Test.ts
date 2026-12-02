@@ -13,6 +13,8 @@ import { TestUtils } from "../../Util/TestUtils";
  *   C#5-E5-C#5-B4 thirty-seconds through the E5, whose head touches the top line.
  * - below: I solo violin m233, the slur under C5-F#4-A4, stems up, ran through the F#4, whose head rests on the bottom
  *   line (also III flute 2 m393, C5-F#4-G4).
+ * - below, far out: I solo violin m105, the slur under C5/A5 - A3/D4 - C5/A5, stems up, through the chord, as the curve
+ *   can't go that deep between ends at the C5s; its ends go down to the chord instead (GraphicalSlur.retryWithEndsOutward()).
  * Same as osmd-dart test/slur_inside_staff_notes_test.dart.
  */
 describe("Slur over the notes inside the staff between its ends", () => {
@@ -55,6 +57,20 @@ describe("Slur over the notes inside the staff between its ends", () => {
         note("A", 0, 4, "16th", 2, "up", stop, b("continue", "begin")) +
         "<note><rest/><duration>1</duration><voice>1</voice><type>32nd</type></note>" +
         note("A", 0, 4, "32nd", 1, "up", "", b("end", "end", "backward hook")), 2);
+
+    /** I m105, solo violin: C5/A5 sixteenths, stems up, the slur below from the second over an A3/D4 chord to the fourth */
+    const chordOf: (low: string, high: string, slur: string, beams: string) => string = (low, high, slur, beams) =>
+        low.replace("</type>", `</type><stem>up</stem>${beams}${slur ? `<notations>${slur}</notations>` : ""}`) +
+        high.replace("<note>", "<note><chord/>").replace("</type>", "</type><stem>up</stem>");
+    const sixteenth: (step: string, octave: number) => string = (step, octave) =>
+        `<note><pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>2</duration><voice>1</voice><type>16th</type></note>`;
+    const c5a5: (slur: string, beams: string) => string = (slur, beams) => chordOf(sixteenth("C", 5), sixteenth("A", 5), slur, beams);
+    const fourC5A5: string = c5a5("", b("begin", "begin")) + c5a5("", b("continue", "continue")) +
+        c5a5("", b("continue", "continue")) + c5a5("", b("end", "end"));
+    // (and three more beats of C5/A5 sixteenths, so that it is as narrow as in the score)
+    const underChord: string = score(c5a5("", b("begin", "begin")) + c5a5(start("below"), b("continue", "continue")) +
+        chordOf(sixteenth("A", 3), sixteenth("D", 4), "", b("continue", "continue")) + c5a5(stop, b("end", "end")) +
+        fourC5A5 + fourC5A5 + fourC5A5, 4);
 
     async function slurOf(xml: string): Promise<GraphicalSlur> {
         const div: HTMLElement = TestUtils.getDivElement(document);
@@ -103,5 +119,16 @@ describe("Slur over the notes inside the staff between its ends", () => {
         const { curve, noteY } = curveOver(slur, slur.staffEntries[1], false);
         expect(noteY).to.be.closeTo(4, 0.01);
         expect(curve, `the curve under the F#4 is at ${curve}, its notehead's bottom at ${noteY}`).to.be.greaterThan(noteY + 0.2);
+    });
+
+    it("goes under the chord far below its ends with its ends moved down, in a shallow arc (slur below, stems up)", async () => {
+        const slur: GraphicalSlur = await slurOf(underChord);
+        const { curve, noteY } = curveOver(slur, slur.staffEntries[1], false);
+        expect(noteY, "the A3's bottom").to.be.closeTo(6.5, 0.01);
+        expect(curve, `the curve under the chord is at ${curve}, the A3's bottom at ${noteY}`).to.be.greaterThan(noteY + 0.2);
+        // the ends went down to the chord, so the arc beyond them is shallow, not a deep U from the C5s
+        const ends: number = Math.min(slur.bezierStartPt.y, slur.bezierEndPt.y);
+        expect(ends, "the ends' y").to.be.greaterThan(noteY - 1.5);
+        expect(curve - ends, "the arc's depth beyond the ends").to.be.lessThan(1.5);
     });
 });

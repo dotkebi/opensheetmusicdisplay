@@ -23,6 +23,7 @@ import { MusicSystem } from "./MusicSystem";
 import { unitInPixels } from "./VexFlow/VexFlowMusicSheetDrawer";
 import { Note } from "../VoiceData/Note";
 import { Tie } from "../VoiceData/Tie";
+import { Voice } from "../VoiceData/Voice";
 import Vex from "vexflow";
 import VF = Vex.Flow;
 
@@ -148,6 +149,9 @@ export class GraphicalSlur extends GraphicalCurve {
     private endPastAccidentals: EndPastAccidentals;
     /** While calculateCurve() calculates the curve again over the measure numbers it ran into, see retryPastMeasureNumbers(). */
     private pastMeasureNumbers: PastMeasureNumbers;
+    /** While calculateCurve() calculates the curve again with its ends moved out, the y they go out to at least, see
+     *  retryWithEndsOutward(). */
+    private endsOutwardTo: number;
 
     /**
      * Compares the timespan of two Graphical Slurs
@@ -311,6 +315,9 @@ export class GraphicalSlur extends GraphicalCurve {
         if (this.placement === PlacementEnum.Above) {
             startY -= rules.SlurNoteHeadYOffset;
             endY -= rules.SlurNoteHeadYOffset;
+            if (this.endsOutwardTo !== undefined) { // see retryWithEndsOutward()
+                [startY, endY] = [Math.min(startY, this.endsOutwardTo), Math.min(endY, this.endsOutwardTo)];
+            }
             if (!slurStartNote) {
                 startY = this.outsideContinuedPieces(staffLine, startX, startY, rules, true);
             }
@@ -504,7 +511,8 @@ export class GraphicalSlur extends GraphicalCurve {
                 this.retryPastArticulationsOutside(rules, passedClose) ||
                 this.retryPastEndFingerings(rules, slurStartNote, slurEndNote, startUpperRight.x, endUpperLeft.x) ||
                 this.retryPastBesideFingerings(rules, staffLine, beside, startUpperRight.x, endUpperLeft.x) ||
-                this.retryPastEndAccidentals(rules, slurEndNote)) {
+                this.retryPastEndAccidentals(rules, slurEndNote) ||
+                this.retryWithEndsOutward(rules, slurStartNote, slurEndNote, headToHead)) {
                 return;
             }
             if (rules.SlurPlacesArticulationsOutside) {
@@ -536,6 +544,9 @@ export class GraphicalSlur extends GraphicalCurve {
         } else {
             startY += rules.SlurNoteHeadYOffset;
             endY += rules.SlurNoteHeadYOffset;
+            if (this.endsOutwardTo !== undefined) { // see retryWithEndsOutward()
+                [startY, endY] = [Math.max(startY, this.endsOutwardTo), Math.max(endY, this.endsOutwardTo)];
+            }
             if (!slurStartNote) {
                 startY = this.outsideContinuedPieces(staffLine, startX, startY, rules, true);
             }
@@ -738,7 +749,8 @@ export class GraphicalSlur extends GraphicalCurve {
             if (this.retryPastArticulationsOutside(rules, passedClose) ||
                 this.retryPastEndFingerings(rules, slurStartNote, slurEndNote, startLowerRight.x, endLowerLeft.x) ||
                 this.retryPastBesideFingerings(rules, staffLine, beside, startLowerRight.x, endLowerLeft.x) ||
-                this.retryPastEndAccidentals(rules, slurEndNote)) {
+                this.retryPastEndAccidentals(rules, slurEndNote) ||
+                this.retryWithEndsOutward(rules, slurStartNote, slurEndNote, headToHead || between !== undefined)) {
                 return;
             }
             if (rules.SlurPlacesArticulationsOutside) {
@@ -2479,6 +2491,94 @@ export class GraphicalSlur extends GraphicalCurve {
             this.calculateCurve(rules);
         } finally {
             this.endPastAccidentals = past;
+        }
+        return true;
+    }
+
+    /** How far (in units) retryWithEndsOutward() moves an end out at most. */
+    public static readonly endsOutwardMaxShift: number = 4;
+
+    /**
+     * Calculates the curve again with its ends moved out (down for a slur below), if it still runs into a note between them:
+     * the curve can't go deeper than its steepest tangents allow (SlurTangentMaxAngle, see getRaisedControlPoints()), so
+     * over a short slur it fell short of a note far out between its ends and ran through it (Tchaikovsky, Violin Concerto
+     * Op.35 I, solo violin m105: the slur below from C5/A5 over the A3/D4 chord to C5/A5, stems up, through the D4 and A3).
+     * Not a deep U from the noteheads either: as engravers do (Eulenburg's print there), the ends go out to the note and the
+     * slur makes a shallow arc beyond it (user decision 2026-12-02). Both ends go out level with the notes' far edge (the
+     * arc then clears it), an end already that far out stays, and no end goes further than endsOutwardMaxShift.
+     * Only for a note the curve runs into that is out beyond both ends: one between their levels, as in a scale under a slur
+     * from its lowest note, the curve reaches by its slope (moving the ends out to it parted the slur from its notes in the
+     * solo violin's scales of Op.35 I).
+     * The slur's voice's notes between the ends only (their voice entries' far edges, stems included): not another voice's,
+     * which a slur between the voices keeps to (Mozart K.191 II m195 LH), and not the rest of the sky or bottom
+     * line: other ink there, e.g. what the bottom line holds under a beamed passage with its stems up (Op.35 I, violin I
+     * m33), the curve already goes around as far as it can, and it isn't the slur's to go out to.
+     * Only a slur from a note to a note in this staffline, not between voices, staves or grace notes.
+     * @returns Whether the curve was calculated again (and added to the sky or bottom line), so there is nothing left to do.
+     */
+    private retryWithEndsOutward(rules: EngravingRules, startNote: GraphicalNote, endNote: GraphicalNote, skip: boolean): boolean {
+        if (this.endsOutwardTo !== undefined || skip || !startNote || !endNote || this.graceStart || this.graceEnd ||
+            this.isCrossStaffPiece || this.crossStaffCurve || this.isVoltaPiece || this.pieceSide !== undefined) {
+            return false;
+        }
+        const outward: number = this.placement === PlacementEnum.Above ? -1 : 1;
+        const [startX, endX] = [this.bezierStartPt.x, this.bezierEndPt.x];
+        const between: PointF2D[] = [];
+        const voice: Voice = startNote.sourceNote.ParentVoiceEntry.ParentVoice;
+        for (const entry of this.staffEntries.slice(1, -1)) {
+            const entryX: number = entry.parentMeasure.PositionAndShape.RelativePosition.x + entry.PositionAndShape.RelativePosition.x;
+            for (const voiceEntry of entry.graphicalVoiceEntries) {
+                if (voiceEntry.parentVoiceEntry.ParentVoice !== voice ||
+                    voiceEntry.notes.every(note => note.sourceNote.isRest() || !note.sourceNote.PrintObject)) {
+                    continue;
+                }
+                const box: BoundingBox = voiceEntry.PositionAndShape;
+                const y: number = box.RelativePosition.y + (outward < 0 ? box.BorderTop : box.BorderBottom);
+                for (const x of [entryX + box.RelativePosition.x + box.BorderLeft, entryX + box.RelativePosition.x + box.BorderRight]) {
+                    if (x > startX && x < endX) {
+                        between.push(new PointF2D(x, y));
+                    }
+                }
+            }
+        }
+        if (between.length === 0) {
+            return false;
+        }
+        // the curve at the ink: sampled, x grows along it (the control points are between the ends in x)
+        const samples: PointF2D[] = [];
+        for (let i: number = 0; i <= 200; i++) {
+            samples.push(i < 200 ? this.calculateCurvePointAtIndex(i / 200) : this.bezierEndPt);
+        }
+        const startY: number = this.bezierStartPt.y;
+        const endY: number = this.bezierEndPt.y;
+        let index: number = 0;
+        let farthest: number = -Infinity; // of the notes the curve runs into, outward
+        for (const point of between.slice().sort((a, b) => a.x - b.x)) {
+            while (index < samples.length - 2 && samples[index + 1].x < point.x) {
+                index++;
+            }
+            const [a, b] = [samples[index], samples[index + 1]];
+            const curveY: number = b.x === a.x ? a.y : a.y + (point.x - a.x) / (b.x - a.x) * (b.y - a.y);
+            // the curve's ink (half its thickness) on the note
+            if ((point.y - curveY) * outward + GraphicalSlur.thickness / 2 > 0.05) {
+                farthest = Math.max(farthest, point.y * outward);
+            }
+        }
+        // only a note out beyond both ends, see above
+        if (farthest <= Math.max(startY * outward, endY * outward)) {
+            return false;
+        }
+        const to: number = farthest * outward;
+        const limit: number = Math.min(startY * outward, endY * outward) + GraphicalSlur.endsOutwardMaxShift;
+        const level: number = Math.min(to * outward, limit) * outward;
+        if ((level - startY) * outward <= 0.01 && (level - endY) * outward <= 0.01) {
+            return false; // out there already
+        }
+        this.endsOutwardTo = level;
+        try {
+            this.calculateCurve(rules);
+        } finally {
+            this.endsOutwardTo = undefined;
         }
         return true;
     }
