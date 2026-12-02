@@ -68,6 +68,15 @@ export class SourceMeasure {
     public endingBarlineFermatas: BarlineFermata[] = [];
     /** Whether the MusicXML says to print a new system (line break). See OSMDOptions.newSystemFromXML */
     public printNewSystemXml: boolean = false;
+    /** A <print><part-abbreviation-display> in this measure, by Instrument.Id: the abbreviation the systems show from here
+     *  on (Tchaikovsky Op.35 I m114 "Fg", then "Fg." again), undefined for print-object="no". Same as osmd-dart. */
+    public PartAbbreviationDisplays: Map<number, string | undefined> = new Map<number, string | undefined>();
+    /** The key and time signatures read after the last note of the piece's last measure, by global staff index: drawn
+     *  after its final barline as the courtesy signs of what follows (Tchaikovsky Op.35 II m119, the D major and 2/4 of
+     *  the attacca finale; decision 2026-12-02, which parts from upstream PR #1890 drawing the key before the barline).
+     *  Only the last measure has them. Same as osmd-dart. */
+    public EndCourtesyKeys: Map<number, KeyInstruction> = new Map<number, KeyInstruction>();
+    public EndCourtesyRhythms: Map<number, RhythmInstruction> = new Map<number, RhythmInstruction>();
     /**
      * The staves (indices in the music sheet, Staff.idInMusicSheet) the MusicXML hides in this measure
      * (<staff-details print-object="no">, until a staff-details with print-object="yes"): a staff hidden in all measures of
