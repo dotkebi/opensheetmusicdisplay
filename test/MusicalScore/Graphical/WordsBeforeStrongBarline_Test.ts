@@ -11,9 +11,10 @@ import { MusicSheetCalculator } from "../../../src/MusicalScore/Graphical/MusicS
  * Words in a measure that ends with a repeat or final barline end before it (Couperin, Concerts royaux, 1722 review
  * N-R13): "fin." at the last beat before a backward repeat (II Echos m16) ran over the repeat sign, and
  * "au Rondeau pour finir." after the last note of the final measure, where a key change follows the note
- * (IV Forlane m60), was pushed left over the measure's first barline. Since 2026-12-02 the key after the last note of
- * the piece is a courtesy key after the final barline, and the words after that note go with it, after the barline
- * (EndCourtesy_Test.ts; Tchaikovsky Op.35 II m119). Same rule as osmd-dart (words_before_strong_barline_test.dart).
+ * (IV Forlane m60), was pushed left over the measure's first barline. The final measure is now wide enough for the
+ * words after its last note. The key after that note is a courtesy key after the final barline (decision 2026-12-02),
+ * but the words stay before the barline: only words with a positive default-x go after it (EndCourtesy_Test.ts; user
+ * decision 2026-12-03). Same rule as osmd-dart (words_before_strong_barline_test.dart).
  */
 describe("Words before a repeat or final barline", () => {
     let container: HTMLElement;
@@ -28,7 +29,7 @@ describe("Words before a repeat or final barline", () => {
         container.remove();
     });
 
-    it("end before a repeat barline; after the last note with a key after it, after the final barline", async () => {
+    it("end before the barline and after the measure's start", async () => {
         await osmd.load(TestUtils.getScore("test_words_before_strong_barline.musicxml"));
         osmd.render();
         const staffLine: StaffLine = osmd.GraphicSheet.MusicPages[0].MusicSystems[0].StaffLines[0];
@@ -40,6 +41,7 @@ describe("Words before a repeat or final barline", () => {
         }
         const cases: [string, number, SystemLinesEnum][] = [
             ["fin.", 1, SystemLinesEnum.DotsThinBold],
+            ["au Rondeau pour finir.", 2, SystemLinesEnum.ThinBold],
         ];
         for (const [text, measureIndex, style] of cases) {
             const label: BoundingBox = words.get(text);
@@ -53,11 +55,6 @@ describe("Words before a repeat or final barline", () => {
             expect(left, `"${text}" starts at ${left}, the measure at ${measure.RelativePosition.x}`)
                 .to.be.above(measure.RelativePosition.x);
         }
-        const rondeau: BoundingBox = words.get("au Rondeau pour finir.");
-        expect(rondeau).to.not.equal(undefined);
-        const extra: BoundingBox = staffLine.Measures[3].PositionAndShape;
-        expect(staffLine.Measures[3].IsExtraGraphicalMeasure, "the courtesy key after the final barline").to.equal(true);
-        expect(rondeau.RelativePosition.x + rondeau.BorderLeft, "the words start after the final barline")
-            .to.be.closeTo(extra.RelativePosition.x + MusicSheetCalculator.endWordsGap, 0.01);
+        expect(staffLine.Measures[3]?.IsExtraGraphicalMeasure, "the key after the last note, after the final barline").to.equal(true);
     });
 });

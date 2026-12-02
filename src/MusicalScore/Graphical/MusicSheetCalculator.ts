@@ -1588,13 +1588,16 @@ export abstract class MusicSheetCalculator {
 
     /** Whether the words of `multiExpression` go after the final barline: they are at the end of the piece's last measure
      *  `sourceMeasure`, which has a key or time read after its last note, drawn as courtesy signs after the final barline
-     *  (SourceMeasure.EndCourtesyKeys/EndCourtesyRhythms). The words belong to what follows, as the courtesy signs do
-     *  (Tchaikovsky Op.35 II m119: "Attacca subito" after the double barline, decision 2026-12-02). Same as osmd-dart. */
+     *  (SourceMeasure.EndCourtesyKeys/EndCourtesyRhythms), and their <words> has a positive default-x: written that far right
+     *  of the end of the measure, past its barline (Tchaikovsky Op.35 II m119: "Attacca subito" after the double barline,
+     *  decision 2026-12-02). Words there without it stay before the barline (Couperin, Concerts royaux IV Forlane m60
+     *  "au Rondeau pour finir.", 1722 review N-R13; user decision 2026-12-03). Same as osmd-dart.
+     *  Also gates trailingWordsMinimumWidth() and the system's end overhang (endWordsWidth()). */
     public static wordsAfterFinalBarline(sourceMeasure: SourceMeasure, multiExpression: MultiExpression): boolean {
         if (!sourceMeasure || (sourceMeasure.EndCourtesyKeys.size === 0 && sourceMeasure.EndCourtesyRhythms.size === 0)) {
             return false;
         }
-        return (multiExpression.MoodList.length > 0 || multiExpression.UnknownList.length > 0) &&
+        return multiExpression.UnknownList.some((e: UnknownExpression): boolean => (e.defaultXXml ?? 0) > 0) &&
             !multiExpression.Timestamp.lt(sourceMeasure.Duration);
     }
 

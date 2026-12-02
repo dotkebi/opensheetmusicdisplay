@@ -8,7 +8,9 @@ import { AbstractGraphicalExpression } from "../../../src/MusicalScore/Graphical
 import { GraphicalUnknownExpression } from "../../../src/MusicalScore/Graphical/GraphicalUnknownExpression";
 
 /** Key, time and words written after the last note of a piece announce what follows (the next movement, attacca): they
- *  are drawn after the final barline, as a courtesy at the end of a system (decision 2026-12-02; as osmd-dart). */
+ *  are drawn after the final barline, as a courtesy at the end of a system (decision 2026-12-02; as osmd-dart). The words
+ *  go there only with a positive default-x (user decision 2026-12-03; without it they stay before the barline, see
+ *  WordsBeforeStrongBarline_Test.ts). */
 describe("End courtesy after the final barline", (): void => {
     let div: HTMLElement;
     let osmd: OpenSheetMusicDisplay;
