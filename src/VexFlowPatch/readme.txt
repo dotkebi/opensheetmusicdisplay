@@ -137,6 +137,8 @@ getModifierStartXY(): add the note's x_shift for the positions ABOVE and BELOW t
 BEAMED_MIDDLE_VOICE: two voices with their stems the same way, the upper one beamed over the lower one's heads: keep the
   upper voice's stems (its beam sets them) and move it right of the lower voice, as vexflow 5, instead of shortening its
   stems to end above the lower heads, which the beam lengthened again through them (Bowen op. 22 m817)
+of two whole notes in unison staggered side by side, move right the one without articulations and ornaments when the other
+  has them, so that they stand over the left head (unisonWholeNoteToMoveRight(), Tchaikovsky Op.35 I m211)
 
 staverepetition.js (fixed vexflow 4):
 add TO_CODA enum to type() and draw()
