@@ -1,0 +1,107 @@
+import { expect } from "vitest";
+import { OpenSheetMusicDisplay } from "../../../src/OpenSheetMusicDisplay/OpenSheetMusicDisplay";
+import { GraphicalSlur } from "../../../src/MusicalScore/Graphical/GraphicalSlur";
+import { GraphicalStaffEntry } from "../../../src/MusicalScore/Graphical/GraphicalStaffEntry";
+import { BoundingBox } from "../../../src/MusicalScore/Graphical/BoundingBox";
+import { PointF2D } from "../../../src/Common/DataObjects/PointF2D";
+import { TestUtils } from "../../Util/TestUtils";
+
+/**
+ * The notes inside the staff between a slur's ends are obstacles to it, on the slur's side, as the sky and bottom lines
+ * don't hold them (Tchaikovsky, Violin Concerto Op.35, Eulenburg):
+ * - above: I solo violin m317, the slur over G#5-D5-D4 sixteenths, stems down, ran through the D5; m249, the one over
+ *   C#5-E5-C#5-B4 thirty-seconds through the E5, whose head touches the top line.
+ * - below: I solo violin m233, the slur under C5-F#4-A4, stems up, ran through the F#4, whose head rests on the bottom
+ *   line (also III flute 2 m393, C5-F#4-G4).
+ * Same as osmd-dart test/slur_inside_staff_notes_test.dart.
+ */
+describe("Slur over the notes inside the staff between its ends", () => {
+    function note(step: string, alter: number, octave: number, type: string, duration: number, stem: string, slur: string = "",
+                  beams: string = ""): string {
+        return `<note><pitch><step>${step}</step>${alter ? `<alter>${alter}</alter>` : ""}<octave>${octave}</octave></pitch>` +
+            `<duration>${duration}</duration><voice>1</voice><type>${type}</type><stem>${stem}</stem>${beams}` +
+            `${slur ? `<notations>${slur}</notations>` : ""}</note>`;
+    }
+
+    function score(notes: string, beats: number = 1): string {
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?><score-partwise version=\"4.0\">" +
+            "<part-list><score-part id=\"P1\"><part-name>Violin</part-name></score-part></part-list><part id=\"P1\">" +
+            `<measure number="1"><attributes><divisions>8</divisions><key><fifths>2</fifths></key><time><beats>${beats}</beats>` +
+            "<beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>" +
+            `${notes}</measure></part></score-partwise>`;
+    }
+
+    const start: (placement: string) => string = placement => `<slur type="start" number="1" placement="${placement}"/>`;
+    const stop: string = "<slur type=\"stop\" number=\"1\"/>";
+    const b: (...beams: string[]) => string = (...beams) => beams.map((beam, i) => `<beam number="${i + 1}">${beam}</beam>`).join("");
+    /** I m317: G#5-D5-D4 sixteenths (and a rest), stems down, slur above */
+    const overD5: string = score(note("G", 1, 5, "16th", 2, "down", start("above"), b("begin", "begin")) +
+        note("D", 0, 5, "16th", 2, "down", "", b("continue", "continue")) +
+        note("D", 0, 4, "16th", 2, "down", stop, b("end", "end")) +
+        "<note><rest/><duration>2</duration><voice>1</voice><type>16th</type></note>");
+    /** I m249: C#5-E5-C#5-B4 thirty-seconds, stems down, slur above (and a dotted eighth rest) */
+    const overE5: string = score(note("C", 1, 5, "32nd", 1, "down", start("above"), b("begin", "begin", "begin")) +
+        note("E", 0, 5, "32nd", 1, "down", "", b("continue", "continue", "continue")) +
+        note("C", 1, 5, "32nd", 1, "down", "", b("continue", "continue", "continue")) +
+        note("B", 0, 4, "32nd", 1, "down", stop, b("end", "end", "end")) +
+        "<note><rest/><duration>4</duration><voice>1</voice><type>eighth</type></note>");
+    /** I m233, solo violin: A4 eighth, C5 sixteenth, rest, C5 32nd, F#4 eighth, A4 sixteenth..., stems up, slur below from
+     *  the C5 32nd to the A4 */
+    const underFSharp4: string = score(note("A", 0, 4, "eighth", 4, "up", "", b("begin")) +
+        note("C", 0, 5, "16th", 2, "up", "", b("continue", "begin")) +
+        "<note><rest/><duration>1</duration><voice>1</voice><type>32nd</type></note>" +
+        note("C", 0, 5, "32nd", 1, "up", start("below"), b("end", "end", "backward hook")) +
+        note("F", 1, 4, "eighth", 4, "up", "", b("begin")) +
+        note("A", 0, 4, "16th", 2, "up", stop, b("continue", "begin")) +
+        "<note><rest/><duration>1</duration><voice>1</voice><type>32nd</type></note>" +
+        note("A", 0, 4, "32nd", 1, "up", "", b("end", "end", "backward hook")), 2);
+
+    async function slurOf(xml: string): Promise<GraphicalSlur> {
+        const div: HTMLElement = TestUtils.getDivElement(document);
+        div.style.width = "1000px";
+        const osmd: OpenSheetMusicDisplay = new OpenSheetMusicDisplay(div, { autoResize: false, backend: "svg" });
+        await osmd.load(xml);
+        osmd.render();
+        const slurs: GraphicalSlur[] = osmd.GraphicSheet.MusicPages[0].MusicSystems[0].StaffLines[0].GraphicalSlurs;
+        expect(slurs.length).to.equal(1);
+        return slurs[0];
+    }
+
+    /** The y of the curve nearest to the voice entry's notes over its box (the lowest point above, the highest below). */
+    function curveOver(slur: GraphicalSlur, entry: GraphicalStaffEntry, above: boolean): { curve: number, noteY: number } {
+        const box: BoundingBox = entry.graphicalVoiceEntries[0].PositionAndShape;
+        const left: number = entry.parentMeasure.PositionAndShape.RelativePosition.x + entry.PositionAndShape.RelativePosition.x +
+            box.RelativePosition.x + box.BorderLeft;
+        const right: number = left + box.BorderRight - box.BorderLeft;
+        let curve: number = above ? -Infinity : Infinity;
+        for (let i: number = 0; i <= 400; i++) {
+            const point: PointF2D = slur.calculateCurvePointAtIndex(i / 400);
+            if (point.x >= left && point.x <= right) {
+                curve = above ? Math.max(curve, point.y) : Math.min(curve, point.y);
+            }
+        }
+        expect(Number.isFinite(curve), "the curve passes over the note").to.equal(true);
+        const noteY: number = box.RelativePosition.y + (above ? box.BorderTop : box.BorderBottom);
+        return { curve, noteY };
+    }
+
+    it("goes over the D5 between the G#5 and the D4 (slur above, stems down)", async () => {
+        const slur: GraphicalSlur = await slurOf(overD5);
+        const { curve, noteY } = curveOver(slur, slur.staffEntries[1], true);
+        expect(curve, `the curve over the D5 is at ${curve}, its notehead's top at ${noteY}`).to.be.lessThan(noteY - 0.2);
+    });
+
+    it("goes over the E5 on the top line (slur above, stems down)", async () => {
+        const slur: GraphicalSlur = await slurOf(overE5);
+        const { curve, noteY } = curveOver(slur, slur.staffEntries[1], true);
+        expect(noteY).to.be.closeTo(0, 0.01);
+        expect(curve, `the curve over the E5 is at ${curve}, its notehead's top at ${noteY}`).to.be.lessThan(noteY - 0.2);
+    });
+
+    it("goes under the F#4 on the bottom line (slur below, stems up)", async () => {
+        const slur: GraphicalSlur = await slurOf(underFSharp4);
+        const { curve, noteY } = curveOver(slur, slur.staffEntries[1], false);
+        expect(noteY).to.be.closeTo(4, 0.01);
+        expect(curve, `the curve under the F#4 is at ${curve}, its notehead's bottom at ${noteY}`).to.be.greaterThan(noteY + 0.2);
+    });
+});

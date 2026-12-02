@@ -368,7 +368,8 @@ export class GraphicalSlur extends GraphicalCurve {
             endUpperLeft.y = endY;
 
             // SkyLinePointsList between firstStaffEntry startUpperRightPoint and lastStaffentry endUpperLeftPoint
-            points = headToHead ? [] : this.calculateTopPoints(startUpperRight, endUpperLeft, staffLine, skyBottomLineCalculator);
+            points = headToHead ? [] : this.calculateTopPoints(startUpperRight, endUpperLeft, staffLine, skyBottomLineCalculator,
+                                                                       new PointF2D(startX, startY), new PointF2D(endX, endY));
             const obstacles: PointF2D[] = this.getObstacles(points, skyBottomLineCalculator) // without the point added if there is none
                 .concat(this.articulationCorners, this.getMeasureNumberCorners(staffLine));
 
@@ -594,9 +595,12 @@ export class GraphicalSlur extends GraphicalCurve {
 
             // BottomLinePointsList between firstStaffEntry startLowerRightPoint and lastStaffentry endLowerLeftPoint
             points = headToHead ? [] : between ? GraphicalSlur.betweenVoicesPoints(between, startLowerRight.x, endLowerLeft.x) :
-                this.calculateBottomPoints(startLowerRight, endLowerLeft, staffLine, skyBottomLineCalculator);
-            // without the point added if there is none, nor the bare staff, which calculateBottomPoints() keeps
-            const obstacles: PointF2D[] = this.getObstacles(points.filter(point => point.y !== staffLine.BottomLineOffset),
+                this.calculateBottomPoints(startLowerRight, endLowerLeft, staffLine, skyBottomLineCalculator,
+                                           new PointF2D(startX, startY), new PointF2D(endX, endY));
+            // without the point added if there is none, nor the bare staff, which calculateBottomPoints() keeps (but the notes on
+            //   the staff's bottom line it adds, see addInsideStaffPoints())
+            const obstacles: PointF2D[] = this.getObstacles(points.filter(point => point.y !== staffLine.BottomLineOffset ||
+                                                                                   this.insideStaffPoints.has(point)),
                                                             skyBottomLineCalculator).concat(this.articulationCorners);
 
             if (points.length === 0) {
@@ -3014,8 +3018,11 @@ export class GraphicalSlur extends GraphicalCurve {
      * @param end
      * @param staffLine
      * @param skyBottomLineCalculator
+     * @param curveStart The curve's start point, see addInsideStaffPoints().
+     * @param curveEnd The curve's end point.
      */
-    private calculateTopPoints(start: PointF2D, end: PointF2D, staffLine: StaffLine, skyBottomLineCalculator: SkyBottomLineCalculator): PointF2D[] {
+    private calculateTopPoints(start: PointF2D, end: PointF2D, staffLine: StaffLine, skyBottomLineCalculator: SkyBottomLineCalculator,
+                               curveStart: PointF2D = start, curveEnd: PointF2D = end): PointF2D[] {
         const points: PointF2D[] = [];
         let startIndex: number = skyBottomLineCalculator.getRightIndexForPointX(start.x, staffLine.SkyLine.length);
         let endIndex: number = skyBottomLineCalculator.getLeftIndexForPointX(end.x, staffLine.SkyLine.length);
@@ -3035,8 +3042,57 @@ export class GraphicalSlur extends GraphicalCurve {
                 points.push(point);
             }
         }
+        // The staff's top line hides the ink inside the staff from the sky line, as the bottom line in
+        // calculateBottomPoints(): the notes between the ends, at the tops of their voice entries (noteheads and up stems),
+        // are obstacles where inside it, the top line included (an E5's head touches it). Without them a slur above ran
+        // through the noteheads inside the staff of the notes with their stems down between its ends (Tchaikovsky, Violin
+        // Concerto Op.35 I, solo violin m317, m319: the slur over G#5-D5-D4 sixteenths through the D5; m249: the one over
+        // C#5-E5-C#5-B4 thirty-seconds through the E5). Same as osmd-dart.
+        this.addInsideStaffPoints(points, start.x, end.x, curveStart, curveEnd, staffLine, true);
 
         return points;
+    }
+
+    /** The voice entry points calculateTopPoints() and calculateBottomPoints() add inside the staff: unlike the sky and
+     *  bottom line points at the staff's lines, they are obstacles (see calculateCurve()). */
+    private insideStaffPoints: Set<PointF2D> = new Set<PointF2D>();
+
+    /**
+     * Adds the tops (above) or bottoms (below) of the voice entries between left and right that are inside the staff or on
+     * its outer line, at both edges of each entry, to the points. The sky and bottom lines don't hold them: they don't go
+     * into the staff. See calculateTopPoints() and calculateBottomPoints().
+     * Only the ones the curve can come near: not beyond the line from the curve's start to its end, farther than
+     * SlurNoteHeadYOffset (the curve stays on its side of that line). Rotated with that line (see calculateCurve()), a
+     * point far beyond it next to the start can come before the start, and the tangent from the start through it was the
+     * steepest allowed (calculateMaxLeftSlope()), e.g. the other voice's notehead far below a slur above (Tchaikovsky,
+     * Violin Concerto Op.35 I, bassoons m149: the lower voice's A2 under the upper voice's slur from G3).
+     * @param curveStart The curve's start point.
+     * @param curveEnd The curve's end point.
+     */
+    private addInsideStaffPoints(points: PointF2D[], left: number, right: number, curveStart: PointF2D, curveEnd: PointF2D,
+                                 staffLine: StaffLine, above: boolean): void {
+        const clearance: number = this.rules.SlurNoteHeadYOffset;
+        const lineY: (x: number) => number = x => curveEnd.x === curveStart.x ? curveStart.y :
+            curveStart.y + (x - curveStart.x) / (curveEnd.x - curveStart.x) * (curveEnd.y - curveStart.y);
+        this.insideStaffPoints.clear(); // (the last calculation's)
+        for (const entry of this.staffEntries) {
+            const entryX: number = entry.parentMeasure.PositionAndShape.RelativePosition.x + entry.PositionAndShape.RelativePosition.x;
+            for (const voiceEntry of entry.graphicalVoiceEntries) {
+                const box: BoundingBox = voiceEntry.PositionAndShape;
+                const y: number = box.RelativePosition.y + (above ? box.BorderTop : box.BorderBottom);
+                // (on the outer line too: the sky or bottom line leaves its value out with the bare staff's)
+                if (above ? !(y >= 0) : !(y <= staffLine.StaffHeight)) {
+                    continue;
+                }
+                for (const x of [entryX + box.RelativePosition.x + box.BorderLeft, entryX + box.RelativePosition.x + box.BorderRight]) {
+                    if (x > left && x < right && (above ? y < lineY(x) + clearance : y > lineY(x) - clearance)) {
+                        const point: PointF2D = new PointF2D(x, y);
+                        this.insideStaffPoints.add(point);
+                        points.push(point);
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -3045,8 +3101,11 @@ export class GraphicalSlur extends GraphicalCurve {
      * @param end
      * @param staffLine
      * @param skyBottomLineCalculator
+     * @param curveStart The curve's start point, see addInsideStaffPoints().
+     * @param curveEnd The curve's end point.
      */
-    private calculateBottomPoints(start: PointF2D, end: PointF2D, staffLine: StaffLine, skyBottomLineCalculator: SkyBottomLineCalculator): PointF2D[] {
+    private calculateBottomPoints(start: PointF2D, end: PointF2D, staffLine: StaffLine, skyBottomLineCalculator: SkyBottomLineCalculator,
+                                  curveStart: PointF2D = start, curveEnd: PointF2D = end): PointF2D[] {
         const points: PointF2D[] = [];
 
         // get BottomLine indices
@@ -3072,22 +3131,11 @@ export class GraphicalSlur extends GraphicalCurve {
             }
         }
         // The staff's bottom line hides the ink inside the staff from the bottom line: the notes between the ends, at the
-        // bottoms of their voice entries (noteheads and down stems), are obstacles where inside it. Same as osmd-dart.
-        for (const entry of this.staffEntries) {
-            const entryX: number = entry.parentMeasure.PositionAndShape.RelativePosition.x + entry.PositionAndShape.RelativePosition.x;
-            for (const voiceEntry of entry.graphicalVoiceEntries) {
-                const box: BoundingBox = voiceEntry.PositionAndShape;
-                const bottom: number = box.RelativePosition.y + box.BorderBottom;
-                if (!(bottom < staffLine.StaffHeight)) {
-                    continue;
-                }
-                for (const x of [entryX + box.RelativePosition.x + box.BorderLeft, entryX + box.RelativePosition.x + box.BorderRight]) {
-                    if (x > start.x && x < end.x) {
-                        points.push(new PointF2D(x, bottom));
-                    }
-                }
-            }
-        }
+        // bottoms of their voice entries (noteheads and down stems), are obstacles where inside it. On the bottom line too:
+        // the bottom line leaves out its value there with the bare staff's, so a slur below ran through a notehead resting
+        // on it (an F#4's, Tchaikovsky, Violin Concerto Op.35 I, solo violin m233, m235; III, flute 2 m393: C5-F#4-G4).
+        // Same as osmd-dart.
+        this.addInsideStaffPoints(points, start.x, end.x, curveStart, curveEnd, staffLine, false);
 
         return points;
     }
