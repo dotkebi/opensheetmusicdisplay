@@ -96,6 +96,37 @@ function mergeableUnison(a, b, staggerSameWholeNotes) {
   return true;
 }
 
+// VexFlowPatch (OSMD): whether a note carries an articulation or an ornament (a fermata, a trill, an accent, ...), drawn
+//   above or below its head. A fermata or an aspiration stacked beyond an ornament (articulation.js) counts too.
+function carriesSymbols(note) {
+  return note.getModifiers().some(modifier => {
+    const category = modifier.getCategory();
+    return category === 'articulations' || category === 'stackedarticulations' || category === 'ornaments';
+  });
+}
+
+/**
+ * VexFlowPatch (OSMD): of two whole notes in unison with the same dots, which don't share a head
+ * (EngravingRules.StaggerSameWholeNotes, see mergeableUnison), the one moved right of the other: the note without
+ * articulations and ornaments when the other one has them, so that they stand over the left head; else the lower
+ * voice's (noteL), as for unisons of other heads. Engraved editions put the symbols over the left head (Tchaikovsky,
+ * Violin Concerto Op.35 I m211, the cadenza, Eulenburg p.54 system 8: the sharp trill and the fermata of voice 1 over
+ * the left of two E5 whole notes). Same rule as osmd-dart (VoiceUnisonFormatter._leftOfWholeNotes()).
+ * @param noteU the upper voice's notesList entry
+ * @param noteL the lower voice's notesList entry
+ * @returns the entry to move right
+ */
+function unisonWholeNoteToMoveRight(noteU, noteL) {
+  if (noteU.note.duration !== "w" || noteL.note.duration !== "w" || noteU.note.dots !== noteL.note.dots) {
+    return noteL;
+  }
+  const upperSymbols = carriesSymbols(noteU.note);
+  if (upperSymbols !== carriesSymbols(noteL.note)) {
+    return upperSymbols ? noteL : noteU;
+  }
+  return noteL;
+}
+
 // VexFlowPatch (OSMD): the line of a rest among the notes of other voices at its time, after the collisions of format()
 //   below, which move a rest by one line only, and the other way when they take the rest for the other voice (Couperin,
 //   Concerts royaux III, Prelude m5: voice 6's 8th rest, which OSMD put above voice 5's G#3, was moved down onto it).
@@ -388,16 +419,20 @@ export class StaveNote extends StemmableNote {
           // Stagger (x-shift) only if the two notes share a line but can't overlap as a
           // unison - i.e. their notehead shapes or dots differ (see mergeableUnison).
           if (lineDiff === 0 && !mergeableUnison(noteU, noteL, stagger_same_whole_notes)) {
-            noteL.note.setXShift(xShift);
-            if (noteU.note.dots > 0) {
+            // VexFlowPatch: of two whole notes, the one with the articulations and ornaments stays left
+            //   (unisonWholeNoteToMoveRight()). Otherwise the lower voice's note moves right, as before.
+            const moved = unisonWholeNoteToMoveRight(noteU, noteL);
+            const staying = moved === noteL ? noteU : noteL;
+            moved.note.setXShift(xShift);
+            if (staying.note.dots > 0) {
               let foundDots = 0;
-              for (const modifier of noteU.note.modifiers) {
+              for (const modifier of staying.note.modifiers) {
                 if (modifier instanceof Dot) {
                   foundDots++;
                   //offset dot(s) above the shifted note
                   //lines + 1 to negative pixels
-                  modifier.setYShift(-10 * (noteL.maxLine - noteU.line + 1));
-                  if (foundDots === noteU.note.dots) {
+                  modifier.setYShift(-10 * (moved.maxLine - staying.line + 1));
+                  if (foundDots === staying.note.dots) {
                     break;
                   }
                 }

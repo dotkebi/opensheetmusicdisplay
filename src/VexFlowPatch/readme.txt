@@ -45,6 +45,8 @@ comment out unnecessary error thrown, which prevents the fix to
   layouting improvements with whole measure rests and e.g. 12/8 rhythm in #1187.
   (custom addition, unnecessary in vexflow 4)
 fix x set to NaN when totalTicks = 0 (bugfix for some tab scores, not sure if fixed in vexflow 4)
+preFormat(): in an overfull measure, put the next tick context clear of a head moved right to stagger it (x_shift),
+  not on it (Tchaikovsky Op.35 I m211, cadenza)
 
 glyph.js (custom addition):
 cache outline bounding boxes, glyph widths and scaled outline segments, and hand outlines to OSMD's geometric skyline context directly (performance, #1681, #1704, #1712, #1713, #1786)
@@ -137,6 +139,8 @@ getModifierStartXY(): add the note's x_shift for the positions ABOVE and BELOW t
 BEAMED_MIDDLE_VOICE: two voices with their stems the same way, the upper one beamed over the lower one's heads: keep the
   upper voice's stems (its beam sets them) and move it right of the lower voice, as vexflow 5, instead of shortening its
   stems to end above the lower heads, which the beam lengthened again through them (Bowen op. 22 m817)
+of two whole notes in unison staggered side by side, move right the one without articulations and ornaments when the other
+  has them, so that they stand over the left head (unisonWholeNoteToMoveRight(), Tchaikovsky Op.35 I m211)
 
 staverepetition.js (fixed vexflow 4):
 add TO_CODA enum to type() and draw()

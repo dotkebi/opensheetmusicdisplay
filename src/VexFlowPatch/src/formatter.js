@@ -512,12 +512,22 @@ export class Formatter {
       let justifiedX = context.getX() + spaceAccum;
       if (index > 0) {
         const previous = contextMap[prevTick];
+        // VexFlowPatch: the head of a note moved right to stagger it beside a note of another voice (StaveNote.format(),
+        //   which TickContext.preFormat() makes room for) is drawn that much further right than the context's notes.
+        const staggered = Math.max(0, ...previous.getTickables().map(tickable => tickable.x_shift || 0));
+        const clearX = previous.getX() + previous.getMetrics().notePx + staggered + context.getMetrics().extraLeftPx;
         if (justifiedX < previous.getX()) {
           // VexFlowPatch: negative justification in an overfull measure can
           // put a later tick before its predecessor (Haydn Hob.VIIg:C1 I
           // m316: the Nachschlag before its trill). Preserve ordinary compact
           // spacing, but restore a head-width gap when time would run backward.
-          justifiedX = previous.getX() + previous.getMetrics().notePx + context.getMetrics().extraLeftPx;
+          justifiedX = clearX;
+        } else if (staggered > 0 && justifiedX < clearX) {
+          // VexFlowPatch: nor does the next note go onto a staggered head: in an overfull measure the next note was
+          //   drawn on it, the space the stagger takes being shared out with the rest (Tchaikovsky, Violin Concerto
+          //   Op.35 I m211, the cadenza: the E5 whole note with the natural trill on voice 2's E5 whole note moved
+          //   right of voice 1's). The user's decision (2026-12-02): keep the room of the staggered head.
+          justifiedX = clearX;
         }
       }
       context.setX(justifiedX);
