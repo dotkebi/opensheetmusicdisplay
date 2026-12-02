@@ -149,9 +149,9 @@ export class GraphicalSlur extends GraphicalCurve {
     private endPastAccidentals: EndPastAccidentals;
     /** While calculateCurve() calculates the curve again over the measure numbers it ran into, see retryPastMeasureNumbers(). */
     private pastMeasureNumbers: PastMeasureNumbers;
-    /** While calculateCurve() calculates the curve again with its ends moved out, the y they go out to at least, see
-     *  retryWithEndsOutward(). */
-    private endsOutwardTo: number;
+    /** While calculateCurve() calculates the curve again with its ends moved out, the y they go out to at least and the far
+     *  edges of the notes beyond them the curve wraps, see retryWithEndsOutward(). */
+    private endsOutward: {level: number, notes: PointF2D[]};
 
     /**
      * Compares the timespan of two Graphical Slurs
@@ -315,8 +315,8 @@ export class GraphicalSlur extends GraphicalCurve {
         if (this.placement === PlacementEnum.Above) {
             startY -= rules.SlurNoteHeadYOffset;
             endY -= rules.SlurNoteHeadYOffset;
-            if (this.endsOutwardTo !== undefined) { // see retryWithEndsOutward()
-                [startY, endY] = [Math.min(startY, this.endsOutwardTo), Math.min(endY, this.endsOutwardTo)];
+            if (this.endsOutward) { // see retryWithEndsOutward()
+                [startY, endY] = [Math.min(startY, this.endsOutward.level), Math.min(endY, this.endsOutward.level)];
             }
             if (!slurStartNote) {
                 startY = this.outsideContinuedPieces(staffLine, startX, startY, rules, true);
@@ -544,8 +544,8 @@ export class GraphicalSlur extends GraphicalCurve {
         } else {
             startY += rules.SlurNoteHeadYOffset;
             endY += rules.SlurNoteHeadYOffset;
-            if (this.endsOutwardTo !== undefined) { // see retryWithEndsOutward()
-                [startY, endY] = [Math.max(startY, this.endsOutwardTo), Math.max(endY, this.endsOutwardTo)];
+            if (this.endsOutward) { // see retryWithEndsOutward()
+                [startY, endY] = [Math.max(startY, this.endsOutward.level), Math.max(endY, this.endsOutward.level)];
             }
             if (!slurStartNote) {
                 startY = this.outsideContinuedPieces(staffLine, startX, startY, rules, true);
@@ -2497,15 +2497,24 @@ export class GraphicalSlur extends GraphicalCurve {
 
     /** How far (in units) retryWithEndsOutward() moves an end out at most. */
     public static readonly endsOutwardMaxShift: number = 4;
+    /** How far (in units) short of the far edge of the notes it wraps retryWithEndsOutward() moves the ends out: a little past
+     *  the noteheads' middle, as in Eulenburg's print of Op.35 I m105. */
+    public static readonly endsOutwardEndInset: number = 0.25;
+    /** How far (in units) beyond the far edge of the notes it wraps the arc of retryWithEndsOutward() goes at most: 0.8 to 1
+     *  space in Eulenburg's print of Op.35 I m105. */
+    public static readonly endsOutwardArcMaxDepth: number = 1;
 
     /**
      * Calculates the curve again with its ends moved out (down for a slur below), if it still runs into a note between them:
      * the curve can't go deeper than its steepest tangents allow (SlurTangentMaxAngle, see getRaisedControlPoints()), so
      * over a short slur it fell short of a note far out between its ends and ran through it (Tchaikovsky, Violin Concerto
      * Op.35 I, solo violin m105: the slur below from C5/A5 over the A3/D4 chord to C5/A5, stems up, through the D4 and A3).
-     * Not a deep U from the noteheads either: as engravers do (Eulenburg's print there), the ends go out to the note and the
-     * slur makes a shallow arc beyond it (user decision 2026-12-02). Both ends go out level with the notes' far edge (the
-     * arc then clears it), an end already that far out stays, and no end goes further than endsOutwardMaxShift.
+     * Not a deep U from the noteheads either: as engravers do (Eulenburg's print there), the curve wraps the note in a short
+     * round arc, like a smile under it (user decisions 2026-12-02, 2026-12-03; a flat line floating under the chord, the
+     * usual curve between ends moved out, looked wrong). Both ends go out to endsOutwardEndInset short of the far edge of
+     * the noteheads beyond them (a little past their middle), an end already that far out stays, and no end goes further
+     * than endsOutwardMaxShift; then shapeEndsOutwardArc() makes the curve a circular arc that passes those noteheads
+     * SlurNoteHeadYOffset plus its thickness off.
      * Only for a note the curve runs into that is out beyond both ends: one between their levels, as in a scale under a slur
      * from its lowest note, the curve reaches by its slope (moving the ends out to it parted the slur from its notes in the
      * solo violin's scales of Op.35 I).
@@ -2514,16 +2523,22 @@ export class GraphicalSlur extends GraphicalCurve {
      * line: other ink there, e.g. what the bottom line holds under a beamed passage with its stems up (Op.35 I, violin I
      * m33), the curve already goes around as far as it can, and it isn't the slur's to go out to.
      * Only a slur from a note to a note in this staffline, not between voices, staves or grace notes.
+     * Same as osmd-dart's GraphicalSlur._retryWithEndsOutward.
      * @returns Whether the curve was calculated again (and added to the sky or bottom line), so there is nothing left to do.
      */
     private retryWithEndsOutward(rules: EngravingRules, startNote: GraphicalNote, endNote: GraphicalNote, skip: boolean): boolean {
-        if (this.endsOutwardTo !== undefined || skip || !startNote || !endNote || this.graceStart || this.graceEnd ||
+        if (this.endsOutward) {
+            this.shapeEndsOutwardArc(rules); // the calculation again, with the ends out
+            return false;
+        }
+        if (skip || !startNote || !endNote || this.graceStart || this.graceEnd ||
             this.isCrossStaffPiece || this.crossStaffCurve || this.isVoltaPiece || this.pieceSide !== undefined) {
             return false;
         }
         const outward: number = this.placement === PlacementEnum.Above ? -1 : 1;
         const [startX, endX] = [this.bezierStartPt.x, this.bezierEndPt.x];
         const between: PointF2D[] = [];
+        const heads: PointF2D[] = []; // the noteheads' far edges, at their middles
         const voice: Voice = startNote.sourceNote.ParentVoiceEntry.ParentVoice;
         for (const entry of this.staffEntries.slice(1, -1)) {
             const entryX: number = entry.parentMeasure.PositionAndShape.RelativePosition.x + entry.PositionAndShape.RelativePosition.x;
@@ -2537,6 +2552,17 @@ export class GraphicalSlur extends GraphicalCurve {
                 for (const x of [entryX + box.RelativePosition.x + box.BorderLeft, entryX + box.RelativePosition.x + box.BorderRight]) {
                     if (x > startX && x < endX) {
                         between.push(new PointF2D(x, y));
+                    }
+                }
+                for (const note of voiceEntry.notes) {
+                    if (note.sourceNote.isRest() || !note.sourceNote.PrintObject) {
+                        continue;
+                    }
+                    // (as calculateHeadToHeadStartAndEnd(), half a space from the middle; an oval's far edge is at its middle)
+                    const headY: number = box.RelativePosition.y + note.PositionAndShape.RelativePosition.y + outward / 2;
+                    const headX: number = entryX + note.PositionAndShape.RelativePosition.x + GraphicalSlur.headToHeadNoteheadWidth / 2;
+                    if (headX > startX && headX < endX) {
+                        heads.push(new PointF2D(headX, headY));
                     }
                 }
             }
@@ -2568,19 +2594,85 @@ export class GraphicalSlur extends GraphicalCurve {
         if (farthest <= Math.max(startY * outward, endY * outward)) {
             return false;
         }
-        const to: number = farthest * outward;
+        // the noteheads the arc wraps, those out beyond both ends: not an accidental or a stem (an accidental beside a note
+        // near an end, in the voice entry's box, made the arc deep, Op.35 I m293)
+        const notes: PointF2D[] = heads.filter(point => point.y * outward > Math.max(startY * outward, endY * outward));
+        if (notes.length === 0) {
+            return false;
+        }
+        const to: number = Math.max(...notes.map(point => point.y * outward)) - GraphicalSlur.endsOutwardEndInset;
         const limit: number = Math.min(startY * outward, endY * outward) + GraphicalSlur.endsOutwardMaxShift;
-        const level: number = Math.min(to * outward, limit) * outward;
+        const level: number = Math.min(to, limit) * outward;
         if ((level - startY) * outward <= 0.01 && (level - endY) * outward <= 0.01) {
             return false; // out there already
         }
-        this.endsOutwardTo = level;
+        this.endsOutward = {level, notes};
         try {
             this.calculateCurve(rules);
         } finally {
-            this.endsOutwardTo = undefined;
+            this.endsOutward = undefined;
         }
         return true;
+    }
+
+    /**
+     * Makes the curve, with its ends moved out (see retryWithEndsOutward()), a circular arc beyond the line between its ends,
+     * as deep as it takes to pass the noteheads it wraps SlurNoteHeadYOffset plus its thickness off at their middles (its
+     * ink half its thickness nearer), but no deeper than endsOutwardArcMaxDepth beyond them. A circular arc as a cubic
+     * Bezier curve: the control points on the tangents at the ends, 4/3 tan(a/4) r from them, a the arc's angle and r its
+     * radius.
+     */
+    private shapeEndsOutwardArc(rules: EngravingRules): void {
+        const outward: number = this.placement === PlacementEnum.Above ? -1 : 1;
+        const [start, end] = [this.bezierStartPt, this.bezierEndPt];
+        const width: number = Math.hypot(end.x - start.x, end.y - start.y);
+        if (!(width > 0)) {
+            return;
+        }
+        const [ux, uy] = [(end.x - start.x) / width, (end.y - start.y) / width];
+        // the normal outward
+        let [nx, ny] = [-uy, ux];
+        if (ny * outward < 0) {
+            [nx, ny] = [uy, -ux];
+        }
+        const clearance: number = rules.SlurNoteHeadYOffset + GraphicalSlur.thickness;
+        // how deep an arc (its sagitta) over the width reaches the point at along from its middle, across beyond its chord
+        const sagAt: (depth: number, along: number) => number = (depth, along) => {
+            const r: number = (width * width / 4 + depth * depth) / (2 * depth);
+            return Math.sqrt(Math.max(0, r * r - along * along)) - (r - depth);
+        };
+        let sag: number = 0;
+        for (const note of this.endsOutward.notes) {
+            const [x, y] = [note.x - start.x, note.y + clearance * outward - start.y];
+            const along: number = x * ux + y * uy - width / 2;
+            const across: number = x * nx + y * ny;
+            if (across <= 0 || Math.abs(along) >= width / 2 || sag > 0 && sagAt(sag, along) >= across) {
+                continue;
+            }
+            if (sagAt(width / 2, along) <= across) {
+                sag = width / 2;
+                continue;
+            }
+            let [low, high] = [sag, width / 2];
+            for (let i: number = 0; i < 40; i++) {
+                const middle: number = (low + high) / 2;
+                [low, high] = sagAt(middle, along) < across ? [middle, high] : [low, middle];
+            }
+            sag = high;
+        }
+        // not deeper than endsOutwardArcMaxDepth beyond the notes: a notehead near an end took a deep, half circle like arc
+        // (Op.35 I m293, a slur under four sixteenths with an F## next to its end); it is a little closer to the curve then
+        const farthest: number = Math.max(...this.endsOutward.notes.map(note => note.y * outward));
+        sag = Math.min(sag, farthest + GraphicalSlur.endsOutwardArcMaxDepth - this.endsOutward.level * outward);
+        if (sag <= 0) {
+            return;
+        }
+        const angle: number = 2 * Math.atan(2 * sag / width); // at each end, between the chord and the tangent
+        const radius: number = width / 2 / Math.sin(angle);
+        const handle: number = 4 / 3 * Math.tan(angle / 2) * radius;
+        const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+        this.bezierStartControlPt = new PointF2D(start.x + handle * (ux * cos + nx * sin), start.y + handle * (uy * cos + ny * sin));
+        this.bezierEndControlPt = new PointF2D(end.x + handle * (-ux * cos + nx * sin), end.y + handle * (-uy * cos + ny * sin));
     }
 
     /**
