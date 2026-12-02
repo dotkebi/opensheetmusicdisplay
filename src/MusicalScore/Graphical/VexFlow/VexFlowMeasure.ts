@@ -2974,7 +2974,6 @@ export class VexFlowMeasure extends GraphicalMeasure {
     }
 
     public graphicalMeasureCreatedCalculations(): void {
-        let graceSlur: boolean;
         let graceGVoiceEntriesBefore: GraphicalVoiceEntry[] = [];
         const graveGVoiceEntriesAdded: GraphicalVoiceEntry[] = [];
         for (const graphicalStaffEntry of this.staffEntries as VexFlowStaffEntry[]) {
@@ -2983,8 +2982,13 @@ export class VexFlowMeasure extends GraphicalMeasure {
             }
         }
         for (const graphicalStaffEntry of this.staffEntries as VexFlowStaffEntry[]) {
-            graceSlur = false;
             graceGVoiceEntriesBefore = [];
+            // The voices with a main note (or rest) here: their grace notes wait for it, and another voice's entry listed
+            //   between them doesn't take them (Tchaikovsky Op.35 III m402 Oboes: grace, voice 2's whole-measure rest,
+            //   backup, grace, main note). Grace notes of a voice with no main note here go to the next main note of any voice.
+            const voicesWithMainNote: Set<Voice> = new Set<Voice>(graphicalStaffEntry.graphicalVoiceEntries
+                .filter((entry: GraphicalVoiceEntry) => !entry.parentVoiceEntry.IsGrace)
+                .map((entry: GraphicalVoiceEntry) => entry.parentVoiceEntry.ParentVoice));
             const voicesWithGraceAfterMainNote: Set<Voice> = new Set<Voice>();
             // create vex flow Stave Notes:
             for (const gve of graphicalStaffEntry.graphicalVoiceEntries) {
@@ -3002,9 +3006,6 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     }
                     // save grace notes for the next non-grace note
                     graceGVoiceEntriesBefore.push(gve);
-                    if (!graceSlur) {
-                        graceSlur = gve.parentVoiceEntry.DrawsGraceGroupSlur;
-                    }
                     continue;
                 }
                 (gve as VexFlowVoiceEntry).vfStaveNote = VexFlowConverter.StaveNote(gve);
@@ -3017,11 +3018,19 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     //graceGVoiceEntriesBefore = []; // if note is not rendered, its grace notes shouldn't be rendered, might need to be removed
                     //continue;
                 //}
-                if (graceGVoiceEntriesBefore.length > 0) {
+                const mainVoice: Voice = gve.parentVoiceEntry.ParentVoice;
+                const isGraceOfMainNote: (graceGve: GraphicalVoiceEntry) => boolean = (graceGve: GraphicalVoiceEntry): boolean =>
+                    graceGve.parentVoiceEntry.ParentVoice === mainVoice || !voicesWithMainNote.has(graceGve.parentVoiceEntry.ParentVoice);
+                const gracesOfMainNote: GraphicalVoiceEntry[] = graceGVoiceEntriesBefore.filter(isGraceOfMainNote);
+                if (gracesOfMainNote.length > 0) {
+                    graceGVoiceEntriesBefore = graceGVoiceEntriesBefore.filter(
+                        (graceGve: GraphicalVoiceEntry) => !isGraceOfMainNote(graceGve));
+                    const graceSlur: boolean = gracesOfMainNote.some(
+                        (graceGve: GraphicalVoiceEntry) => graceGve.parentVoiceEntry.DrawsGraceGroupSlur);
                     // add grace notes that came before this main note to a GraceNoteGroup in Vexflow, attached to the main note
                     const graceNotes: VF.GraceNote[] = [];
-                    for (let i: number = 0; i < graceGVoiceEntriesBefore.length; i++) {
-                        const gveGrace: VexFlowVoiceEntry = <VexFlowVoiceEntry>graceGVoiceEntriesBefore[i];
+                    for (let i: number = 0; i < gracesOfMainNote.length; i++) {
+                        const gveGrace: VexFlowVoiceEntry = <VexFlowVoiceEntry>gracesOfMainNote[i];
                         //if (gveGrace.notes[0].sourceNote.PrintObject) {
                         // grace notes should generally be rendered independently of main note instead of skipped if main note is invisible
                         // could be an option to make grace notes transparent if main note is transparent. set grace notes' PrintObject to false then.
@@ -3033,7 +3042,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     }
                     const graceNoteGroup: VF.GraceNoteGroup = new VF.GraceNoteGroup(graceNotes, graceSlur);
                     // the group's arc to the main note follows the grace note's stem unless the XML places the slur
-                    const graceSlurPlacement: PlacementEnum = graceGVoiceEntriesBefore.find(
+                    const graceSlurPlacement: PlacementEnum = gracesOfMainNote.find(
                         (graceGve: GraphicalVoiceEntry) => graceGve.parentVoiceEntry.DrawsGraceGroupSlur)?.parentVoiceEntry.GraceSlurPlacement;
                     if (this.rules.SlurPlacementFromXML &&
                         (graceSlurPlacement === PlacementEnum.Above || graceSlurPlacement === PlacementEnum.Below)) {
@@ -3046,7 +3055,6 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     }
                     (graceNoteGroup as any).spacing = xMargin * 10;
                     ((gve as VexFlowVoiceEntry).vfStaveNote as StaveNote).addModifier(0, graceNoteGroup);
-                    graceGVoiceEntriesBefore = [];
                 }
             }
             // remaining grace notes without a main note after them in this staff entry (e.g. at the end of the measure,
