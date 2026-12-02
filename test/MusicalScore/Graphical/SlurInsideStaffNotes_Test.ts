@@ -15,7 +15,8 @@ import { TestUtils } from "../../Util/TestUtils";
  *   line (also III flute 2 m393, C5-F#4-G4).
  * - below, far out: I solo violin m105, the slur under C5/A5 - A3/D4 - C5/A5, stems up, through the chord, as the curve
  *   can't go that deep between ends at the C5s; its ends go down to the chord and it wraps it in a short round arc instead
- *   (GraphicalSlur.retryWithEndsOutward()).
+ *   (GraphicalSlur.retryWithEndsOutward()). Not in an arc held that shallow that it grazes a note, though: m214, the slur
+ *   over D5-D6-C#6-B5-A5-G5-G4-F#4 sixteenths, stems down, its top note next to its start, moved its ends up (in the app).
  * Same as osmd-dart test/slur_inside_staff_notes_test.dart.
  */
 describe("Slur over the notes inside the staff between its ends", () => {
@@ -72,10 +73,21 @@ describe("Slur over the notes inside the staff between its ends", () => {
     const underChord: string = score(c5a5("", b("begin", "begin")) + c5a5(start("below"), b("continue", "continue")) +
         chordOf(sixteenth("A", 3), sixteenth("D", 4), "", b("continue", "continue")) + c5a5(stop, b("end", "end")) +
         fourC5A5 + fourC5A5 + fourC5A5, 4);
+    /** I m214, solo violin: D6, the slur above from D5 over D6-C#6-B5-A5-G5-G4 to F#4 (and D4-F#4-A4), sixteenths, stems down
+     *  to the G4 */
+    const sixteenthStem: (step: string, alter: number, octave: number, stem: string, beams: string, slur?: string) => string =
+        (step, alter, octave, stem, beams, slur = "") => note(step, alter, octave, "16th", 2, stem, slur, beams);
+    const overRun: string = score(sixteenthStem("D", 0, 6, "down", b("begin", "begin")) +
+        sixteenthStem("D", 0, 5, "down", b("continue", "continue"), start("above")) +
+        sixteenthStem("D", 0, 6, "down", b("continue", "continue")) + sixteenthStem("C", 1, 6, "down", b("end", "end")) +
+        sixteenthStem("B", 0, 5, "down", b("begin", "begin")) + sixteenthStem("A", 0, 5, "down", b("continue", "continue")) +
+        sixteenthStem("G", 0, 5, "down", b("continue", "continue")) + sixteenthStem("G", 0, 4, "down", b("end", "end")) +
+        sixteenthStem("F", 1, 4, "up", b("begin", "begin"), stop) + sixteenthStem("D", 0, 4, "up", b("continue", "continue")) +
+        sixteenthStem("F", 1, 4, "up", b("continue", "continue")) + sixteenthStem("A", 0, 4, "up", b("end", "end")), 3);
 
-    async function slurOf(xml: string): Promise<GraphicalSlur> {
+    async function slurOf(xml: string, width: number = 1000): Promise<GraphicalSlur> {
         const div: HTMLElement = TestUtils.getDivElement(document);
-        div.style.width = "1000px";
+        div.style.width = `${width}px`;
         const osmd: OpenSheetMusicDisplay = new OpenSheetMusicDisplay(div, { autoResize: false, backend: "svg" });
         await osmd.load(xml);
         osmd.render();
@@ -144,5 +156,16 @@ describe("Slur over the notes inside the staff between its ends", () => {
         const [startAngle, endAngle] = [angle(slur.bezierStartPt, slur.bezierStartControlPt), angle(slur.bezierEndPt, slur.bezierEndControlPt)];
         expect(Math.min(startAngle, endAngle), `the tangents at the ends: ${startAngle}, ${endAngle}`).to.be.at.least(35);
         expect(Math.abs(startAngle - endAngle), `the tangents at the ends: ${startAngle}, ${endAngle}`).to.be.lessThan(2);
+    });
+
+    it("does not graze the top note near its start in a shallow arc (slur above, stems down)", async () => {
+        // narrow, as in the score. The app moves the ends up to the D6 here, and an arc no deeper than endsOutwardArcMaxDepth
+        // over them came 0.19 near it; the curve it had passes it 0.5 off. This curve, its ends at the D5 and the F#4, 0.3
+        // off. Same as osmd-dart's test.
+        const slur: GraphicalSlur = await slurOf(overRun, 600);
+        const { curve, noteY } = curveOver(slur, slur.staffEntries[1], true);
+        expect(noteY, "the D6's top").to.be.closeTo(-3, 0.01);
+        expect(noteY - curve, `the curve over the D6 at ${curve}, ends ${slur.bezierStartPt.y}, ${slur.bezierEndPt.y}`)
+            .to.be.greaterThan(0.25);
     });
 });

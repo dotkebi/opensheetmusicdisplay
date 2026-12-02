@@ -2618,9 +2618,9 @@ export class GraphicalSlur extends GraphicalCurve {
     /**
      * Makes the curve, with its ends moved out (see retryWithEndsOutward()), a circular arc beyond the line between its ends,
      * as deep as it takes to pass the noteheads it wraps SlurNoteHeadYOffset plus its thickness off at their middles (its
-     * ink half its thickness nearer), but no deeper than endsOutwardArcMaxDepth beyond them. A circular arc as a cubic
-     * Bezier curve: the control points on the tangents at the ends, 4/3 tan(a/4) r from them, a the arc's angle and r its
-     * radius.
+     * ink half its thickness nearer), but no deeper than endsOutwardArcMaxDepth beyond them; an arc held that shallow is
+     * kept only when it passes them no nearer than the curve it replaces. A circular arc as a cubic Bezier curve: the
+     * control points on the tangents at the ends, 4/3 tan(a/4) r from them, a the arc's angle and r its radius.
      */
     private shapeEndsOutwardArc(rules: EngravingRules): void {
         const outward: number = this.placement === PlacementEnum.Above ? -1 : 1;
@@ -2661,18 +2661,41 @@ export class GraphicalSlur extends GraphicalCurve {
             sag = high;
         }
         // not deeper than endsOutwardArcMaxDepth beyond the notes: a notehead near an end took a deep, half circle like arc
-        // (Op.35 I m293, a slur under four sixteenths with an F## next to its end); it is a little closer to the curve then
+        // (Op.35 I m293, a slur under four sixteenths with an F## next to its end); it is a little closer to the curve then.
+        // How near the curve it replaces passes them, when it is held: a long slur over a run with its top note near an end
+        // (Op.35 I m214 in the app) grazed that note in a held arc, and passed it farther off as it was
         const farthest: number = Math.max(...this.endsOutward.notes.map(note => note.y * outward));
-        sag = Math.min(sag, farthest + GraphicalSlur.endsOutwardArcMaxDepth - this.endsOutward.level * outward);
+        const maxSag: number = farthest + GraphicalSlur.endsOutwardArcMaxDepth - this.endsOutward.level * outward;
+        const passingBefore: number = sag > maxSag ? this.endsOutwardPassing(outward) : undefined;
+        sag = Math.min(sag, maxSag);
         if (sag <= 0) {
             return;
         }
+        const [startControlBefore, endControlBefore] = [this.bezierStartControlPt, this.bezierEndControlPt];
         const angle: number = 2 * Math.atan(2 * sag / width); // at each end, between the chord and the tangent
         const radius: number = width / 2 / Math.sin(angle);
         const handle: number = 4 / 3 * Math.tan(angle / 2) * radius;
         const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
         this.bezierStartControlPt = new PointF2D(start.x + handle * (ux * cos + nx * sin), start.y + handle * (uy * cos + ny * sin));
         this.bezierEndControlPt = new PointF2D(end.x + handle * (-ux * cos + nx * sin), end.y + handle * (-uy * cos + ny * sin));
+        if (passingBefore !== undefined && this.endsOutwardPassing(outward) < passingBefore) {
+            [this.bezierStartControlPt, this.bezierEndControlPt] = [startControlBefore, endControlBefore];
+        }
+    }
+
+    /** How near the curve passes the noteheads retryWithEndsOutward() wraps: the least distance outward from their far edge
+     *  to the curve over their width. */
+    private endsOutwardPassing(outward: number): number {
+        let passing: number = Infinity;
+        for (let i: number = 1; i < 64; i++) {
+            const point: PointF2D = this.calculateCurvePointAtIndex(i / 64);
+            for (const note of this.endsOutward.notes) {
+                if (Math.abs(point.x - note.x) <= GraphicalSlur.headToHeadNoteheadWidth / 2) {
+                    passing = Math.min(passing, (point.y - note.y) * outward);
+                }
+            }
+        }
+        return passing;
     }
 
     /**
