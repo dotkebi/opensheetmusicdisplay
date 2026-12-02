@@ -10,7 +10,8 @@ import { GraphicalStaffEntry } from "../../../../src/MusicalScore/Graphical/Grap
  * side. The one with the articulations and ornaments stays left, its symbols over the left head (Tchaikovsky, Violin
  * Concerto Op.35 I m211, the cadenza, Eulenburg p.54 system 8: voice 2's E5 whole note beside voice 1's, which has the
  * sharp trill and the fermata, then voice 1's E5 with the natural trill). Without symbols on just one of them the upper
- * voice stays left, as before. Same as osmd-dart's test/voice_unison_whole_symbols_left_test.dart.
+ * voice stays left, as before. And the next note doesn't run into the head moved right: in the overfull cadenza the E5
+ * with the natural trill was drawn on it. Same as osmd-dart's test/voice_unison_whole_symbols_left_test.dart.
  *
  * test_unison_whole_notes_symbols_left_op35_i_m211.musicxml, 9/4: two E5 eighths in both voices, the whole notes at a
  * quarter, the next whole note of voice 1 at 5/4. m1: the symbols on voice 1 (as Op.35), m2: on voice 2, m3: on
@@ -89,5 +90,13 @@ describe("Unison whole notes: the one with the symbols on the left", () => {
         osmd.render();
         expectLeft(1, 1);
         expectLeft(2, 2);
+    });
+
+    it("keeps the next note clear of the right whole note in an overfull measure", async () => {
+        // measures narrower than their notes, like the cadenza on its system
+        await render(6);
+        for (const [measureNumber, leftVoice] of [[1, 1], [2, 2], [3, 1], [4, 1]]) {
+            expectLeft(measureNumber, leftVoice);
+        }
     });
 });

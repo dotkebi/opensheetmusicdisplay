@@ -45,6 +45,8 @@ comment out unnecessary error thrown, which prevents the fix to
   layouting improvements with whole measure rests and e.g. 12/8 rhythm in #1187.
   (custom addition, unnecessary in vexflow 4)
 fix x set to NaN when totalTicks = 0 (bugfix for some tab scores, not sure if fixed in vexflow 4)
+preFormat(): in an overfull measure, put the next tick context clear of a head moved right to stagger it (x_shift),
+  not on it (Tchaikovsky Op.35 I m211, cadenza)
 
 glyph.js (custom addition):
 cache outline bounding boxes, glyph widths and scaled outline segments, and hand outlines to OSMD's geometric skyline context directly (performance, #1681, #1704, #1712, #1713, #1786)
