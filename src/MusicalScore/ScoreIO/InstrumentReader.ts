@@ -115,6 +115,11 @@ export class InstrumentReader {
   private activeClefsHaveBeenInitialized: boolean[];
   private activeKeysHaveBeenInitialized: boolean[];
   private abstractInstructions: [number, AbstractNotationInstruction, Fraction][] = [];
+  /** The part's <sound pizzicato> in force at the start of the measure being read, the changes read in it (time in the
+   *  measure, yes/no) and its notes with their time and their own pizzicato="yes": see setPlaybackPizzicato(). */
+  private pizzicatoAtMeasureStart: boolean = false;
+  private pizzicatoChanges: [Fraction, boolean][] = [];
+  private pizzicatoNotes: [Note, Fraction, boolean][] = [];
   //TODO: remove line below if it is not needed anymore?
   //private openChordSymbolContainers: ChordSymbolContainer[] = [];
   private expressionReaders: ExpressionReader[];
@@ -206,6 +211,8 @@ export class InstrumentReader {
     let currentFraction: Fraction = new Fraction(0, 1);
     let previousFraction: Fraction = new Fraction(0, 1);
     this.measureEndFraction = new Fraction(0, 1);
+    this.pizzicatoChanges = [];
+    this.pizzicatoNotes = [];
     let divisionsException: boolean = false;
     this.maxTieNoteFraction = new Fraction(0, 1);
     let lastNoteWasGrace: boolean = false;
@@ -243,6 +250,14 @@ export class InstrumentReader {
         // one try per element: an element that can't be read is skipped (with a warning), not the rest of the measure
         try {
           if (xmlNode.name === "print") {
+            const abbreviationDisplay: IXmlElement = xmlNode.element("part-abbreviation-display");
+            if (abbreviationDisplay) {
+              // the abbreviation of the systems from this measure on (SourceMeasure.PartAbbreviationDisplays)
+              currentMeasure.PartAbbreviationDisplays.set(this.instrument.Id,
+                abbreviationDisplay.attribute("print-object")?.value === "no"
+                  ? undefined
+                  : abbreviationDisplay.elements("display-text").map(text => text.value).join(""));
+            }
             const newSystemAttr: IXmlAttribute = xmlNode.attribute("new-system");
             if (newSystemAttr?.value === "yes") {
               currentMeasure.printNewSystemXml = true;
@@ -563,6 +578,9 @@ export class InstrumentReader {
               printObject, isCueNote, isGraceNote, stemDirectionXml, tremoloInfo, stemColorXml, noteheadColorXml,
               dots
             );
+            if (note) {
+              this.pizzicatoNotes.push([note, musicTimestamp, xmlNode.attribute("pizzicato")?.value === "yes"]);
+            }
             if (note && (this.ossiaStaves.has(noteStaff - 1) || this.isOssiaPart())) {
               // an ossia (alternative) staff is not played with the other staves (see isOssiaPart)
               note.IsPlaybackCueNote = true;
@@ -606,6 +624,7 @@ export class InstrumentReader {
               previousFraction = new Fraction(0, 1);
             }
           } else if (xmlNode.name === "direction") {
+            this.readPizzicato(xmlNode.element("sound"), currentFraction);
             const directionTypeNodes: IXmlElement[] = xmlNode.elements("direction-type");
             const directionTypeNode: IXmlElement = directionTypeNodes[0]; // kept for repetition handler
             // (*) MetronomeReader.readMetronomeInstructions(xmlNode, this.musicSheet, this.currentXmlMeasureIndex);
@@ -750,6 +769,8 @@ export class InstrumentReader {
           } else if (xmlNode.name === "sound") {
             // (*) MetronomeReader.readTempoInstruction(xmlNode, this.musicSheet, this.currentXmlMeasureIndex);
             this.repetitionInstructionReader?.handleMeasureSoundRepetitionInstructions(xmlNode);
+            // an unprinted switch, e.g. the arco of the cellos on a staff they share with the basses
+            this.readPizzicato(xmlNode, currentFraction);
             // a <sound tempo> outside a direction changes playback like one in a direction, without a printed tempo
             const expressionReader: ExpressionReader = this.expressionReaders[0];
             if (expressionReader && xmlNode.attribute("tempo")) {
@@ -793,11 +814,13 @@ export class InstrumentReader {
         }
       }
       this.attachGraceNotesAfterMainNote();
+      this.setPlaybackPizzicato();
       for (const reader of this.expressionReaders) {
         reader?.resolvePendingWedgeStops();
       }
       this.savePendingClefInstructions();
       if (this.currentXmlMeasureIndex === this.xmlMeasureList.length - 1) {
+        this.saveEndCourtesyRhythm();
         for (let i: number = 0; i < this.instrument.Staves.length; i++) {
           if (!this.activeClefsHaveBeenInitialized[i]) {
             this.createDefaultClefInstruction(this.musicSheet.getGlobalStaffIndexOfFirstStaff(this.instrument) + i);
@@ -1069,14 +1092,68 @@ export class InstrumentReader {
     return { staff, timestamp, below: direction.attribute("placement")?.value === "below" };
   }
 
+  /** A <time> after the last note of the piece (the time of an attacca movement that follows) is the courtesy time
+   *  signature drawn after the final barline (SourceMeasure.EndCourtesyRhythms). It was dropped: no measure followed to
+   *  take it. Same as osmd-dart. */
+  private saveEndCourtesyRhythm(): void {
+    for (let i: number = this.abstractInstructions.length - 1; i >= 0; i--) {
+      const [, instruction, timestamp] = this.abstractInstructions[i];
+      if (!(instruction instanceof RhythmInstruction) || timestamp.RealValue <= 0 ||
+          timestamp.RealValue < this.measureEndFraction.RealValue) {
+        continue;
+      }
+      for (let staff: number = 0; staff < this.instrument.Staves.length; staff++) {
+        const rhythm: RhythmInstruction = this.pendingStaffRhythms[staff] ?? instruction;
+        const clone: RhythmInstruction = rhythm.clone();
+        clone.Parent = undefined;
+        this.currentMeasure.EndCourtesyRhythms.set(this.inSourceMeasureInstrumentIndex + staff, clone);
+      }
+      this.abstractInstructions.splice(i, 1);
+      break;
+    }
+  }
+
+  private readPizzicato(sound: IXmlElement, time: Fraction): void {
+    const value: string = sound?.attribute("pizzicato")?.value;
+    if (value === "yes" || value === "no") {
+      this.pizzicatoChanges.push([time.clone(), value === "yes"]);
+    }
+  }
+
+  /** Sets Note.PlaybackPizzicato of the measure's notes from the part's <sound pizzicato>: a switch holds from its time in
+   *  the measure (a note at the same time is switched) until the next one, also across measures. By time, not by the
+   *  order in the file, so that a voice read after a <backup> gets the state of its own time. Same as osmd-dart. */
+  private setPlaybackPizzicato(): void {
+    // stable: the later of two switches at the same time wins
+    const changes: [Fraction, boolean][] = this.pizzicatoChanges
+      .map((change, index): [[Fraction, boolean], number] => [change, index])
+      .sort((a, b) => (a[0][0].RealValue - b[0][0].RealValue) || (a[1] - b[1]))
+      .map(([change]) => change);
+    for (const [note, time, own] of this.pizzicatoNotes) {
+      let on: boolean = this.pizzicatoAtMeasureStart;
+      for (const [at, value] of changes) {
+        if (at.RealValue > time.RealValue + 1e-9) {
+          break;
+        }
+        on = value;
+      }
+      note.PlaybackPizzicato = on || own;
+    }
+    if (changes.length > 0) {
+      this.pizzicatoAtMeasureStart = changes[changes.length - 1][1];
+    }
+    this.pizzicatoChanges = [];
+    this.pizzicatoNotes = [];
+  }
+
   /** Keep a key at the actual measure end for the following measure, including pickups.
-   *  The last measure keeps it at its end, where it is drawn after the notes. */
+   *  The last measure has no following measure: a key at its end is the courtesy key of what follows (an attacca
+   *  movement), drawn after the final barline (SourceMeasure.EndCourtesyKeys; upstream PR #1890 kept it in the measure,
+   *  drawn before the barline; decision 2026-12-02, as osmd-dart). One inside the measure stays where the MusicXML puts it. */
   public finalizeKeyInstructions(): void {
     // A forward can extend beyond the last note; the other parts can also extend this measure.
     const end: Fraction = Fraction.max(this.currentMeasure.Duration, this.measureEndFraction);
-    // The last measure has no following measure to carry a key into: keep it where the MusicXML puts it,
-    //   so it is drawn at the end of the measure (e.g. the return to the main key after a trio or a variation).
-    //   readNextXmlMeasure() has already advanced currentXmlMeasureIndex to the following measure.
+    // readNextXmlMeasure() has already advanced currentXmlMeasureIndex to the following measure.
     const hasFollowingMeasure: boolean = this.currentXmlMeasureIndex < this.xmlMeasureList.length;
     for (let staffIndex: number = 0; staffIndex < this.instrument.Staves.length; staffIndex++) {
       const globalIndex: number = this.inSourceMeasureInstrumentIndex + staffIndex;
@@ -1094,6 +1171,10 @@ export class InstrumentReader {
             if (hasFollowingMeasure && entry.Timestamp.Equals(end)) {
               this.pendingEndKeys[staffIndex] = instruction;
               entry.Instructions.splice(entry.Instructions.indexOf(instruction), 1);
+            } else if (!hasFollowingMeasure && entry.Timestamp.Equals(end) && !entry.hasNotes()) {
+              this.currentMeasure.EndCourtesyKeys.set(globalIndex, instruction);
+              entry.Instructions.splice(entry.Instructions.indexOf(instruction), 1);
+              instruction.Parent = undefined;
             }
           }
         }

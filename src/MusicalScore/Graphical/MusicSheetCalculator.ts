@@ -1583,6 +1583,75 @@ export abstract class MusicSheetCalculator {
         return [graphLabel.PositionAndShape.BorderLeft, graphLabel.PositionAndShape.BorderRight];
     }
 
+    /** Distance (units) from the final barline to words drawn after it (wordsAfterFinalBarline()). */
+    public static readonly endWordsGap: number = 1.0;
+
+    /** Whether the words of `multiExpression` go after the final barline: they are at the end of the piece's last measure
+     *  `sourceMeasure`, which has a key or time read after its last note, drawn as courtesy signs after the final barline
+     *  (SourceMeasure.EndCourtesyKeys/EndCourtesyRhythms), and their <words> has a positive default-x: written that far right
+     *  of the end of the measure, past its barline (Tchaikovsky Op.35 II m119: "Attacca subito" after the double barline,
+     *  decision 2026-12-02). Words there without it stay before the barline (Couperin, Concerts royaux IV Forlane m60
+     *  "au Rondeau pour finir.", 1722 review N-R13; user decision 2026-12-03). Same as osmd-dart.
+     *  Also gates trailingWordsMinimumWidth() and the system's end overhang (endWordsWidth()). */
+    public static wordsAfterFinalBarline(sourceMeasure: SourceMeasure, multiExpression: MultiExpression): boolean {
+        if (!sourceMeasure || (sourceMeasure.EndCourtesyKeys.size === 0 && sourceMeasure.EndCourtesyRhythms.size === 0)) {
+            return false;
+        }
+        return multiExpression.UnknownList.some((e: UnknownExpression): boolean => (e.defaultXXml ?? 0) > 0) &&
+            !multiExpression.Timestamp.lt(sourceMeasure.Duration);
+    }
+
+    /** Font style and height of a words label `text` made of `entries`, as calculateMoodAndUnknownExpressionEntries() draws
+     *  it: words that are a dynamic's name are drawn like a dynamic, bold italic, its height (see
+     *  InstantaneousDynamicExpression.isWordsDrawnAsDynamic()); other words at their font-size relative to the score's usual
+     *  words size. */
+    public wordsLabelStyle(text: string, entries: MultiExpressionEntry[]): [FontStyles, number] {
+        if (InstantaneousDynamicExpression.isWordsDrawnAsDynamic(text)) {
+            return [FontStyles.BoldItalic, this.rules.ContinuousDynamicTextHeight];
+        }
+        return [MultiExpression.getFontstyleOfEntry(entries[0]), this.rules.UnknownTextHeight * this.wordsFontScale(
+            (entries.map(e => e.expression).find(e => e instanceof UnknownExpression) as UnknownExpression)?.fontSizeXml)];
+    }
+
+    /** The width (units) from the final barline of `sourceMeasure` to the end of the widest words label drawn after it
+     *  (wordsAfterFinalBarline()), 0 without such words. Given to the MusicSystemBuilder (endWordsWidth). */
+    public endWordsWidth(sourceMeasure: SourceMeasure): number {
+        let width: number = 0;
+        for (const staffExpressions of sourceMeasure.StaffLinkedExpressions) {
+            for (const multiExpression of staffExpressions) {
+                if (!MusicSheetCalculator.wordsAfterFinalBarline(sourceMeasure, multiExpression)) {
+                    continue;
+                }
+                for (const entries of multiExpression.getEntryGroupsByPlacement()) {
+                    if (entries.length === 0) {
+                        continue;
+                    }
+                    const text: string = MusicSheetCalculator.combinedWordsText(entries);
+                    const [fontStyle, fontHeight] = this.wordsLabelStyle(text, entries);
+                    const [left, right] = this.wordsLabelExtent(text, fontStyle, MultiExpression.getPlacementOfEntry(entries[0]),
+                                                                fontHeight);
+                    width = Math.max(width, MusicSheetCalculator.endWordsGap + right - left);
+                }
+            }
+        }
+        return width;
+    }
+
+    /** The x (staff line units) of the left edge of words drawn after the final barline of `measure`
+     *  (wordsAfterFinalBarline()): the start of the courtesy signs' extra measure after it, plus endWordsGap. Undefined
+     *  when the words don't go there or the staff line has no such measure. */
+    private wordsAfterFinalBarlineX(measure: GraphicalMeasure, staffLine: StaffLine, multi: MultiExpression): number | undefined {
+        if (!MusicSheetCalculator.wordsAfterFinalBarline(measure?.parentSourceMeasure, multi)) {
+            return undefined;
+        }
+        const index: number = staffLine.Measures.indexOf(measure);
+        const extra: GraphicalMeasure = index >= 0 ? staffLine.Measures[index + 1] : undefined;
+        if (!extra?.IsExtraGraphicalMeasure) {
+            return undefined;
+        }
+        return extra.PositionAndShape.RelativePosition.x + MusicSheetCalculator.endWordsGap;
+    }
+
     /** Words don't start left of their measure: words above are centered on their note, and a long label at the start
      *  of a narrow measure ran over the barline before it (Monteverdi, Lasciatemi morire!, piano m17 "cresc. assai").
      *  Words in a measure that ends the staff line or ends with a double, final or repeat barline also end
@@ -1778,14 +1847,7 @@ export abstract class MusicSheetCalculator {
                 measures[staffIndex].beginInstructionsWidth + this.rules.RhythmRightMargin;
         }
 
-        // words that are a dynamic's name are drawn like a dynamic: bold italic, its height
-        //   (see InstantaneousDynamicExpression.isWordsDrawnAsDynamic())
-        const drawnAsDynamic: boolean = InstantaneousDynamicExpression.isWordsDrawnAsDynamic(combinedExprString);
-        // (the words' font-size relative to the score's usual words size)
-        const fontHeight: number = drawnAsDynamic ? this.rules.ContinuousDynamicTextHeight :
-            this.rules.UnknownTextHeight * this.wordsFontScale(
-                (entries.map(e => e.expression).find(e => e instanceof UnknownExpression) as UnknownExpression)?.fontSizeXml);
-        const fontStyle: FontStyles = drawnAsDynamic ? FontStyles.BoldItalic : MultiExpression.getFontstyleOfEntry(entries[0]);
+        const [fontStyle, fontHeight] = this.wordsLabelStyle(combinedExprString, entries);
         const placement: PlacementEnum = MultiExpression.getPlacementOfEntry(entries[0]);
         const bracketBeforeNote: GraphicalLabel = this.placeOpeningBracketBeforeNote(measures[staffIndex], staffLine,
                                                                                     multiExpression.Timestamp, combinedExprString,
@@ -1800,11 +1862,17 @@ export abstract class MusicSheetCalculator {
                                            multiExpression);
             return undefined;
         }
-        relative.x = this.keepWordsBeforeStrongBarline(measures[staffIndex], staffLine, relative.x, multiExpression.Timestamp,
-                                                       combinedExprString, fontStyle, placement, fontHeight);
+        const afterFinalBarlineX: number = this.wordsAfterFinalBarlineX(measures[staffIndex], staffLine, multiExpression);
+        if (afterFinalBarlineX !== undefined) {
+            relative.x = afterFinalBarlineX - this.wordsLabelExtent(combinedExprString, fontStyle, placement, fontHeight)[0];
+        } else {
+            relative.x = this.keepWordsBeforeStrongBarline(measures[staffIndex], staffLine, relative.x, multiExpression.Timestamp,
+                                                           combinedExprString, fontStyle, placement, fontHeight);
+        }
         const lastEntry: MultiExpressionEntry = entries[entries.length - 1];
         const insideStaffFromXml: boolean = this.rules.PlaceWordsInsideStafflineFromXml && defaultYXml < 0 && defaultYXml > -50;
-        const besideDynamic: GraphicalLabel = insideStaffFromXml || lastEntry?.expression?.DashesEndMeasure ? undefined :
+        const besideDynamic: GraphicalLabel = insideStaffFromXml || lastEntry?.expression?.DashesEndMeasure ||
+            afterFinalBarlineX !== undefined ? undefined :
             this.placeWordsBesideSameTimeDynamic(multiExpression, staffLine, measures[staffIndex], combinedExprString,
                                                  fontStyle, placement, fontHeight);
         const graphLabel: GraphicalLabel  = besideDynamic ?? this.calculateLabel(staffLine,
@@ -1814,7 +1882,11 @@ export abstract class MusicSheetCalculator {
                                                                 fontHeight,
                                                                 undefined,
                                                                 undefined,
-                                                                this.expressionDashesEndX(lastEntry?.expression, staffLine, staffIndex));
+                                                                this.expressionDashesEndX(lastEntry?.expression, staffLine, staffIndex),
+                                                                // words after the final barline reach past the courtesy signs at the
+                                                                //   end of the staff line, into the page's right margin
+                                                                //   (MusicSystemBuilder.endWordsWidth)
+                                                                afterFinalBarlineX !== undefined);
         graphLabel.SVGClass = "osmd-words";
         graphLabel.Enclosure = (entries[0]?.expression as UnknownExpression)?.enclosure;
         const colorXML: string = entries[0]?.expression.ColorXML;
@@ -2791,6 +2863,7 @@ export abstract class MusicSheetCalculator {
 
         // build the MusicSystems (and StaffLines)
         const musicSystemBuilder: MusicSystemBuilder = new MusicSystemBuilder();
+        musicSystemBuilder.endWordsWidth = (sourceMeasure: SourceMeasure): number => this.endWordsWidth(sourceMeasure);
         musicSystemBuilder.initialize(this.graphicalMusicSheet, visibleMeasureList, numberOfStaffLines);
         this.musicSystems = musicSystemBuilder.buildMusicSystems();
 
@@ -3095,6 +3168,7 @@ export abstract class MusicSheetCalculator {
             };
 
         const musicSystemBuilder: MusicSystemBuilder = new MusicSystemBuilder();
+        musicSystemBuilder.endWordsWidth = (sourceMeasure: SourceMeasure): number => this.endWordsWidth(sourceMeasure);
         await step(() => musicSystemBuilder.initialize(this.graphicalMusicSheet, visibleMeasureList, numberOfStaffLines));
         await step(() => { this.musicSystems = musicSystemBuilder.buildMusicSystems(); }, 0.02);
 
@@ -4768,14 +4842,15 @@ export abstract class MusicSheetCalculator {
                              fontHeight: number,
                              textAlignment: TextAlignmentEnum = TextAlignmentEnum.CenterBottom,
                              yPadding: number = 0,
-                             skyBottomLineRangeEndX: number = undefined): GraphicalLabel {
+                             skyBottomLineRangeEndX: number = undefined,
+                             mayOverhangStaffEnd: boolean = false): GraphicalLabel {
         const graphLabel: GraphicalLabel = this.createExpressionLabel(staffLine, combinedString, style, placement, fontHeight, textAlignment);
 
         let left: number = relative.x + graphLabel.PositionAndShape.BorderMarginLeft;
         let right: number = relative.x + graphLabel.PositionAndShape.BorderMarginRight;
 
         // check if GraphicalLabel exceeds the StaffLine's borders.
-        if (right > staffLine.PositionAndShape.Size.width) {
+        if (right > staffLine.PositionAndShape.Size.width && !mayOverhangStaffEnd) {
             right = staffLine.PositionAndShape.Size.width - this.rules.MeasureRightMargin;
             left = right - graphLabel.PositionAndShape.MarginSize.width;
             relative.x = left - graphLabel.PositionAndShape.BorderMarginLeft;

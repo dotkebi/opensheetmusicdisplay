@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <movement-title>End courtesy key, time and words</movement-title>
+  <part-list><score-part id="P1"><part-name>Violino</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>1</divisions>
+        <key><fifths>-2</fifths></key>
+        <time><beats>3</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line></clef>
+      </attributes>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>3</duration><voice>1</voice><type>half</type><dot/></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>3</duration><voice>1</voice><type>half</type><dot/><notations><fermata/></notations></note>
+      <direction placement="below"><direction-type><words default-x="20">Attacca subito</words></direction-type><voice>1</voice></direction>
+      <attributes>
+        <key><fifths>2</fifths></key>
+        <time><beats>2</beats><beat-type>4</beat-type></time>
+      </attributes>
+      <barline location="right"><bar-style>light-light</bar-style></barline>
+    </measure>
+  </part>
+</score-partwise>

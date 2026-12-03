@@ -428,6 +428,22 @@ export abstract class MusicSystem extends GraphicalObject {
      * @param labelled the stafflines whose parts (and groups) get labels, all of the system's by default (see
      *   relabelWithoutHiddenStaffLines())
      */
+    /** The part abbreviation shown at the start of this system: the latest <print><part-abbreviation-display> of the part
+     *  up to the system's first measure (SourceMeasure.PartAbbreviationDisplays: Tchaikovsky Op.35 I m114 "Fg" without the
+     *  period, "Fg." again later), else the part list's (undefined: none shown). Same as osmd-dart. */
+    private abbreviationAtSystemStart(instrument: Instrument): string | undefined {
+        const first: SourceMeasure = this.firstSourceMeasure ?? this.graphicalMeasures[0]?.[0]?.parentSourceMeasure;
+        if (first) {
+            const measures: SourceMeasure[] = instrument.GetMusicSheet.SourceMeasures;
+            for (let i: number = Math.min(first.measureListIndex, measures.length - 1); i >= 0; i--) {
+                if (measures[i].PartAbbreviationDisplays.has(instrument.Id)) {
+                    return measures[i].PartAbbreviationDisplays.get(instrument.Id);
+                }
+            }
+        }
+        return instrument.PartAbbreviationPrintObject ? instrument.PartAbbreviation : undefined;
+    }
+
     public createMusicSystemLabel(  instrumentLabelTextHeight: number, systemLabelsRightMargin: number,
                                     labelMarginBorderFactor: number, isFirstSystem: boolean = false,
                                     labelsType: SystemLabelsEnum = SystemLabelsEnum.Default,
@@ -465,12 +481,13 @@ export abstract class MusicSystem extends GraphicalObject {
                     this.updateMusicSystemStaffLineXPosition(0); // e.g. after part names that left too little room
                     return;
                 }
-                if (!instrument.PartAbbreviation?.trim() || !instrument.PartAbbreviationPrintObject) {
-                    // no abbreviation to show for this part: no label, but the other parts still get theirs
+                const labelText: string = this.abbreviationAtSystemStart(instrument);
+                if (!labelText?.trim()) {
+                    // no abbreviation to show for this part (none, blank, print-object "no"): no label, but the other parts
+                    //   still get theirs
                     systemLabelsRightMargin = 0; // restored below if another part's label takes space
                     continue;
                 }
-                const labelText: string = instrument.PartAbbreviation;
                 // const labelText: string = instrument.NameLabel.text[0] + ".";
                 instrNameLabel = new Label(labelText, instrument.NameLabel.textAlignment, instrument.NameLabel.font);
             }

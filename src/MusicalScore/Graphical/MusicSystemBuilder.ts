@@ -41,6 +41,13 @@ export class MusicSystemBuilder {
     protected activeClefs: ClefInstruction[];
     protected globalSystemIndex: number = 0;
     protected leadSheet: boolean = false;
+    /** The width (units) the words at the end of the piece's last measure take after its final barline
+     *  (MusicSheetCalculator.endWordsWidth()), set by the calculator. The final system is stretched that much less than the
+     *  staff line's width where they are wider than the courtesy signs and half the page's right margin, so that they end
+     *  inside the page. Same as osmd-dart. */
+    public endWordsWidth: (sourceMeasure: SourceMeasure) => number;
+    /** How far the words after the final barline reach beyond the end of the current system's staff lines (see endWordsWidth). */
+    protected systemEndOverhang: number = 0;
 
     public initialize(
         graphicalMusicSheet: GraphicalMusicSheet, measureList: GraphicalMeasure[][], numberOfStaffLines: number): void {
@@ -286,6 +293,9 @@ export class MusicSystemBuilder {
         if (measures !== undefined &&
             checkExtraInstructionMeasure) {
             this.checkAndCreateExtraInstructionMeasure(measures);
+        } else if (!this.leadSheet && this.endsSheet(measures)) {
+            // the key and time read after the piece's last note, after the final barline (SourceMeasure.EndCourtesyKeys)
+            this.checkAndCreateExtraInstructionMeasure(measures, true);
         }
         // (the hidden stafflines are known before the stretch, so that the system is stretched to the width its labels
         //   leave without them)
@@ -296,6 +306,15 @@ export class MusicSystemBuilder {
             this.currentSystemParams.maxLabelLength = musicSystem.MaxLabelLength;
         }
         this.stretchMusicSystem(systemEndsPart);
+        this.systemEndOverhang = 0;
+    }
+
+    /** Whether `measures` (the last ones added to the current system) are those of the piece's last source measure. */
+    protected endsSheet(measures: GraphicalMeasure[]): boolean {
+        const sourceMeasure: SourceMeasure = measures?.find(measure => measure?.parentSourceMeasure)?.parentSourceMeasure;
+        const sourceMeasures: SourceMeasure[] = this.graphicalMusicSheet.ParentMusicSheet.SourceMeasures;
+        return sourceMeasure !== undefined && sourceMeasure === sourceMeasures[sourceMeasures.length - 1] &&
+            this.currentSystemParams.currentSystem.StaffLines[0]?.Measures.some(measure => measure?.parentSourceMeasure === sourceMeasure);
     }
 
     /**
@@ -916,21 +935,27 @@ export class MusicSystemBuilder {
      * at the start of the next system. If so, every staff of the system gets one, so that all staves end at the same x,
      * and the courtesy time signatures align.
      * @param measures the measures that start the next system
+     * @param endCourtesy the measures are the piece's last ones, and the signs are their SourceMeasure.EndCourtesyKeys and
+     *   EndCourtesyRhythms (the key and time read after the last note): drawn after the final barline like those at the end
+     *   of a system (Tchaikovsky Op.35 II m119, the attacca finale's D major and 2/4). Same as osmd-dart.
      */
-    protected checkAndCreateExtraInstructionMeasure(measures: GraphicalMeasure[]): void {
-        const firstStaffEntries: SourceStaffEntry[] = measures[0].parentSourceMeasure.FirstInstructionsStaffEntries;
-        const visibleInstructionEntries: SourceStaffEntry[] = [];
+    protected checkAndCreateExtraInstructionMeasure(measures: GraphicalMeasure[], endCourtesy: boolean = false): void {
+        const sourceMeasure: SourceMeasure = measures[0].parentSourceMeasure;
+        const firstStaffEntries: SourceStaffEntry[] = sourceMeasure.FirstInstructionsStaffEntries;
+        const visibleInstructions: AbstractNotationInstruction[][] = [];
         for (let idx: number = 0, len: number = measures.length; idx < len; ++idx) {
-            const measure: GraphicalMeasure = measures[idx];
-            visibleInstructionEntries.push(firstStaffEntries[measure.ParentStaff.idInMusicSheet]);
+            const staffIndex: number = measures[idx].ParentStaff.idInMusicSheet;
+            visibleInstructions.push(endCourtesy
+                ? [sourceMeasure.EndCourtesyKeys.get(staffIndex), sourceMeasure.EndCourtesyRhythms.get(staffIndex)]
+                    .filter(instruction => instruction !== undefined)
+                : firstStaffEntries[staffIndex]?.Instructions);
         }
         let maxMeasureWidth: number = 0;
-        for (let visStaffIdx: number = 0, len: number = visibleInstructionEntries.length; visStaffIdx < len; ++visStaffIdx) {
-            const sse: SourceStaffEntry = visibleInstructionEntries[visStaffIdx];
-            if (!sse) {
+        for (let visStaffIdx: number = 0, len: number = visibleInstructions.length; visStaffIdx < len; ++visStaffIdx) {
+            const instructions: AbstractNotationInstruction[] = visibleInstructions[visStaffIdx];
+            if (!instructions) {
                 continue;
             }
-            const instructions: AbstractNotationInstruction[] = sse.Instructions;
             let keyInstruction: KeyInstruction = undefined;
             let rhythmInstruction: RhythmInstruction = undefined;
             for (let idx2: number = 0, len2: number = instructions.length; idx2 < len2; ++idx2) {
@@ -972,6 +997,11 @@ export class MusicSystemBuilder {
             });
             this.currentSystemParams.currentWidth += maxMeasureWidth;
             this.currentSystemParams.currentSystemFixWidth += maxMeasureWidth;
+            if (endCourtesy) {
+                // the words after the final barline may take half of the page's right margin
+                this.systemEndOverhang = Math.max(0,
+                    (this.endWordsWidth?.(sourceMeasure) ?? 0) - maxMeasureWidth - this.rules.PageRightMargin / 2);
+            }
         }
     }
 
@@ -1258,7 +1288,7 @@ export class MusicSystemBuilder {
         }
         const currentSystem: MusicSystem = this.currentSystemParams.currentSystem;
         const systemEndX: number = currentSystem.StaffLines[0].PositionAndShape.Size.width;
-        const scalingFactor: number = (systemEndX - systemFixWidth) / systemVarWidth;
+        const scalingFactor: number = (systemEndX - this.systemEndOverhang - systemFixWidth) / systemVarWidth;
         return scalingFactor;
     }
 

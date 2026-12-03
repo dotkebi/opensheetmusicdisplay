@@ -71,6 +71,14 @@ export class MultiExpression {
     public set InstantaneousDynamic(value: InstantaneousDynamicExpression) {
         this.instantaneousDynamic = value;
     }
+    /** A dynamic that changes only the playback level: the <sound dynamics> of a direction of words only, e.g. "più f"
+     *  (see InstantaneousDynamicExpression.PlaybackOnly). Not drawn, not laid out, not in EntriesList. Playback reads it
+     *  where it reads InstantaneousDynamic (PlaybackLevelDynamic). Same as osmd-dart. */
+    public PlaybackDynamic: InstantaneousDynamicExpression;
+    /** The dynamic playback reads here: the printed one, else PlaybackDynamic. */
+    public get PlaybackLevelDynamic(): InstantaneousDynamicExpression {
+        return this.instantaneousDynamic ?? this.PlaybackDynamic;
+    }
     public get EndingContinuousDynamic(): ContinuousDynamicExpression {
         return this.endingContinuousDynamic;
     }

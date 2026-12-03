@@ -730,6 +730,9 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         if (multiExpression.Timestamp.RealValue * VF.RESOLUTION <= lastTick + 1e-6) {
           continue;
         }
+        if (MusicSheetCalculator.wordsAfterFinalBarline(sourceMeasure, multiExpression)) {
+          continue; // drawn after the final barline, not in the measure
+        }
         for (const entries of multiExpression.getEntryGroupsByPlacement()) {
           const right: number = this.wordsLabelExtent(MusicSheetCalculator.combinedWordsText(entries),
                                                       MultiExpression.getFontstyleOfEntry(entries[0]),

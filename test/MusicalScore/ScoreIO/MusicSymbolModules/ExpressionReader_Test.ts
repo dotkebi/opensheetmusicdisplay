@@ -470,6 +470,58 @@ describe("ExpressionReader", () => {
             expect(dynamics.map((dynamic: InstantaneousDynamicExpression): number => dynamic.SoundDynamic))
                 .to.deep.equal([89, 31, 54, 106]);
         });
+
+        // Words with a <sound dynamics> are a playback-only dynamic (MultiExpression.PlaybackDynamic) at the level of the
+        //   sheet's own sound values, never drawn. Same as osmd-dart (Tchaikovsky Op.35 II m48 "più f", 2026-12-03).
+        it("reads words with a <sound dynamics> as a playback-only dynamic at the level of the sheet's sound values", () => {
+            const multis: MultiExpression[] = sheet.SourceMeasures.flatMap(measure => measure.StaffLinkedExpressions[0]);
+            const playback: InstantaneousDynamicExpression[] = multis
+                .map(multi => multi.PlaybackDynamic)
+                .filter(dynamic => dynamic !== undefined);
+            // m4 "dolce" and m5 "p" (words) with the sound 54 this sheet gives its p: played p, not louder; m7 Allegro is a
+            //   tempo, m6 cresc. a wedge
+            expect(playback.map(dynamic => dynamic.DynamicExpression)).to.deep.equal(["dolce", "p"]);
+            for (const dynamic of playback) {
+                expect(dynamic.PlaybackOnly).to.equal(true);
+                expect(dynamic.HasPlaybackLevel).to.equal(true);
+                expect(dynamic.Volume).to.be.closeTo(28 / 127, 1e-9);
+                expect(dynamic.ParentMultiExpression.PlaybackDynamic).to.equal(dynamic);
+                expect(dynamic.ParentMultiExpression.PlaybackLevelDynamic).to.equal(dynamic);
+            }
+            expect(multis.flatMap(multi => multi.EntriesList).map(entry => entry.expression)
+                .filter(expression => expression instanceof InstantaneousDynamicExpression && expression.PlaybackOnly),
+                   "not an entry: never drawn").to.deep.equal([]);
+
+            const timeline: DynamicsContainer[] = sheet.TimestampSortedDynamicExpressionsList;
+            timeline.length = 0;
+            for (const multi of multis) {
+                if (multi.PlaybackLevelDynamic) {
+                    timeline.push(new DynamicsContainer(multi.PlaybackLevelDynamic, 0));
+                }
+            }
+            timeline.sort(DynamicsContainer.Compare);
+            const iterator: MusicPartManagerIterator = sheet.MusicPartManager.getIterator();
+            const active: string[] = [];
+            for (; !iterator.EndReached; iterator.moveToNext()) {
+                if (iterator.CurrentMeasureIndex === active.length) {
+                    active.push((iterator.ActiveDynamicExpressions[0] as InstantaneousDynamicExpression)?.DynamicExpression);
+                }
+            }
+            timeline.length = 0;
+            expect(active, "the playback level dynamic at the first note of each measure")
+                .to.deep.equal(["mf", "pp", "p", "dolce", "p", "p", "p", "f"]);
+        });
+    });
+
+    it("plays \"più f\" with the sound of ff after f as ff, and one between f and ff in between", () => {
+        const sheet: MusicSheet = readSheet("test/data/test_words_piu_f_sound.musicxml");
+        const playback: InstantaneousDynamicExpression[] = sheet.SourceMeasures
+            .flatMap(measure => measure.StaffLinkedExpressions[0])
+            .map(multi => multi.PlaybackDynamic)
+            .filter(dynamic => dynamic !== undefined);
+        expect(playback.map(dynamic => dynamic.DynamicExpression)).to.deep.equal(["più f", "più f"]);
+        expect(playback[0].Volume, "107 = ff").to.be.closeTo(122 / 127, 1e-9);
+        expect(playback[1].Volume, "98: between f (88) and ff (107)").to.be.closeTo((108 + 14 * 10 / 19) / 127, 1e-9);
     });
 
     it("reads the line and the sign of a pedal for each combination of its line and sign attributes, also both", () => {

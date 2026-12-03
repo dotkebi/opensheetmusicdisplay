@@ -440,6 +440,38 @@ export class ExpressionReader {
             this.directionTimestamp = this.soundTimestamp;
             this.createNewTempoExpressionIfNeeded(currentMeasure);
         }
+        this.addPlaybackDynamic(dirNodes, currentMeasure);
+    }
+
+    /** A direction of words only with a <sound dynamics> ("più f" with the value of the step it asks for: Tchaikovsky Op.35
+     *  II m48) changes the playback level like a printed dynamic, though no dynamic is printed: a PlaybackOnly
+     *  InstantaneousDynamicExpression in MultiExpression.PlaybackDynamic of the words' multi expression, at the sound's time.
+     *  Not drawn and not laid out (the words are). Its volume is set by InstantaneousDynamicExpression.resolvePlaybackVolumes()
+     *  when the sheet is read. Same as osmd-dart (2026-12-03).
+     */
+    private addPlaybackDynamic(dirNodes: IXmlElement[], currentMeasure: SourceMeasure): void {
+        if (!(this.soundDynamic > 0) || !this.soundDynamicTimestamp || dirNodes.length === 0 ||
+            dirNodes.some(node => !node.element("words") || node.element("dynamics"))) {
+            return;
+        }
+        const multi: MultiExpression = this.getMultiExpression;
+        if (!multi || multi.SourceMeasureParent !== currentMeasure || !multi.Timestamp.Equals(this.directionTimestamp) ||
+            (multi.UnknownList.length === 0 && multi.MoodList.length === 0) ||
+            multi.InstantaneousDynamic || multi.PlaybackDynamic) {
+            return;
+        }
+        const text: string = dirNodes.map(node => (node.element("words").value ?? "").trim())
+            .filter(value => value.length > 0)
+            .join(" ");
+        const dynamic: InstantaneousDynamicExpression = new InstantaneousDynamicExpression(
+            text, this.soundDynamic, this.placement, this.staffNumber, currentMeasure, DynamicEnum.other);
+        dynamic.PlaybackOnly = true;
+        dynamic.InMeasureTimestamp = this.soundDynamicTimestamp.clone();
+        dynamic.ParentMultiExpression = multi;
+        multi.PlaybackDynamic = dynamic;
+        if (!multi.Timestamp.Equals(this.soundDynamicTimestamp) && !multi.PlaybackTimestamp) {
+            multi.PlaybackTimestamp = this.soundDynamicTimestamp.clone();
+        }
     }
 
     /** Reads a `<bracket line-type="wavy">` start or stop as a wavy line (WavyLine.IsBracket) from its start to its stop time

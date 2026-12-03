@@ -87,6 +87,10 @@ export class Note {
     /** Whether the note is not played: a note of an ossia staff (see InstrumentReader.isOssiaPart). The front end also
      * sets it for <cue/> notes (02front midi-extraction); playback skips these notes. */
     public IsPlaybackCueNote: boolean;
+    /** Played pizzicato: a <sound pizzicato="yes"> of the part is in force at the note (in a direction or alone in the
+     *  measure, until a pizzicato="no"), or the note itself says pizzicato="yes". Playback only; nothing is drawn from it
+     *  (the printed "pizz." is the direction's words). Same as osmd-dart (Tchaikovsky Op.35 A review, 2026-12-03). */
+    public PlaybackPizzicato: boolean = false;
     public IsGraceNote: boolean;
     /** The stem direction asked for in XML. Not necessarily final or wanted stem direction. */
     private stemDirectionXml: StemDirectionType;

@@ -6,6 +6,7 @@ import {InvalidEnumArgumentException} from "../../Exceptions";
 import { log } from "../../../Common/Logging";
 import { SourceMeasure } from "../SourceMeasure";
 import { Fraction } from "../../../Common/DataObjects/Fraction";
+import { Dictionary } from "typescript-collections";
 
 export class InstantaneousDynamicExpression extends AbstractExpression {
     constructor(dynamicExpression: string, soundDynamics: number, placement: PlacementEnum, staffNumber: number,
@@ -78,7 +79,98 @@ export class InstantaneousDynamicExpression extends AbstractExpression {
      *  without a measure (and so without rules), which the MusicXML reader doesn't do.
      */
     public get Volume(): number {
+        if (this.PlaybackOnly) {
+            return this.PlaybackVolume ?? 0.5;
+        }
         return this.parentMeasure?.Rules?.DynamicToRelativeVolumeDict.getValue(this.dynamicEnum);
+    }
+
+    /** Only for playback, never drawn: the dynamic of a <sound dynamics> given to words (MultiExpression.PlaybackDynamic).
+     *  Its Volume is PlaybackVolume. Same as osmd-dart (Tchaikovsky Op.35 II m48 "più f", 2026-12-03). */
+    public PlaybackOnly: boolean = false;
+    /** The level of a PlaybackOnly dynamic, set by resolvePlaybackVolumes() when the sheet is read. */
+    public PlaybackVolume: number;
+
+    /** Has a level of its own for playback: a dynamic of the volume table (not a relative marking like "più f",
+     *  DynamicEnum.other), or a PlaybackOnly one with its sound value. */
+    public get HasPlaybackLevel(): boolean {
+        if (this.PlaybackOnly) {
+            return this.PlaybackVolume !== undefined;
+        }
+        return this.dynamicEnum !== DynamicEnum.other &&
+            !!this.parentMeasure?.Rules?.DynamicToRelativeVolumeDict.containsKey(this.dynamicEnum);
+    }
+
+    /** The <sound dynamics> value of each marking of the volume table as the 81sabo corpus writes it (the most common value
+     *  per marking), from ppp to fff. */
+    private static get defaultSoundOfLevel(): [DynamicEnum, number][] {
+        // a getter: DynamicEnum is declared after this class in the module, so it isn't available while the class's
+        //   statics are initialized
+        return [
+            [DynamicEnum.ppp, 19], [DynamicEnum.pp, 31], [DynamicEnum.p, 44], [DynamicEnum.mp, 57],
+            [DynamicEnum.mf, 69], [DynamicEnum.f, 88], [DynamicEnum.ff, 107], [DynamicEnum.fff, 114],
+        ];
+    }
+
+    /** Sets PlaybackVolume of the PlaybackOnly dynamics of `dynamics` (all the instantaneous dynamics of a sheet) from their
+     *  <sound dynamics>: between the levels of the volume table at the sound values the sheet gives its printed markings
+     *  (the median per marking), the markings it doesn't use at the corpus' values. Exporters scale the value differently
+     *  (Finale writes p as 54, the 81sabo generators 44), so a value is read against the sheet's own: words with the sound
+     *  of the dynamic in force keep its level, "più f" after f with the sound of ff is played ff. Same as osmd-dart.
+     */
+    public static resolvePlaybackVolumes(dynamics: InstantaneousDynamicExpression[],
+                                         volumeDict: Dictionary<DynamicEnum, number>): void {
+        const written: Map<DynamicEnum, number[]> = new Map<DynamicEnum, number[]>();
+        const levels: DynamicEnum[] = InstantaneousDynamicExpression.defaultSoundOfLevel.map(([level]) => level);
+        for (const dynamic of dynamics) {
+            if (!dynamic.PlaybackOnly && dynamic.soundDynamic > 0 && levels.indexOf(dynamic.dynamicEnum) >= 0 &&
+                (dynamic.dynamicExpression ?? "").trim().toLowerCase() === DynamicEnum[dynamic.dynamicEnum]) {
+                if (!written.has(dynamic.dynamicEnum)) {
+                    written.set(dynamic.dynamicEnum, []);
+                }
+                written.get(dynamic.dynamicEnum).push(dynamic.soundDynamic);
+            }
+        }
+        // (sound value, level), increasing in both
+        const anchors: [number, number][] = InstantaneousDynamicExpression.defaultSoundOfLevel.map(([level, sound]) => {
+            const values: number[] = written.get(level)?.slice().sort((a, b) => a - b);
+            return [values ? values[Math.floor(values.length / 2)] : sound, volumeDict.getValue(level)];
+        });
+        // a default between two of the sheet's own values that breaks the order is left out
+        const ordered: [number, number][] = [];
+        for (let i: number = 0; i < anchors.length; i++) {
+            const own: boolean = written.has(levels[i]);
+            if (!own &&
+                ((ordered.length > 0 && anchors[i][0] <= ordered[ordered.length - 1][0]) ||
+                 anchors.some((anchor, j) => j > i && written.has(levels[j]) && anchor[0] <= anchors[i][0]))) {
+                continue;
+            }
+            if (ordered.length > 0 && anchors[i][0] <= ordered[ordered.length - 1][0]) {
+                continue; // the sheet's own values out of order: keep the first
+            }
+            ordered.push(anchors[i]);
+        }
+        for (const dynamic of dynamics) {
+            if (!dynamic.PlaybackOnly || dynamic.soundDynamic <= 0) {
+                continue;
+            }
+            const v: number = dynamic.soundDynamic;
+            let level: number;
+            if (v <= ordered[0][0]) {
+                level = ordered[0][1];
+            } else if (v >= ordered[ordered.length - 1][0]) {
+                level = ordered[ordered.length - 1][1];
+            } else {
+                let i: number = 1;
+                while (ordered[i][0] < v) {
+                    i++;
+                }
+                const [s0, l0] = ordered[i - 1];
+                const [s1, l1] = ordered[i];
+                level = l0 + (l1 - l0) * (v - s0) / (s1 - s0);
+            }
+            dynamic.PlaybackVolume = level;
+        }
     }
 
     /** The MusicXML dynamics elements made of dynamic letters (all but <other-dynamics> and <n/>), as written: lower case. */

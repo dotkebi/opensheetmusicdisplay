@@ -25,6 +25,7 @@ import {IAfterSheetReadingModule} from "../Interfaces/IAfterSheetReadingModule";
 import {RepetitionInstructionReader} from "./MusicSymbolModules/RepetitionInstructionReader";
 import {RepetitionCalculator} from "./MusicSymbolModules/RepetitionCalculator";
 import {EngravingRules} from "../Graphical/EngravingRules";
+import {InstantaneousDynamicExpression} from "../VoiceData/Expressions/InstantaneousDynamicExpression";
 import { ReaderPluginManager } from "./ReaderPluginManager";
 import { TextAlignmentEnum } from "../../Common/Enums/TextAlignment";
 import { musicXmlColorsAreAlphaLast } from "../../Common/DataObjects/XmlColor";
@@ -246,6 +247,14 @@ export class MusicSheetReader /*implements IMusicSheetReader*/ {
          const afterSheetReadingModule: IAfterSheetReadingModule = this.afterSheetReadingModules[idx];
          afterSheetReadingModule.calculate(this.musicSheet);
         }
+        // the level of the <sound dynamics> given to words (MultiExpression.PlaybackDynamic), as osmd-dart
+        InstantaneousDynamicExpression.resolvePlaybackVolumes(
+            this.musicSheet.SourceMeasures
+                .flatMap(measure => measure.StaffLinkedExpressions)
+                .flatMap(multis => multis)
+                .flatMap(multi => [multi.InstantaneousDynamic, multi.PlaybackDynamic])
+                .filter(dynamic => dynamic !== undefined),
+            this.rules.DynamicToRelativeVolumeDict);
 
         //this.musicSheet.DefaultStartTempoInBpm = this.musicSheet.SourceMeasures[0].TempoInBPM;
         this.musicSheet.userStartTempoInBPM = this.musicSheet.userStartTempoInBPM || this.musicSheet.DefaultStartTempoInBpm;

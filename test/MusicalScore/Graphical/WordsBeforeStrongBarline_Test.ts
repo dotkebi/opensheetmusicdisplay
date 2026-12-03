@@ -12,7 +12,9 @@ import { MusicSheetCalculator } from "../../../src/MusicalScore/Graphical/MusicS
  * N-R13): "fin." at the last beat before a backward repeat (II Echos m16) ran over the repeat sign, and
  * "au Rondeau pour finir." after the last note of the final measure, where a key change follows the note
  * (IV Forlane m60), was pushed left over the measure's first barline. The final measure is now wide enough for the
- * words after its last note. Same rule as osmd-dart (words_before_strong_barline_test.dart).
+ * words after its last note. The key after that note is a courtesy key after the final barline (decision 2026-12-02),
+ * but the words stay before the barline: only words with a positive default-x go after it (EndCourtesy_Test.ts; user
+ * decision 2026-12-03). Same rule as osmd-dart (words_before_strong_barline_test.dart).
  */
 describe("Words before a repeat or final barline", () => {
     let container: HTMLElement;
@@ -53,5 +55,6 @@ describe("Words before a repeat or final barline", () => {
             expect(left, `"${text}" starts at ${left}, the measure at ${measure.RelativePosition.x}`)
                 .to.be.above(measure.RelativePosition.x);
         }
+        expect(staffLine.Measures[3]?.IsExtraGraphicalMeasure, "the key after the last note, after the final barline").to.equal(true);
     });
 });
