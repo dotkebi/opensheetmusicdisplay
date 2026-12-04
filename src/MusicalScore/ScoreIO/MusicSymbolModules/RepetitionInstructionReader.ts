@@ -230,7 +230,10 @@ export class RepetitionInstructionReader {
       const newInstruction: RepetitionInstruction = new RepetitionInstruction(atBarlineBefore ? measureIndex - 1 : measureIndex, type);
       newInstruction.Words = drawnWords;
       newInstruction.WordsFont = drawnWords !== undefined ? RepetitionInstructionReader.wordsFont(wordsNode) : undefined;
-      if (symbolPlacement && type !== RepetitionInstructionEnum.Segno && !atBarlineBefore) {
+      // (not the coda of words with a coda sign, e.g. "Coda" and <coda/>: drawn at the start of the measure with its word, as
+      //   before; a coda sign alone is drawn at its time, see the <coda> below)
+      if (symbolPlacement && type !== RepetitionInstructionEnum.Segno && !atBarlineBefore &&
+          !(type === RepetitionInstructionEnum.Coda && drawnWords === undefined)) {
         // the words are drawn at the staff of their direction, below it if placed below (Schirmer, Twenty-Four Italian Songs and
         //   Arias, Pur dicesti m111: "D.S. al Fine" below the left hand). (A segno from words stays drawn at the start of the measure.)
         //   Not a jump taken at the barline before: it belongs to the measure before, where the placement's time doesn't apply.
@@ -275,6 +278,11 @@ export class RepetitionInstructionReader {
       //   measureIndex++;
       // }
       const newInstruction: RepetitionInstruction = new RepetitionInstruction(measureIndex, RepetitionInstructionEnum.Coda);
+      if (symbolPlacement) {
+        // the sign is drawn at the time and staff of its direction, as a segno (VexFlowMusicSheetCalculator.calculateSegnoSigns()):
+        //   at the end of the measure if it is written there (CPE Bach, Flute Concerto in A major III m184a, m248)
+        newInstruction.SymbolPlacements.push(symbolPlacement);
+      }
       this.addInstruction(this.repetitionInstructions, newInstruction);
       return true;
     }

@@ -4604,7 +4604,11 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       return; // played, but nothing is printed for it (e.g. read from a <sound> of the measure, see RepetitionInstruction.Implicit)
     }
     const measures: VexFlowMeasure[] = <VexFlowMeasure[]>this.graphicalMusicSheet.MeasureList[measureIndex];
-    if (repetitionInstruction.type === RepetitionInstructionEnum.Segno && repetitionInstruction.SymbolPlacements.length > 0 &&
+    // (a coda sign, <coda/>, drawn as the sign alone at its time, as a segno: VexFlow's CODA_LEFT drew the word "Coda" the
+    //   score doesn't have before it, onto the sign)
+    if ((repetitionInstruction.type === RepetitionInstructionEnum.Segno ||
+         repetitionInstruction.type === RepetitionInstructionEnum.Coda && repetitionInstruction.Words === undefined) &&
+        repetitionInstruction.SymbolPlacements.length > 0 &&
         this.calculateSegnoSigns(repetitionInstruction, measures)) {
       return;
     }
@@ -4688,7 +4692,8 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       if (!measure) {
         continue;
       }
-      // (the renvoi sign of a backward repeat is drawn as a segno too)
+      // (the renvoi sign of a backward repeat is drawn as a segno too; a coda sign is placed as a segno, see below)
+      const coda: boolean = repetitionInstruction.type === RepetitionInstructionEnum.Coda;
       const repetition: VF.Repetition = measure.addWordRepetition(repetitionInstruction.type === RepetitionInstructionEnum.Segno ?
         repetitionInstruction : new RepetitionInstruction(repetitionInstruction.measureIndex, RepetitionInstructionEnum.Segno));
       if (!repetition) {
@@ -4707,7 +4712,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         // the glyph is centered on the notehead (about 1.2 units wide), the sign (v8c at 30pt) is about 1.6 units wide;
         //   after the last note (a renvoi) it goes right before the end barline
         anchorX = entry ? entry.PositionAndShape.RelativePosition.x + 0.6 - 0.8 : measure.PositionAndShape.Size.width - 1.6 - 0.4;
-      } else if (placement.below) {
+      } else if (placement.below || coda) {
         anchorX = measure.beginInstructionsWidth + 0.4;
       }
       let belowBaseline: number = undefined;
@@ -4732,7 +4737,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
           const y: number = belowBaseline !== undefined ?
             stave.getYForLine(0) + belowBaseline * unitInPixels :
             stave.getYForTopText(stave.options.num_lines) + this.y_shift + 25;
-          (VF.Glyph as any).renderGlyph(stave.context, x, y, 30, "v8c", true);
+          (VF.Glyph as any).renderGlyph(stave.context, x, y, 30, coda ? "v4d" : "v8c", true);
           return this;
         };
       }
