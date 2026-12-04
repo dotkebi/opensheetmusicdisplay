@@ -516,11 +516,13 @@ export class Formatter {
         //   which TickContext.preFormat() makes room for) is drawn that much further right than the context's notes.
         const staggered = Math.max(0, ...previous.getTickables().map(tickable => tickable.x_shift || 0));
         const clearX = previous.getX() + previous.getMetrics().notePx + staggered + context.getMetrics().extraLeftPx;
-        if (justifiedX < previous.getX()) {
-          // VexFlowPatch: negative justification in an overfull measure can
-          // put a later tick before its predecessor (Haydn Hob.VIIg:C1 I
-          // m316: the Nachschlag before its trill). Preserve ordinary compact
-          // spacing, but restore a head-width gap when time would run backward.
+        if (remainingX < 0 && justifiedX < clearX) {
+          // VexFlowPatch: negative justification in an overfull measure takes the same share of every tick's space,
+          //   and a note came nearer its predecessor than the predecessor's head: the heads were drawn over each other
+          //   (Couperin, Concerts Royaux 1722, I/3 m21: an F#4 eighth 2 px into the F#4 quarter after it), or the later
+          //   tick before its predecessor (Haydn Hob.VIIg:C1 I m316: the Nachschlag before its trill). A tick stays a
+          //   head's width (its notes' width) after its predecessor, as osmd-dart's formatter (vexflow-dart: the
+          //   negative shift goes no farther than the gap before it) keeps it.
           justifiedX = clearX;
         } else if (staggered > 0 && justifiedX < clearX) {
           // VexFlowPatch: nor does the next note go onto a staggered head: in an overfull measure the next note was
