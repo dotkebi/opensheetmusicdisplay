@@ -1746,7 +1746,11 @@ export class GraphicalSlur extends GraphicalCurve {
         //   down-stemmed one): it lies towards the other voice, and pulled to the far half of the staff it ran into it
         //   (Mozart, K.191 II m195, left hand: voice 3's slurs under its A3 sixteenths dived to voice 2's heads, voice 2's
         //   slur over its A2 rose through voice 3's). osmd-dart has no clamp at all.
-        if (this.onHeadSideAmongVoices(slurStartNote, slurEndNote)) {
+        // Nor a slur from a grace note to a grace note: a short curve under (over) the small heads, and pulled to the far
+        //   half of the staff it hung well below (above) them (Tchaikovsky, Violin Concerto Op.35 II m27, the solo violin's
+        //   two grace notes after the last note of the measure, the slur below them at the staff's bottom line). osmd-dart
+        //   has no clamp.
+        if (this.onHeadSideAmongVoices(slurStartNote, slurEndNote) || GraphicalSlur.betweenGraceNotes(slurStartNote, slurEndNote)) {
             // (stays at its notes)
         } else if (this.placement === PlacementEnum.Above) {
             startY = GraphicalSlur.clampEndPointAbove(startY, staffLine.StaffHeight);
@@ -1761,6 +1765,11 @@ export class GraphicalSlur extends GraphicalCurve {
         endX += GraphicalSlur.graceNoteXOffset(slurEndNote);
 
         return {startX, startY, endX, endY};
+    }
+
+    /** Whether a slur goes from a grace note to a grace note (see calculateStartAndEnd()). */
+    private static betweenGraceNotes(slurStartNote: GraphicalNote, slurEndNote: GraphicalNote): boolean {
+        return slurStartNote?.sourceNote?.ParentVoiceEntry?.IsGrace === true && slurEndNote?.sourceNote?.ParentVoiceEntry?.IsGrace === true;
     }
 
     /** Whether this slur, from and to notes of one voice in a measure with several voices, lies on the noteheads' side
