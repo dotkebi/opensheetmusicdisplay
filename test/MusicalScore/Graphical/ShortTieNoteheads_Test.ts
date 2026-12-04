@@ -52,20 +52,25 @@ describe("Short tie over note heads", () => {
         }
     }
 
+    // In an overfull measure the formatter keeps a note a head's width after the one before (Formatter.preFormat()):
+    //   at 500 px the F#4 quarter was drawn 2 px into the F#4 eighth before it, and the tie between the heads' middles
+    //   was shorter than a head.
     it("(a) I/3 m21: notes that touch, the tie runs from head middle to head middle", async () => {
         const tie: TieGeometry = await tieOf(500, 0);
         expect(tie.lastX - tie.firstX, "precondition: short gap").to.be.lessThan(10);
+        expect(tie.lastHeadBegin, "the heads touch, not overlap").to.be.at.least(tie.firstX - 1e-6);
         expect(tie.drawnStart).to.be.closeTo(tie.firstHeadCentre, 1e-6);
         expect(tie.drawnEnd).to.be.closeTo(tie.lastHeadCentre, 1e-6);
-        expect(tie.drawnEnd - tie.drawnStart, "longer than a note head, not a dot").to.be.greaterThan(tie.headWidth);
+        expect(tie.drawnEnd - tie.drawnStart, "a note head long, not a dot").to.be.at.least(tie.headWidth - 1e-6);
     });
 
-    it("(b) II/2 m15: a short gap after a note with a pince", async () => {
+    // The overfull measure drew the B5 after the pince nearer than the room for its head (a short tie, run over the
+    //   heads); a head's width and the room left of the next note keep the gap at a staff space, the tie keeps its ends.
+    it("(b) II/2 m15: after a note with a pince, the next note keeps clear in an overfull measure", async () => {
         const tie: TieGeometry = await tieOf(450, 1);
-        expect(tie.lastX - tie.firstX, "precondition: short gap").to.be.lessThan(10);
-        expect(tie.drawnStart).to.be.closeTo(tie.firstHeadCentre, 1e-6);
-        expect(tie.drawnEnd).to.be.closeTo(tie.lastHeadCentre, 1e-6);
-        expect(tie.drawnEnd - tie.drawnStart).to.be.greaterThan(tie.headWidth);
+        expect(tie.lastX - tie.accidentalSpace - tie.firstX, "a staff space").to.be.at.least(10);
+        expect(tie.drawnStart).to.equal(tie.firstX);
+        expect(tie.drawnEnd).to.equal(tie.lastX);
     });
 
     it("(c) III/4 m23: the chord's sharp in the gap counts; the end stays left of the down stem", async () => {

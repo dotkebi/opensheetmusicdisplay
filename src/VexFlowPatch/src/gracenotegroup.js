@@ -100,6 +100,9 @@ export class GraceNoteGroup extends Modifier {
     // vexflowpatch: how much farther (px) the arc's control points moved out past the main note's accidental in the
     //   last draw() (GraceArc.curveLift); 0 when the arc kept its shape. For tests.
     this.arcLift = 0;
+    // vexflowpatch: whether the arc's end at the main note was pulled onto the notehead (GraceNoteGroup.arcRunsIntoHead)
+    //   in the last draw(). For tests.
+    this.arcEndPulled = false;
 
     this.formatter = new Formatter();
     this.voice = new Voice({
@@ -155,6 +158,19 @@ export class GraceNoteGroup extends Modifier {
   getGraceNotes() {
     return this.grace_notes;
   }
+  /**
+   * vexflowpatch: the index of the note's key whose head is outermost on `direction`'s side (1 below, -1 above): the
+   * bottom head below, the top head above. Same as osmd-dart VexFlowGraceNoteGroup.outerKeyIndex.
+   */
+  static outerKeyIndex(note, direction) {
+    const ys = note.getYs();
+    let index = 0;
+    for (let i = 1; i < ys.length; i++) {
+      if (direction * (ys[i] - ys[index]) > 0) index = i;
+    }
+    return index;
+  }
+
   /**
    * vexflowpatch: the ink boxes (BoundingBox, px) of the note's accidentals on key `index`, where Accidental.draw() puts
    * them: each glyph's outline box at the modifier start (the right end) plus the shifts, a cautionary accidental's
@@ -212,6 +228,30 @@ export class GraceNoteGroup extends Modifier {
     return need > 2 * GraceNoteGroup.MAX_ACCIDENTAL_LIFT * spacing ? 0 : need;
   }
 
+  /**
+   * vexflowpatch: whether the arc from (first_x, first_y) at the main note to (last_x, last_y) (its ends, y shift
+   * included), its inner control point `inner_cp` out on `direction`'s side (1 below, -1 above), comes nearer than
+   * GraceNoteGroup.ACCIDENTAL_CLEARANCE to the main note's notehead `head` before its end. VexFlow ends the arc after the
+   * notehead: an arc coming up (down) steeply into the note ran over the notehead's corner (Tchaikovsky, Violin Concerto
+   * Op.35 I m211 cadenza, the grace chord F4 D5 to F5 natural D6 and the grace G#4 to G#5 E6, through the tops of D6
+   * and E6). Such an arc ends on the notehead at GraceNoteGroup.PULLED_END_AT instead, at the same height: moved out to
+   * pass the notehead, its end ran into the tenuto over it (12-04 decision). The control points lie halfway between the
+   * ends: the inner edge lies 2·t·(1−t)·cp off the line between them. Same as osmd-dart
+   * VexFlowGraceNoteGroup.arcRunsIntoHead.
+   */
+  static arcRunsIntoHead(first_x, first_y, last_x, last_y, direction, inner_cp, head, spacing) {
+    if (last_x === first_x) return false;
+    const far = direction > 0 ? head.getY() + head.getH() : head.getY();
+    for (let i = 0; i <= 16; i++) {
+      const x = head.getX() + head.getW() * i / 16;
+      const t = (x - first_x) / (last_x - first_x);
+      if (t <= 0 || t >= 1) continue;
+      const edge = first_y + (last_y - first_y) * t + direction * 2 * t * (1 - t) * inner_cp;
+      if (direction * (edge - far) < GraceNoteGroup.ACCIDENTAL_CLEARANCE * spacing) return true;
+    }
+    return false;
+  }
+
   draw() {
     this.checkContext();
 
@@ -242,15 +282,20 @@ export class GraceNoteGroup extends Modifier {
       const is_stavenote = (this.getNote().getCategory() === StaveNote.CATEGORY);
       const TieClass = (is_stavenote ? StaveTie : TabTie);
 
+      // vexflowpatch: the arc ends at the outer head on its side of a chord, the grace note's and the main note's: the
+      //   top one for an arc above (VexFlow took the first key, the bottom one, and an arc above ran from the bottom
+      //   heads up through the chords and the main note's accidental: Tchaikovsky, Violin Concerto Op.35 I m211
+      //   cadenza, the grace chord F4 D5 slurred above to F5 D6 with the natural on F5)
+      const direction = this.slur_direction || this.grace_notes[0].getStemDirection();
       const tie_notes = {
         last_note: this.grace_notes[0],
         first_note: note,
-        first_indices: [0],
-        last_indices: [0],
+        first_indices: [is_stavenote ? GraceNoteGroup.outerKeyIndex(note, direction) : 0],
+        last_indices: [is_stavenote ? GraceNoteGroup.outerKeyIndex(this.grace_notes[0], direction) : 0],
       };
-      // vexflowpatch: the arc arches out past the main note's accidental (GraceArc)
+      // vexflowpatch: the arc arches out past the main note's accidentals, of each key of a chord (GraceArc)
       this.slur = is_stavenote
-        ? new GraceArc(tie_notes, this, GraceNoteGroup.accidentalInk(note, 0))
+        ? new GraceArc(tie_notes, this, note.keys.flatMap((key, index) => GraceNoteGroup.accidentalInk(note, index)))
         : new TieClass(tie_notes);
 
       if (this.slur_direction) {
@@ -274,10 +319,15 @@ GraceNoteGroup.ACCIDENTAL_CLEARANCE = 0.2;
  * vexflowpatch: the most (staff spaces) the arc's bulge grows to pass an accidental. A quadratic curve bulges by half
  * its control point offset: both control points move out by at most twice this. An arc that would need more keeps
  * VexFlow's shape: raised to a cap, a short arc stood high over its notes and pushed the text over it away (Sibelius,
- * Violin Concerto III m241, the B♮5's arc and the arco 2.8 spaces up, 10-28). The arcs it was made for need 0.7 and
- * 0.93 (Sibelius m93, Goltermann m187). As in osmd-dart.
+ * Violin Concerto III m241, the B♮5's arc and the arco 2.8 spaces up, 10-28; it needs more than 1.5). The arcs it was
+ * made for need 0.7 and 0.93 (Sibelius m93, Goltermann m187), and a steep arc above to a chord's top note 0.99 here and
+ * 1.24 in osmd-dart (Tchaikovsky, Violin Concerto Op.35 I m211 cadenza, the grace G♯4 to G♯5 E6, over the sharp of
+ * G♯5; 12-04). As in osmd-dart.
  */
-GraceNoteGroup.MAX_ACCIDENTAL_LIFT = 1.0;
+GraceNoteGroup.MAX_ACCIDENTAL_LIFT = 1.3;
+/** vexflowpatch: where on the main note's notehead (from its left, in its widths) an arc that ran into it ends instead
+ * (GraceNoteGroup.arcRunsIntoHead). As in osmd-dart. */
+GraceNoteGroup.PULLED_END_AT = 0.3;
 
 /**
  * vexflowpatch: a grace note group's arc to its main note, arching out past the main note's accidentals' `inks`
@@ -291,6 +341,50 @@ class GraceArc extends StaveTie {
     super(notes);
     this.group = group;
     this.inks = inks;
+  }
+
+  /**
+   * vexflowpatch: an arc that runs into the main note's notehead ends on it (GraceNoteGroup.arcRunsIntoHead), its
+   * curve (control points, lift over the accidentals) taken from there.
+   */
+  renderTie(params) {
+    this.group.arcEndPulled = false;
+    const main = this.first_note;
+    if (!this.render_options.curve_by_length || this.first_indices.length !== 1 || !main || !main.note_heads) {
+      super.renderTie(params);
+      return;
+    }
+    const index = this.first_indices[0];
+    const stave = main.getStave();
+    const spacing = stave ? stave.getSpacingBetweenLines() : 10;
+    const y_shift = this.render_options.y_shift * params.direction;
+    const [cp1] = StaveTie.curveControlPoints(Math.abs(params.last_x_px - params.first_x_px));
+    const lift = this.curveLift(params, cp1);
+    const head_note = main.note_heads[index];
+    // the main note's notehead where the arc ends (about a space high)
+    const head = new BoundingBox(
+      head_note.getAbsoluteX(), params.first_ys[index] - spacing / 2, head_note.getWidth(), spacing);
+    const pull = GraceNoteGroup.arcRunsIntoHead(
+      params.first_x_px + this.render_options.first_x_shift,
+      params.first_ys[index] + y_shift,
+      params.last_x_px + this.render_options.last_x_shift,
+      params.last_ys[this.last_indices[0]] + y_shift,
+      params.direction,
+      cp1 + lift,
+      head,
+      spacing);
+    if (!pull) {
+      super.renderTie(params);
+      return;
+    }
+    this.group.arcEndPulled = true;
+    const first_x_shift = this.render_options.first_x_shift;
+    this.render_options.first_x_shift = 0;
+    try {
+      super.renderTie({ ...params, first_x_px: head.getX() + head.getW() * GraceNoteGroup.PULLED_END_AT });
+    } finally {
+      this.render_options.first_x_shift = first_x_shift;
+    }
   }
 
   curveLift(params, cp1) {

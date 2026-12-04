@@ -381,6 +381,13 @@ export class VexFlowConverter {
         "128": { above: 3, below: 3 },
     };
 
+    /** How far a rest glyph reaches above and below its line (see RestExtents), by the duration of a VexFlow StaveNote
+     *  ("1", "2", "4" or "w", "h", "q", "8", ...); undefined for another duration. */
+    public static restExtent(duration: string): { above: number, below: number } {
+        const names: { [duration: string]: string } = { "1": "w", "2": "h", "4": "q" };
+        return VexFlowConverter.RestExtents[names[duration] ?? duration];
+    }
+
     /**
      * Finds what a rest of one of several voices in a staff has to make room for: whether another voice of the staff is
      * present during the rest, and which notes of the other voices are next to it.

@@ -5,6 +5,7 @@ import {VexFlowMeasureRepeat} from "./VexFlowMeasureRepeat";
 import {BarlineFermata, SourceMeasure} from "../../VoiceData/SourceMeasure";
 import {Staff} from "../../VoiceData/Staff";
 import {StaffLine} from "../StaffLine";
+import {GraphicalSlur} from "../GraphicalSlur";
 import {SystemLinesEnum} from "../SystemLinesEnum";
 import {ClefInstruction, ClefEnum} from "../../VoiceData/Instructions/ClefInstruction";
 import {KeyInstruction} from "../../VoiceData/Instructions/KeyInstruction";
@@ -1083,6 +1084,8 @@ export class VexFlowMeasure extends GraphicalMeasure {
     private drawNotes(ctx: Vex.IRenderContext): void {
         this.postFormatBeams();
         this.clearRestsOfHeldNotes();
+        this.separateRestsFromCenteredMeasureRests();
+        this.moveCenteredRestsClearOfSlurs();
         this.alignTremoloPairStems();
         // Draw all voices
         for (const voiceID in this.vfVoices) {
@@ -1688,6 +1691,8 @@ export class VexFlowMeasure extends GraphicalMeasure {
         if (!this.MeasureRepeat) { // draw() draws the repeat sign instead of the notes then, see drawNotes()
             this.postFormatBeams();
             this.clearRestsOfHeldNotes();
+            this.separateRestsFromCenteredMeasureRests();
+            this.moveCenteredRestsClearOfSlurs();
             this.alignTremoloPairStems();
             this.refreshCrossStaffBeamNoteYs();
         }
@@ -2159,6 +2164,180 @@ export class VexFlowMeasure extends GraphicalMeasure {
         this.incompleteCrossStaffTuplets = [];
         for (const [voiceID, index] of pending) {
             this.vftuplets[voiceID][index] = this.createVfTuplet(this.tuplets[voiceID][index], voiceID, index);
+        }
+    }
+
+    /**
+     * A shorter rest of one voice drawn over or against another voice's whole-measure rest in the middle of the measure
+     * moves away from it, by half lines, until they are a quarter of a space apart (as osmdSeparateRests() in VexFlowPatch
+     * stavenote.js; by the extents of VexFlowConverter.RestExtents, where VexFlow gives the whole rest none). The
+     * whole-measure rest stands at its time (the start of the measure) for VexFlow's collisions but is drawn in the middle:
+     * the other voice's rest there was left on the middle line, on it or touching it (Tchaikovsky, Violin Concerto Op.35
+     * II m105 Bassoons: voice 1's second quarter rest on voice 2's whole rest; I m113 Clarinets: a 16th rest of voice 1 on
+     * voice 2's whole rest). Only a rest across the whole-measure rest's width, with no other voice's visible note at its
+     * time (else osmdPlaceRests() places it) and not at the measure rest's time (osmdSeparateRests() separates those);
+     * not a rest the MusicXML puts on a line (display-step), nor an invisible one. Same as osmd-dart
+     * (separateRestsFromCenteredMeasureRests()).
+     * Needs the x of the notes, so it runs when the measure is drawn, like clearRestsOfHeldNotes(): what the last call did
+     * is taken back first, so drawing again doesn't add it up.
+     */
+    private separateRestsFromCenteredMeasureRests(): void {
+        const margin: number = 0.25;
+        const isRestToPlace: (gve: GraphicalVoiceEntry) => boolean = (gve: GraphicalVoiceEntry): boolean => {
+            const vfnote: any = (gve as VexFlowVoiceEntry).vfStaveNote;
+            return vfnote?.isRest?.() && !!vfnote.getKeyProps && !gve.parentVoiceEntry.IsGrace &&
+                !vfnote.osmdExplicitRest && !vfnote.osmdInvisible;
+        };
+        // (VexFlow's bounding boxes leave out the x shifts, with which notes are drawn)
+        const leftAndRight: (note: any) => [number, number] = (note: any): [number, number] => {
+            const box: VF.BoundingBox = note.getBoundingBox();
+            const left: number = box.getX() + note.getXShift();
+            return [left, left + box.getW()];
+        };
+        for (const staffEntry of this.staffEntries) {
+            for (const gve of staffEntry.graphicalVoiceEntries) {
+                const rest: any = (gve as VexFlowVoiceEntry).vfStaveNote;
+                if (rest?.osmdCenteredRestLines) {
+                    rest.setKeyLine(0, rest.getKeyLine(0) - rest.osmdCenteredRestLines);
+                    rest.osmdCenteredRestLines = undefined;
+                }
+            }
+        }
+        for (const measureRestEntry of this.staffEntries) {
+            for (const measureRestGve of measureRestEntry.graphicalVoiceEntries) {
+                const measureRest: any = (measureRestGve as VexFlowVoiceEntry).vfStaveNote;
+                if (!isRestToPlace(measureRestGve) || !measureRest.isCenterAligned()) {
+                    continue;
+                }
+                const measureRestExtent: { above: number, below: number } = VexFlowConverter.restExtent(measureRest.getDuration());
+                if (!measureRestExtent) {
+                    continue;
+                }
+                const measureRestLine: number = measureRest.getKeyLine(0);
+                const [measureRestLeft, measureRestRight] = leftAndRight(measureRest);
+                // the side of the measure rest: above the middle line (3) the other rests go below it, and so on
+                const measureRestSide: number = measureRestLine >= 3 ? 1 : -1;
+                for (const staffEntry of this.staffEntries) {
+                    if (staffEntry === measureRestEntry) {
+                        continue;
+                    }
+                    for (const gve of staffEntry.graphicalVoiceEntries) {
+                        const rest: any = (gve as VexFlowVoiceEntry).vfStaveNote;
+                        if (!isRestToPlace(gve) || rest.isCenterAligned() ||
+                            gve.parentVoiceEntry.ParentVoice === measureRestGve.parentVoiceEntry.ParentVoice) {
+                            continue;
+                        }
+                        const [restLeft, restRight] = leftAndRight(rest);
+                        if (restRight <= measureRestLeft || restLeft >= measureRestRight) {
+                            continue;
+                        }
+                        const otherVoiceNoteHere: boolean = staffEntry.graphicalVoiceEntries.some((other: GraphicalVoiceEntry) =>
+                            other !== gve && !other.parentVoiceEntry.IsGrace &&
+                            other.notes.some((note: GraphicalNote) => !note.sourceNote.isRest() && note.sourceNote.isVisible()));
+                        if (otherVoiceNoteHere) {
+                            continue;
+                        }
+                        const restExtent: { above: number, below: number } = VexFlowConverter.restExtent(rest.getDuration());
+                        if (!restExtent) {
+                            continue;
+                        }
+                        const start: number = rest.getKeyLine(0);
+                        const side: number = start > measureRestLine ? 1 : start < measureRestLine ? -1 : -measureRestSide;
+                        const apart: (at: number) => boolean = (at: number): boolean => side === 1 ?
+                            at - restExtent.below >= measureRestLine + measureRestExtent.above + margin :
+                            at + restExtent.above <= measureRestLine - measureRestExtent.below - margin;
+                        let line: number = start;
+                        for (let step: number = 0; step < 12 && !apart(line); step++) {
+                            line += 0.5 * side;
+                        }
+                        if (line !== start) {
+                            rest.setKeyLine(0, line);
+                            rest.osmdCenteredRestLines = (rest.osmdCenteredRestLines ?? 0) + line - start;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * A whole-measure rest drawn in the middle of the measure moves away from a slur of another voice that runs into it, by
+     * half lines, on its side of the staff (below the middle line down, else up), until the slur's ink is a quarter of a
+     * space away; the rest gives way, the slur stays. The slurs are placed by the sky and bottom lines, which hold the
+     * rest at its time (the start of the measure) and not where it is drawn: Tchaikovsky, Violin Concerto Op.35 III m198
+     * and m202 Oboes, voice 1's slur below from the grace E5 to the D5 goes around the grace notes' arc to the E5, down
+     * to voice 2's whole rest hanging from the second line, and touched it. Not a rest the MusicXML puts on a line
+     * (display-step), nor an invisible one. On the web only: osmd-dart's slur doesn't go around the grace notes' arc.
+     * Needs the slurs' curves, so it runs when the measure is drawn (the slurs aren't placed yet when the sky line is
+     * calculated, and nothing moves then); what the last call did is taken back first, so drawing again doesn't add it up.
+     */
+    private moveCenteredRestsClearOfSlurs(): void {
+        const margin: number = 0.25;
+        const staffLine: StaffLine = this.ParentStaffLine;
+        for (const staffEntry of this.staffEntries) {
+            for (const gve of staffEntry.graphicalVoiceEntries) {
+                const rest: any = (gve as VexFlowVoiceEntry).vfStaveNote;
+                if (rest?.osmdSlurRestLines) {
+                    rest.setKeyLine(0, rest.getKeyLine(0) - rest.osmdSlurRestLines);
+                    rest.osmdSlurRestLines = undefined;
+                }
+            }
+        }
+        const slurs: GraphicalSlur[] = staffLine?.GraphicalSlurs ?? [];
+        if (slurs.length === 0) {
+            return;
+        }
+        const lineX: number = staffLine.PositionAndShape.AbsolutePosition.x;
+        for (const staffEntry of this.staffEntries) {
+            for (const gve of staffEntry.graphicalVoiceEntries) {
+                const rest: any = (gve as VexFlowVoiceEntry).vfStaveNote;
+                if (!rest?.isRest?.() || !rest.getKeyProps || !rest.isCenterAligned() || gve.parentVoiceEntry.IsGrace ||
+                    rest.osmdExplicitRest || rest.osmdInvisible) {
+                    continue;
+                }
+                const extent: { above: number, below: number } = VexFlowConverter.restExtent(rest.getDuration());
+                if (!extent) {
+                    continue;
+                }
+                // (in units, as the slurs; VexFlow's bounding boxes leave out the x shifts, with which notes are drawn)
+                const box: VF.BoundingBox = rest.getBoundingBox();
+                const left: number = (box.getX() + rest.getXShift()) / 10;
+                const right: number = left + box.getW() / 10;
+                // the slurs' ink over the rest's width, from its top to its bottom (staff line units, down from the top line)
+                let top: number = Infinity;
+                let bottom: number = -Infinity;
+                for (const slur of slurs) {
+                    const voice: Voice = gve.parentVoiceEntry.ParentVoice;
+                    if (slur.slur.StartNote?.ParentVoiceEntry.ParentVoice === voice ||
+                        slur.slur.EndNote?.ParentVoiceEntry.ParentVoice === voice) {
+                        continue; // a slur of the rest's own voice
+                    }
+                    for (let i: number = 0; i <= 64; i++) {
+                        const point: PointF2D = slur.calculateCurvePointAtIndex(i / 64);
+                        const x: number = lineX + point.x;
+                        if (x >= left && x <= right) {
+                            top = Math.min(top, point.y - GraphicalSlur.thickness);
+                            bottom = Math.max(bottom, point.y + GraphicalSlur.thickness);
+                        }
+                    }
+                }
+                if (top === Infinity) {
+                    continue;
+                }
+                const start: number = rest.getKeyLine(0);
+                const side: number = start >= 3 ? 1 : -1;
+                // the rest's ink: key line L is 5 - L units down from the top line
+                const apart: (at: number) => boolean = (at: number): boolean =>
+                    5 - (at - extent.below) <= top - margin || 5 - (at + extent.above) >= bottom + margin;
+                let line: number = start;
+                for (let step: number = 0; step < 8 && !apart(line); step++) {
+                    line += 0.5 * side;
+                }
+                if (line !== start && apart(line)) {
+                    rest.setKeyLine(0, line);
+                    rest.osmdSlurRestLines = line - start;
+                }
+            }
         }
     }
 
