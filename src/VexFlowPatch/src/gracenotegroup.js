@@ -156,6 +156,19 @@ export class GraceNoteGroup extends Modifier {
     return this.grace_notes;
   }
   /**
+   * vexflowpatch: the index of the note's key whose head is outermost on `direction`'s side (1 below, -1 above): the
+   * bottom head below, the top head above. Same as osmd-dart VexFlowGraceNoteGroup.outerKeyIndex.
+   */
+  static outerKeyIndex(note, direction) {
+    const ys = note.getYs();
+    let index = 0;
+    for (let i = 1; i < ys.length; i++) {
+      if (direction * (ys[i] - ys[index]) > 0) index = i;
+    }
+    return index;
+  }
+
+  /**
    * vexflowpatch: the ink boxes (BoundingBox, px) of the note's accidentals on key `index`, where Accidental.draw() puts
    * them: each glyph's outline box at the modifier start (the right end) plus the shifts, a cautionary accidental's
    * parentheses included. Same as osmd-dart VexFlowGraceNoteGroup.accidentalInk.
@@ -242,15 +255,20 @@ export class GraceNoteGroup extends Modifier {
       const is_stavenote = (this.getNote().getCategory() === StaveNote.CATEGORY);
       const TieClass = (is_stavenote ? StaveTie : TabTie);
 
+      // vexflowpatch: the arc ends at the outer head on its side of a chord, the grace note's and the main note's: the
+      //   top one for an arc above (VexFlow took the first key, the bottom one, and an arc above ran from the bottom
+      //   heads up through the chords and the main note's accidental: Tchaikovsky, Violin Concerto Op.35 I m211
+      //   cadenza, the grace chord F4 D5 slurred above to F5 D6 with the natural on F5)
+      const direction = this.slur_direction || this.grace_notes[0].getStemDirection();
       const tie_notes = {
         last_note: this.grace_notes[0],
         first_note: note,
-        first_indices: [0],
-        last_indices: [0],
+        first_indices: [is_stavenote ? GraceNoteGroup.outerKeyIndex(note, direction) : 0],
+        last_indices: [is_stavenote ? GraceNoteGroup.outerKeyIndex(this.grace_notes[0], direction) : 0],
       };
-      // vexflowpatch: the arc arches out past the main note's accidental (GraceArc)
+      // vexflowpatch: the arc arches out past the main note's accidentals, of each key of a chord (GraceArc)
       this.slur = is_stavenote
-        ? new GraceArc(tie_notes, this, GraceNoteGroup.accidentalInk(note, 0))
+        ? new GraceArc(tie_notes, this, note.keys.flatMap((key, index) => GraceNoteGroup.accidentalInk(note, index)))
         : new TieClass(tie_notes);
 
       if (this.slur_direction) {
@@ -274,10 +292,12 @@ GraceNoteGroup.ACCIDENTAL_CLEARANCE = 0.2;
  * vexflowpatch: the most (staff spaces) the arc's bulge grows to pass an accidental. A quadratic curve bulges by half
  * its control point offset: both control points move out by at most twice this. An arc that would need more keeps
  * VexFlow's shape: raised to a cap, a short arc stood high over its notes and pushed the text over it away (Sibelius,
- * Violin Concerto III m241, the B♮5's arc and the arco 2.8 spaces up, 10-28). The arcs it was made for need 0.7 and
- * 0.93 (Sibelius m93, Goltermann m187). As in osmd-dart.
+ * Violin Concerto III m241, the B♮5's arc and the arco 2.8 spaces up, 10-28; it needs more than 1.5). The arcs it was
+ * made for need 0.7 and 0.93 (Sibelius m93, Goltermann m187), and a steep arc above to a chord's top note 0.99 here and
+ * 1.24 in osmd-dart (Tchaikovsky, Violin Concerto Op.35 I m211 cadenza, the grace G♯4 to G♯5 E6, over the sharp of
+ * G♯5; 12-04). As in osmd-dart.
  */
-GraceNoteGroup.MAX_ACCIDENTAL_LIFT = 1.0;
+GraceNoteGroup.MAX_ACCIDENTAL_LIFT = 1.3;
 
 /**
  * vexflowpatch: a grace note group's arc to its main note, arching out past the main note's accidentals' `inks`
