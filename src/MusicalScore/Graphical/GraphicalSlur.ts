@@ -1724,12 +1724,15 @@ export class GraphicalSlur extends GraphicalCurve {
         }
 
         // if two slurs start/end at the same GraphicalNote, then the second gets an offset
-        if (this.slur.startNoteHasMoreStartingSlurs() && this.slur.isSlurLonger()) {
+        //   (also beside a grace note group's arc, see graceArcOnSide())
+        if (this.slur.startNoteHasMoreStartingSlurs() && this.slur.isSlurLonger() ||
+            slurStartNote && GraphicalSlur.graceArcOnSide(slurStartNote, undefined, this.placement)) {
             if (this.placement === PlacementEnum.Above) {
                 startY -= rules.SlursStartingAtSameStaffEntryYOffset;
             } else { startY += rules.SlursStartingAtSameStaffEntryYOffset; }
         }
-        if (this.slur.endNoteHasMoreEndingSlurs() && this.slur.isSlurLonger()) {
+        if (this.slur.endNoteHasMoreEndingSlurs() && this.slur.isSlurLonger() ||
+            slurEndNote && GraphicalSlur.graceArcOnSide(slurEndNote, slurStartNote, this.placement)) {
             if (this.placement === PlacementEnum.Above) {
                 endY -= rules.SlursStartingAtSameStaffEntryYOffset;
             } else { endY += rules.SlursStartingAtSameStaffEntryYOffset; }
@@ -1765,6 +1768,50 @@ export class GraphicalSlur extends GraphicalCurve {
         endX += GraphicalSlur.graceNoteXOffset(slurEndNote);
 
         return {startX, startY, endX, endY};
+    }
+
+    /** Whether a grace note group draws its arc to its main note on the side from the note (its first grace note: start
+     *  undefined) or to it (its main note, for the slur from start, not one of the group's grace notes). That arc is no
+     *  GraphicalSlur, so a slur from the same note (or to it) on the same side is the outer one, by
+     *  SlursStartingAtSameStaffEntryYOffset as from a note with two slurs: from the arc's grace note, a slur below to a later
+     *  note ran into the arc at its start (Tchaikovsky, Violin Concerto Op.35 III m198 and m202, oboes: the grace notes E5
+     *  F#5 slurred to the E5 and on to the D5; on the web clampEndPointBelow() moved the slur's start down already, in the
+     *  app it started at the arc's). An arc on the other side keeps the slur at its note (Bowen, Viola Sonata No. 2 I m221,
+     *  see Slur.startNoteHasMoreStartingSlurs()). As osmd_dart GraphicalSlur._graceArcOnSide. */
+    private static graceArcOnSide(note: GraphicalNote, start: GraphicalNote | undefined, side: PlacementEnum): boolean {
+        const vfNote: any = (note.parentVoiceEntry as VexFlowVoiceEntry)?.vfStaveNote;
+        if (!vfNote?.getModifiers) {
+            return false;
+        }
+        let groups: any[] = [];
+        if (start === undefined) {
+            if (!note.sourceNote?.ParentVoiceEntry?.IsGrace) {
+                return false;
+            }
+            for (const gve of note.parentVoiceEntry.parentStaffEntry.graphicalVoiceEntries as VexFlowVoiceEntry[]) {
+                const main: any = gve.vfStaveNote;
+                if (!main?.getModifiers || main === vfNote) {
+                    continue;
+                }
+                groups.push(...main.getModifiers().filter((modifier: any) => modifier.getCategory() === "gracenotegroups" &&
+                    modifier.getGraceNotes()[0] === vfNote));
+            }
+        } else {
+            if (note.sourceNote?.ParentVoiceEntry?.IsGrace) {
+                return false;
+            }
+            const startNote: any = (start.parentVoiceEntry as VexFlowVoiceEntry)?.vfStaveNote;
+            groups = vfNote.getModifiers().filter((modifier: any) => modifier.getCategory() === "gracenotegroups" &&
+                !modifier.getGraceNotes().includes(startNote));
+        }
+        return groups.some((group: any) => {
+            const graceNotes: any[] = group.getGraceNotes();
+            if (!group.show_slur || graceNotes.length === 0) {
+                return false;
+            }
+            const direction: number = group.slur_direction || graceNotes[0].getStemDirection();
+            return (direction > 0) === (side === PlacementEnum.Below);
+        });
     }
 
     /** Whether a slur goes from a grace note to a grace note (see calculateStartAndEnd()). */
