@@ -223,9 +223,14 @@ export class InstrumentReader {
       const xmlMeasureListArr: IXmlElement[] = measureNode.elements();
       let measureNumberXml: number;
       if (currentMeasure.Rules.UseXMLMeasureNumbers && !Number.isInteger(currentMeasure.MeasureNumberXML)) {
-        measureNumberXml = parseInt(measureNode.attribute("number")?.value, 10);
+        const numberText: string = measureNode.attribute("number")?.value?.trim();
+        measureNumberXml = parseInt(numberText, 10);
         if (Number.isInteger(measureNumberXml)) {
             currentMeasure.MeasureNumberXML = measureNumberXml;
+            // a letter suffix, "248a", is drawn as written
+            if (/^\d+[A-Za-z]+$/.test(numberText ?? "") && currentMeasure.MeasureNumberXMLText === undefined) {
+                currentMeasure.MeasureNumberXMLText = numberText;
+            }
         }
       }
       if (measureNode.attribute("implicit")?.value === "yes") {

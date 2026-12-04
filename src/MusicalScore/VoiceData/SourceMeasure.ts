@@ -173,6 +173,19 @@ export class SourceMeasure {
         this.measureNumber = value;
     }
 
+    /** The MusicXML number attribute as written when it is the number with a letter suffix, e.g. "248a" (undefined otherwise):
+     *  MeasureNumberXML is its number, 248, and the measure number label reads it as written (CPE Bach, Keyboard Concerto in
+     *  A major III m248a–248d, drawn as 248 four times). Same as osmd-dart. */
+    public MeasureNumberXMLText: string;
+
+    /** The measure number label: the XML number as written if it has a letter suffix (MeasureNumberXMLText), else
+     *  getPrintedMeasureNumber(). Same as osmd-dart. */
+    public getPrintedMeasureNumberLabel(): string {
+        const number: number = this.getPrintedMeasureNumber();
+        return this.rules.UseXMLMeasureNumbers && this.MeasureNumberXMLText !== undefined && number === this.MeasureNumberXML ?
+            this.MeasureNumberXMLText : number.toString();
+    }
+
     public getPrintedMeasureNumber(): number {
         if (this.rules.UseXMLMeasureNumbers) {
             if (Number.isInteger(this.MeasureNumberXML)) { // false for NaN, undefined, null, "5" (string)

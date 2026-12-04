@@ -845,7 +845,7 @@ export abstract class MusicSheetCalculator {
     protected rehearsalMarkShowsMeasureNumber(sourceMeasure: SourceMeasure): boolean {
         const label: string = sourceMeasure?.rehearsalExpression?.label;
         return this.rules.RenderRehearsalMarks && typeof label === "string" &&
-            label.trim() === sourceMeasure.getPrintedMeasureNumber().toString();
+            label.trim() === sourceMeasure.getPrintedMeasureNumberLabel();
     }
 
     /// <summary>
@@ -856,7 +856,7 @@ export abstract class MusicSheetCalculator {
     /// <param name="musicSystem"></param>
     private calculateSingleMeasureNumberPlacement(measure: GraphicalMeasure, staffLine: StaffLine, musicSystem: MusicSystem,
                                                   labelOffsetX: number = 0): void {
-        const labelNumber: string = measure.parentSourceMeasure.getPrintedMeasureNumber().toString();
+        const labelNumber: string = measure.parentSourceMeasure.getPrintedMeasureNumberLabel();
         const label: Label = new Label(labelNumber);
         // maybe give rules as argument instead of just setting fontStyle and maybe other settings manually afterwards
         const graphicalLabel: GraphicalLabel = new GraphicalLabel(label, this.rules.MeasureNumberLabelHeight,
