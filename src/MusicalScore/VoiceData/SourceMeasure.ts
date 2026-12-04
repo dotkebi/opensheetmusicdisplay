@@ -716,6 +716,7 @@ export class SourceMeasure {
         }
         let allRestsOrInvisible: boolean = true;
         let visibleLyrics: boolean = false;
+        let hasEntries: boolean = false;
         const hiddenStaves: Set<Staff> = new Set<Staff>();
         const stavesWithPrintedRest: Set<Staff> = new Set<Staff>();
         for (const container of this.verticalSourceStaffEntryContainers) {
@@ -726,6 +727,7 @@ export class SourceMeasure {
                 if (!staffEntry || !staffEntry.ParentStaff.isVisible()) {
                     continue; // ignore notes in invisible instruments (instruments not shown)
                 }
+                hasEntries = true;
                 if (staffEntry.ChordContainers.length > 0) {
                     return false;
                 }
@@ -784,6 +786,11 @@ export class SourceMeasure {
         }
         // a clef change at the end (for the next measure) is no reason against it: the multiple rest measure then ends
         //   with this measure and draws the clef at its end (see MusicSheetCalculator.prepareGraphicalMusicSheet())
+        // a measure with nothing in it but <forward>s (a soloist's tutti) is a whole rest measure even before the first
+        //   <time>, where its time signature isn't known (and is taken as 4/4): it goes into the multiple rest measure
+        if (!hasEntries && this.Duration?.RealValue > 0) {
+            return true;
+        }
         // don't auto-rest pickup measures that aren't whole measure rests
         return this.Duration?.RealValue === this.ActiveTimeSignature?.RealValue;
         // if adding further checks, replace the above line with this:

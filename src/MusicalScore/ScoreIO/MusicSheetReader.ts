@@ -658,8 +658,19 @@ export class MusicSheetReader /*implements IMusicSheetReader*/ {
         let activeRhythm: Fraction = new Fraction(0, 1);
         const instrumentsMaxTieNoteFractions: Fraction[] = [];
         for (const instrumentReader of instrumentReaders) {
-            instrumentsMaxTieNoteFractions.push(instrumentReader.MaxTieNoteFraction);
             const activeRythmMeasure: Fraction = instrumentReader.ActiveRhythm.Rhythm;
+            // the time a <forward> reached counts too, up to the time signature: a forward after the last notes to the
+            //   barline (an eighth, an eighth rest and a forward of a quarter in 2/4) was cut off, and the measure was
+            //   played a quarter short; a measure with only forwards (a soloist's tutti) was empty
+            let instrumentEnd: Fraction = instrumentReader.MaxTieNoteFraction;
+            let forwardEnd: Fraction = instrumentReader.MaxForwardFraction;
+            if (activeRythmMeasure && activeRythmMeasure.RealValue > 0 && activeRythmMeasure.lt(forwardEnd)) {
+                forwardEnd = activeRythmMeasure;
+            }
+            if (instrumentEnd.lt(forwardEnd)) {
+                instrumentEnd = forwardEnd;
+            }
+            instrumentsMaxTieNoteFractions.push(instrumentEnd);
             if (activeRhythm.lt(activeRythmMeasure)) {
                 activeRhythm = new Fraction(activeRythmMeasure.Numerator, activeRythmMeasure.Denominator, 0, false);
             }

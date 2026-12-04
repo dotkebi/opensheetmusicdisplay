@@ -126,6 +126,10 @@ export class InstrumentReader {
   private currentVoiceGenerator: VoiceGenerator;
   //private openSlurDict: { [n: number]: Slur; } = {};
   private maxTieNoteFraction: Fraction;
+  /** the end of the time a <forward> reached in the measure being read: a measure whose last notes are followed by a
+   *  forward to the barline (or one with only forwards, a soloist's tutti) lasts until there, not until the end of its
+   *  last note (MusicSheetReader.setSourceMeasureDuration() caps it at the time signature) */
+  private maxForwardFraction: Fraction = new Fraction(0, 1);
 
   public get ActiveKey(): KeyInstruction {
     return this.activeKeys[0];
@@ -133,6 +137,10 @@ export class InstrumentReader {
 
   public get MaxTieNoteFraction(): Fraction {
     return this.maxTieNoteFraction;
+  }
+
+  public get MaxForwardFraction(): Fraction {
+    return this.maxForwardFraction;
   }
 
   public get ActiveRhythm(): RhythmInstruction {
@@ -215,6 +223,7 @@ export class InstrumentReader {
     this.pizzicatoNotes = [];
     let divisionsException: boolean = false;
     this.maxTieNoteFraction = new Fraction(0, 1);
+    this.maxForwardFraction = new Fraction(0, 1);
     let lastNoteWasGrace: boolean = false;
     // whether the last note that isn't a chord note couldn't be read and was skipped: its chord notes are skipped too
     let chordStartSkipped: boolean = false;
@@ -618,6 +627,9 @@ export class InstrumentReader {
           } else if (xmlNode.name === "forward") {
             const forFraction: number = this.readDurationDivisions(xmlNode);
             currentFraction.Add(new Fraction(forFraction, 4 * this.divisions));
+            if (this.maxForwardFraction.lt(currentFraction)) {
+              this.maxForwardFraction = Fraction.createFromFraction(currentFraction);
+            }
           } else if (xmlNode.name === "backup") {
             const backFraction: number = this.readDurationDivisions(xmlNode);
             currentFraction.Sub(new Fraction(backFraction, 4 * this.divisions));
