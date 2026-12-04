@@ -1849,6 +1849,14 @@ export abstract class MusicSheetCalculator {
 
         const [fontStyle, fontHeight] = this.wordsLabelStyle(combinedExprString, entries);
         const placement: PlacementEnum = MultiExpression.getPlacementOfEntry(entries[0]);
+        if (entries.length === 1 && entries[0].expression?.DashesWithoutText) {
+            // a bracket without a word: its line alone, from the time of its start (calculateExpressionDashes())
+            const start: BoundingBox = new BoundingBox();
+            start.RelativePosition = new PointF2D(relative.x, 0);
+            this.addExpressionDashes(entries[0].expression, start, entries[0].expression.ColorXML, placement, staffLine, staffIndex,
+                                     measureIndex);
+            return;
+        }
         const bracketBeforeNote: GraphicalLabel = this.placeOpeningBracketBeforeNote(measures[staffIndex], staffLine,
                                                                                     multiExpression.Timestamp, combinedExprString,
                                                                                     fontStyle, fontHeight);
@@ -2352,6 +2360,11 @@ export abstract class MusicSheetCalculator {
             this.graphicalMusicSheet.MeasureList[endMeasureIndex + 1]?.[staffIndex]?.ParentStaffLine !== staffLine) {
             return staffLineEndX;
         }
+        if (expression.DashesWithoutText && expression.DashesEndTimestamp.RealValue >= endMeasure.Duration.RealValue) {
+            // a bracket without a word to the end of its measure ends at the barline, its hook not after it
+            const measure: GraphicalMeasure = this.graphicalMusicSheet.MeasureList[endMeasureIndex][staffIndex];
+            return measure.PositionAndShape.RelativePosition.x + measure.PositionAndShape.Size.width;
+        }
         const endPosition: PointF2D = this.getRelativePositionInStaffLineFromTimestamp(
             Fraction.plus(endMeasure.AbsoluteTimestamp, expression.DashesEndTimestamp), staffIndex, staffLine,
             staffLine.isPartOfMultiStaffInstrument());
@@ -2449,8 +2462,11 @@ export abstract class MusicSheetCalculator {
                     continue;
                 }
                 const lastMeasure: GraphicalMeasure = measuresOfLine[measuresOfLine.length - 1];
+                const withoutText: boolean = expression.DashesWithoutText;
                 let startX: number;
-                if (i === 0) {
+                if (i === 0 && withoutText) {
+                    startX = box.RelativePosition.x;
+                } else if (i === 0) {
                     startX = box.RelativePosition.x + box.BorderMarginRight + distance;
                 } else {
                     startX = measuresOfLine[0].PositionAndShape.RelativePosition.x + measuresOfLine[0].beginInstructionsWidth;
@@ -2465,7 +2481,12 @@ export abstract class MusicSheetCalculator {
                 const skyBottomLine: SkyBottomLineCalculator = line.SkyBottomLineCalculator;
                 const before: [number[], number[]] = this.skyBottomLinesBeforeExpressions?.get(line);
                 let y: number = textY;
-                if (i > 0 && before) {
+                if (withoutText) {
+                    // a bracket without a word: clear of everything under the whole line, its hooks too
+                    const clearance: number = distance + GraphicalExpressionDashes.HookLength;
+                    y = below ? skyBottomLine.getBottomLineMaxInRange(startX, endX) + clearance :
+                        skyBottomLine.getSkyLineMinInRange(startX, endX) - clearance;
+                } else if (i > 0 && before) {
                     y = below ?
                         Math.max(y, skyBottomLine.getMaxInRangeOf(before[1], startX, endX) + distance) :
                         Math.min(y, skyBottomLine.getMinInRangeOf(before[0], startX, endX) - distance);

@@ -285,4 +285,35 @@ describe("Expression dashes", () => {
         expect(line.ExpressionDashes.length).to.equal(1);
         expect(line.ExpressionDashes[0].calculateStrokes(osmd.EngravingRules).length).to.equal(2);
     });
+
+    // An editorial bracket without a word: a solid line over the notes from its start to its stop, with the hook of its
+    // end (C.P.E. Bach, Concerto in A major Wq 172 cello part II m44-45, after a "┌" with dashes in m43).
+    it("draws a bracket without a word at its start as its line and hook alone", async () => {
+        const bracket: string = "<direction placement=\"above\"><direction-type><bracket type=\"start\" number=\"1\" line-end=\"none\" " +
+            "line-type=\"solid\"/></direction-type><offset>0</offset></direction>";
+        const stop: string = "<direction placement=\"above\"><direction-type><bracket type=\"stop\" number=\"1\" line-end=\"down\" " +
+            "line-type=\"solid\"/></direction-type><offset>12</offset></direction>";
+        const osmd: OpenSheetMusicDisplay = await render(singleStaffScore(filler, bracket,
+            `<measure number="3">${stop}${filler}</measure><measure number="4">${filler}</measure>`));
+        const line: StaffLine = staffLines(osmd)[0];
+        expect(line.ExpressionDashes.length).to.equal(1);
+        const dashes: GraphicalExpressionDashes = line.ExpressionDashes[0];
+        expect(dashes.StartHook, "line-end none").to.equal(undefined);
+        expect(dashes.EndHook, "line-end down").to.equal(1);
+        expect(dashes.calculateStrokes(osmd.EngravingRules).length, "the line and its hook").to.equal(2);
+        // from the first note of measure 2 to the end of measure 3
+        const measure2: GraphicalMeasure = line.Measures[1];
+        const measure3: GraphicalMeasure = line.Measures[2];
+        expect(dashes.Start.x).to.be.closeTo(staffEntryX(line, 2, 0), 1.5);
+        expect(dashes.End.x).to.be.greaterThan(measure3.PositionAndShape.RelativePosition.x + measure3.PositionAndShape.Size.width - 2);
+        expect(dashes.End.x, "the hook at the barline, not after it").to.be.lessThan(
+            measure3.PositionAndShape.RelativePosition.x + measure3.PositionAndShape.Size.width);
+        // above the notes under the whole line, the hook too, and no text is drawn for it
+        const sky: number = line.SkyBottomLineCalculator.getSkyLineMinInRange(measure2.PositionAndShape.RelativePosition.x,
+                                                                              dashes.End.x);
+        expect(dashes.Start.y + GraphicalExpressionDashes.HookLength).to.be.lessThan(0);
+        expect(sky).to.be.closeTo(dashes.Start.y - osmd.EngravingRules.ExpressionDashesLineWidth, 0.01);
+        expect(line.AbstractExpressions.filter(e => e instanceof GraphicalUnknownExpression &&
+            (e as GraphicalUnknownExpression).Label.Label.text.trim().length > 0).length).to.equal(0);
+    });
 });
