@@ -10,6 +10,9 @@ export class RepetitionInstructionReader {
    * A global list of all repetition instructions in the musicsheet.
    */
   public repetitionInstructions: RepetitionInstruction[];
+  /** The codas read from words ("Coda", "CODA."): one merged with a coda sign of its measure is drawn as the sign with its label
+   *  at the start of the measure, not as the sign alone at its time (see addInstruction()). */
+  private codasOfWords: Set<RepetitionInstruction> = new Set();
   public xmlMeasureList: IXmlElement[][];
   private musicSheet: MusicSheet;
   private currentMeasureIndex: number;
@@ -258,6 +261,9 @@ export class RepetitionInstructionReader {
             this.repetitionInstructions.splice(i, 1);
           }
         }
+      }
+      if (type === RepetitionInstructionEnum.Coda) {
+        this.codasOfWords.add(newInstruction);
       }
       this.addInstruction(this.repetitionInstructions, newInstruction, atBarlineBefore);
       return true;
@@ -757,6 +763,13 @@ export class RepetitionInstructionReader {
         } else if (repetitionInstruction.type === RepetitionInstructionEnum.Coda && newInstruction.Words === undefined) {
           repetitionInstruction.WordsFont = undefined;
           repetitionInstruction.Words = undefined; // a coda sign in the measure, e.g. next to the words "Coda": drawn as the sign
+        }
+        if (repetitionInstruction.type === RepetitionInstructionEnum.Coda && repetitionInstruction.Words === undefined &&
+            (this.codasOfWords.has(repetitionInstruction) || this.codasOfWords.has(newInstruction))) {
+          // the words "Coda" and a coda sign, in two directions (MuseScore): drawn as the sign with its label at the start of the
+          //   measure, as before, not as the sign alone at its time (the placement of the words' direction or of the sign)
+          repetitionInstruction.SymbolPlacements = [];
+          this.codasOfWords.add(repetitionInstruction);
         }
         if (!(repetitionInstruction.Times > 0) && newInstruction.Times > 0) {
           repetitionInstruction.Times = newInstruction.Times; // e.g. only a later part writes the repeat's times
