@@ -17,7 +17,8 @@ import Vex from "vexflow";
  * would need more than MAX_ACCIDENTAL_LIFT, keeps its shape. Same as osmd-dart test/grace_slur_main_note_accidental_test.dart.
  * - Tchaikovsky, Violin Concerto Op.35 I m211 cadenza (12-04): grace notes slurred above to a chord with the accidental on
  *   its bottom note. The arc ran from the bottom heads up through the chords and the accidental; it ends at the outer
- *   heads on its side, the top ones, and arches out past any of the main chord's accidentals.
+ *   heads on its side, the top ones, and arches out past any of the main chord's accidentals. Coming up steeply into
+ *   the top head, it ran over the head's corner: it ends on the head (GraceNoteGroup.arcRunsIntoHead).
  */
 describe("Grace note arc over the main note's accidental", () => {
     const score: (clef: string, notes: string) => string = (clef: string, notes: string): string =>
@@ -162,6 +163,50 @@ ${slur ? "<notations><slur number=\"1\" placement=\"above\" type=\"stop\"/></not
             expect(group.slur.last_indices).to.deep.equal([top(group.getGraceNotes()[0])]);
             expect(main.getYs().length).to.equal(2);
             expect(gap(main, -1)).to.be.greaterThan((Vex.Flow as any).GraceNoteGroup.ACCIDENTAL_CLEARANCE);
+        });
+
+        // the arc came up steeply into the top head and ran over its corner: it ends on the head instead, at the same
+        //   height (12-04 decision)
+        it(`${name}, arc above — the arc ends on the top head, not over it`, async () => {
+            const { main, group } = await render(xml);
+            expect(group.arcEndPulled).to.equal(true);
+            const index: number = group.slur.first_indices[0];
+            const head: any = main.note_heads[index];
+            const headLeft: number = head.getAbsoluteX();
+            const end: number = headLeft + head.getWidth() * (Vex.Flow as any).GraceNoteGroup.PULLED_END_AT;
+            const arc: SVGPathElement = document.getElementById("vf-" + main.getAttribute("id") + "-tie").querySelector("path");
+            const length: number = arc.getTotalLength();
+            // the top head's drawn path
+            const centreY: number = main.getYs()[index];
+            const heads: SVGPathElement[] = Array.from(
+                document.getElementById("vf-" + main.getAttribute("id")).querySelectorAll(".vf-notehead"))
+                .map((e: Element) => (e.tagName === "path" ? e : e.querySelector("path")) as SVGPathElement)
+                .filter((path: SVGPathElement) => {
+                    const box: DOMRect = path.getBBox();
+                    return box.y <= centreY && centreY <= box.y + box.height && box.x <= end && end <= box.x + box.width;
+                });
+            expect(heads.length).to.equal(1, "the top head's path");
+            let right: number = -Infinity;
+            let inside: number = 0;
+            for (let i: number = 0; i <= 2000; i++) {
+                const point: DOMPoint = arc.getPointAtLength(length * i / 2000);
+                right = Math.max(right, point.x);
+                if (heads[0].isPointInFill(point)) {
+                    inside++;
+                }
+            }
+            expect(right).to.be.closeTo(end, 0.5);
+            expect(inside).to.equal(0, "points of the arc's outline in the head");
+        });
+    }
+
+    for (const [name, xml] of [
+        ["Goltermann III m187: G#3, arc below", goltermann],
+        ["Sibelius III m93: Gb5, arc above", sibelius],
+    ]) {
+        it(`${name} — the arc ends after the main note`, async () => {
+            const { group } = await render(xml);
+            expect(group.arcEndPulled).to.equal(false);
         });
     }
 
