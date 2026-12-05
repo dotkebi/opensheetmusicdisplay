@@ -2573,6 +2573,14 @@ export abstract class MusicSheetCalculator {
                 if (i === staffLines.length - 1) {
                     endX = Math.min(endX, this.expressionDashesEndX(expression, line, pending.staffIndex) - distance);
                 }
+                if (i === 0 && staffLines.length === 1 && !withoutText && endX - startX < this.rules.ExpressionDashesDashLength &&
+                    (expression.DashesStartHook !== undefined || expression.DashesEndHook !== undefined)) {
+                    // a bracket that ends before its words do: drawn over the words, its hooks before and after them (C.P.E. Bach,
+                    //   Concerto in A major Wq 172 III m276, "Vc.Conc.tacet" from the second beat to the next measure's start;
+                    //   user decision 12-05). It was not drawn at all.
+                    this.addBracketOverWords(line, pending.textBox, below, expression, pending.color);
+                    continue;
+                }
                 if (endX - startX < this.rules.ExpressionDashesDashLength) {
                     continue;
                 }
@@ -2640,6 +2648,32 @@ export abstract class MusicSheetCalculator {
         }
         this.pendingExpressionDashes = [];
         this.skyBottomLinesBeforeExpressions = undefined;
+    }
+
+    /** Draws a bracket line over (under, below the staff) the text of its words, from the text's left to its right edge, with
+     *  its hooks (see calculateExpressionDashes()). */
+    private addBracketOverWords(line: StaffLine, textBox: BoundingBox, below: boolean, expression: AbstractExpression,
+                                color: string): void {
+        const distance: number = this.rules.ExpressionDashesTextDistance;
+        const lineWidth: number = this.rules.ExpressionDashesLineWidth;
+        const startX: number = textBox.RelativePosition.x + textBox.BorderLeft;
+        const endX: number = textBox.RelativePosition.x + textBox.BorderRight;
+        const y: number = below ? textBox.RelativePosition.y + textBox.BorderBottom + distance :
+            textBox.RelativePosition.y + textBox.BorderTop - distance;
+        if (below) {
+            line.SkyBottomLineCalculator.updateBottomLineInRange(startX, endX, y + lineWidth);
+        } else {
+            line.SkyBottomLineCalculator.updateSkyLineInRange(startX, endX, y - lineWidth);
+        }
+        const dashes: GraphicalExpressionDashes = new GraphicalExpressionDashes(expression, new PointF2D(startX, y),
+                                                                                new PointF2D(endX, y), lineWidth);
+        dashes.Color = color;
+        const hook: (direction: string) => number = (direction: string) =>
+            direction === "down" ? GraphicalExpressionDashes.HookLength :
+                direction === "up" ? -GraphicalExpressionDashes.HookLength : undefined;
+        dashes.StartHook = hook(expression.DashesStartHook);
+        dashes.EndHook = hook(expression.DashesEndHook);
+        line.ExpressionDashes.push(dashes);
     }
 
     /**
