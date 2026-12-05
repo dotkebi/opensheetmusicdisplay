@@ -126,6 +126,10 @@ export class InstrumentReader {
   private currentVoiceGenerator: VoiceGenerator;
   //private openSlurDict: { [n: number]: Slur; } = {};
   private maxTieNoteFraction: Fraction;
+  /** the end of the time a <forward> reached in the measure being read: a measure whose last notes are followed by a
+   *  forward to the barline (or one with only forwards, a soloist's tutti) lasts until there, not until the end of its
+   *  last note (MusicSheetReader.setSourceMeasureDuration() caps it at the time signature) */
+  private maxForwardFraction: Fraction = new Fraction(0, 1);
 
   public get ActiveKey(): KeyInstruction {
     return this.activeKeys[0];
@@ -133,6 +137,10 @@ export class InstrumentReader {
 
   public get MaxTieNoteFraction(): Fraction {
     return this.maxTieNoteFraction;
+  }
+
+  public get MaxForwardFraction(): Fraction {
+    return this.maxForwardFraction;
   }
 
   public get ActiveRhythm(): RhythmInstruction {
@@ -215,6 +223,7 @@ export class InstrumentReader {
     this.pizzicatoNotes = [];
     let divisionsException: boolean = false;
     this.maxTieNoteFraction = new Fraction(0, 1);
+    this.maxForwardFraction = new Fraction(0, 1);
     let lastNoteWasGrace: boolean = false;
     // whether the last note that isn't a chord note couldn't be read and was skipped: its chord notes are skipped too
     let chordStartSkipped: boolean = false;
@@ -223,9 +232,14 @@ export class InstrumentReader {
       const xmlMeasureListArr: IXmlElement[] = measureNode.elements();
       let measureNumberXml: number;
       if (currentMeasure.Rules.UseXMLMeasureNumbers && !Number.isInteger(currentMeasure.MeasureNumberXML)) {
-        measureNumberXml = parseInt(measureNode.attribute("number")?.value, 10);
+        const numberText: string = measureNode.attribute("number")?.value?.trim();
+        measureNumberXml = parseInt(numberText, 10);
         if (Number.isInteger(measureNumberXml)) {
             currentMeasure.MeasureNumberXML = measureNumberXml;
+            // a letter suffix, "248a", is drawn as written
+            if (/^\d+[A-Za-z]+$/.test(numberText ?? "") && currentMeasure.MeasureNumberXMLText === undefined) {
+                currentMeasure.MeasureNumberXMLText = numberText;
+            }
         }
       }
       if (measureNode.attribute("implicit")?.value === "yes") {
@@ -613,6 +627,9 @@ export class InstrumentReader {
           } else if (xmlNode.name === "forward") {
             const forFraction: number = this.readDurationDivisions(xmlNode);
             currentFraction.Add(new Fraction(forFraction, 4 * this.divisions));
+            if (this.maxForwardFraction.lt(currentFraction)) {
+              this.maxForwardFraction = Fraction.createFromFraction(currentFraction);
+            }
           } else if (xmlNode.name === "backup") {
             const backFraction: number = this.readDurationDivisions(xmlNode);
             currentFraction.Sub(new Fraction(backFraction, 4 * this.divisions));

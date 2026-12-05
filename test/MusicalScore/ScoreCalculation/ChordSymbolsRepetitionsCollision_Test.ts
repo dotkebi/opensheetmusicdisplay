@@ -155,12 +155,13 @@ describe("Chord symbol and repetition instruction collision avoidance", () => {
         it("creates the repetition instruction stave modifiers", () => {
             const repetitionTypes: number[][] = measures.map((measure: VexFlowMeasure): number[] =>
                 measure.vfRepetitionWords.map((repetition: VF.Repetition): number => (repetition as any).symbol_type));
-            // measure 1: Segno / measure 2: To Coda / measure 3: D.S. al Coda / measure 4: Coda
+            // measure 1: Segno / measure 2: To Coda / measure 3: D.S. al Coda / measure 4: Coda (a coda sign without words, drawn
+            //   as the sign alone like a segno, with the coda glyph: VexFlowMusicSheetCalculator.calculateSegnoSigns())
             expect(repetitionTypes).to.deep.equal([
                 [VF.Repetition.type.SEGNO_LEFT],
                 [(VF.Repetition as any).type.TO_CODA],
                 [VF.Repetition.type.DS_AL_CODA],
-                [VF.Repetition.type.CODA_LEFT]
+                [VF.Repetition.type.SEGNO_LEFT]
             ]);
         });
 

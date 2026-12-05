@@ -91,6 +91,9 @@ export class ExpressionReader {
     private wordsDefaultX: number;
     private wordsJustify: string;
     private wordsDefaultY: number;
+    /** The relative-x and halign of the <words> being read, for its UnknownExpression. */
+    private wordsRelativeX: number;
+    private wordsHalign: string;
     private pendingOctaveShiftStops: Map<number, {measure: SourceMeasure, endTimestamp: Fraction}> = new Map();
     private lastWedge: ContinuousDynamicExpression;
     /** Wedge stops with an <offset> read in the current measure, closed at its end (resolvePendingWedgeStops()). */
@@ -1175,6 +1178,9 @@ export class ExpressionReader {
         this.wordsJustify = wordsNode.attribute("justify")?.value;
         const defaultYText: string = wordsNode.attribute("default-y")?.value;
         this.wordsDefaultY = defaultYText !== undefined && !isNaN(Number.parseFloat(defaultYText)) ? Number.parseFloat(defaultYText) : undefined;
+        const relativeXText: string = wordsNode.attribute("relative-x")?.value;
+        this.wordsRelativeX = relativeXText !== undefined && !isNaN(Number.parseFloat(relativeXText)) ? Number.parseFloat(relativeXText) : undefined;
+        this.wordsHalign = wordsNode.attribute("halign")?.value;
         if (currentMeasure.Rules.IgnoreBracketsWords && (
             /^\(\s*\)$/.test(text) || /^\[\s*\]$/.test(text) // (*) and [*]
         )) { // regex: brackets with arbitrary white space in-between
@@ -1752,6 +1758,10 @@ export class ExpressionReader {
         this.wordsDefaultX = undefined;
         this.wordsJustify = undefined;
         this.wordsDefaultY = undefined;
+        unknownExpression.relativeXXml = this.wordsRelativeX;
+        unknownExpression.halignXml = this.wordsHalign;
+        this.wordsRelativeX = undefined;
+        this.wordsHalign = undefined;
         unknownExpression.YPositionXml = yPositionXml;
         unknownExpression.parentMeasure = currentMeasure;
         unknownMultiExpression.addExpression(unknownExpression, prefix);
@@ -1766,7 +1776,7 @@ export class ExpressionReader {
      * at the same timestamp, or else to the last such word before it in the same measure.
      * Also reads a solid, dashed or dotted <bracket> (bracket) as such a line after the words of its start time, with the hooks
      * of its line-end ("8" with a dashed bracket ending in a hook, Nielsen, Clarinet Concerto Op.57 piano m265-284). A bracket
-     * without a word at its start is not drawn, as before. As osmd-dart.
+     * without a word at its start is drawn as its line alone (addWordlessBracketExpression()). As osmd-dart.
      */
     private interpretDashes(dashesNode: IXmlElement, currentMeasure: SourceMeasure, timestamp: Fraction, bracket: boolean = false): void {
         const type: string = dashesNode.attribute("type")?.value;
@@ -1839,6 +1849,9 @@ export class ExpressionReader {
                     }
                 }
             }
+            if (!dashes.expression && dashes.bracket && dashes.startMeasure === this.dashesMeasure) {
+                this.addWordlessBracketExpression(dashes);
+            }
             if (dashes.expression) {
                 this.finishDashesIfComplete(dashes);
             } else {
@@ -1847,6 +1860,20 @@ export class ExpressionReader {
         }
         this.dashesMeasure = measure;
         this.wordExpressionsOfMeasure = [];
+    }
+
+    /** A bracket without a word at its start (an editorial bracket over notes, C.P.E. Bach, Concerto in A major Wq 172
+     *  cello part II m44-45) is drawn as its line and hooks alone: from an expression without text at its start, at the
+     *  time and on the side of the bracket (see MusicSheetCalculator.calculateExpressionDashes()). */
+    private addWordlessBracketExpression(dashes: OpenDashes): void {
+        const previousMultiExpression: MultiExpression = this.getMultiExpression;
+        const multiExpression: MultiExpression = this.createNewMultiExpressionIfNeeded(dashes.startMeasure, -1, dashes.startTimestamp);
+        this.getMultiExpression = previousMultiExpression;
+        const expression: UnknownExpression = new UnknownExpression("", dashes.placement, TextAlignmentEnum.LeftBottom, this.staffNumber);
+        expression.parentMeasure = dashes.startMeasure;
+        expression.DashesWithoutText = true;
+        multiExpression.addExpression(expression, "");
+        dashes.expression = expression;
     }
 
     private finishDashesIfComplete(dashes: OpenDashes): void {

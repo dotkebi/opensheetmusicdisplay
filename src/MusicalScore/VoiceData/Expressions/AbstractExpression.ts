@@ -15,6 +15,9 @@ export class AbstractExpression {
     public DashesLineType: string;
     public DashesStartHook: string;
     public DashesEndHook: string;
+    /** A <bracket> without a word at its start (an editorial bracket over notes): only its line and hooks are drawn,
+     *  from the time of the expression, which has no text (see ExpressionReader.addWordlessBracketExpression()). */
+    public DashesWithoutText: boolean;
     /** The xml:lang of the expression's words, see Label.language. */
     public language: string;
     /** The vertical position the file gives the words or dynamic, in tenths of a staff space, up from the top line of the

@@ -845,7 +845,7 @@ export abstract class MusicSheetCalculator {
     protected rehearsalMarkShowsMeasureNumber(sourceMeasure: SourceMeasure): boolean {
         const label: string = sourceMeasure?.rehearsalExpression?.label;
         return this.rules.RenderRehearsalMarks && typeof label === "string" &&
-            label.trim() === sourceMeasure.getPrintedMeasureNumber().toString();
+            label.trim() === sourceMeasure.getPrintedMeasureNumberLabel();
     }
 
     /// <summary>
@@ -856,7 +856,7 @@ export abstract class MusicSheetCalculator {
     /// <param name="musicSystem"></param>
     private calculateSingleMeasureNumberPlacement(measure: GraphicalMeasure, staffLine: StaffLine, musicSystem: MusicSystem,
                                                   labelOffsetX: number = 0): void {
-        const labelNumber: string = measure.parentSourceMeasure.getPrintedMeasureNumber().toString();
+        const labelNumber: string = measure.parentSourceMeasure.getPrintedMeasureNumberLabel();
         const label: Label = new Label(labelNumber);
         // maybe give rules as argument instead of just setting fontStyle and maybe other settings manually afterwards
         const graphicalLabel: GraphicalLabel = new GraphicalLabel(label, this.rules.MeasureNumberLabelHeight,
@@ -1502,7 +1502,17 @@ export abstract class MusicSheetCalculator {
             const system: MusicSystem = this.graphicalMusicSheet.MeasureList[measureIndex][staffIndex]?.ParentStaffLine?.ParentMusicSystem;
             const notMarginTitle: (entry: MultiExpressionEntry) => boolean = (entry: MultiExpressionEntry): boolean =>
                 !system || !(entry.expression instanceof UnknownExpression) || !system.isMarginTitle(entry.expression);
-            for (const entries of multiExpression.getEntryGroupsByPlacement().flatMap(g => MusicSheetCalculator.wordsGroupsByFont(g.filter(notMarginTitle)))) {
+            const groups: MultiExpressionEntry[][] = [];
+            for (const side of multiExpression.getEntryGroupsByPlacement()) {
+                const entries: MultiExpressionEntry[] = side.filter(notMarginTitle);
+                const byFont: MultiExpressionEntry[][] = MusicSheetCalculator.wordsGroupsByFont(entries);
+                if (byFont.length > 1 && MusicSheetCalculator.isWordsRow(entries)) {
+                    this.calculateWordsRow(multiExpression, entries, measureIndex, staffIndex);
+                    continue;
+                }
+                groups.push(...byFont);
+            }
+            for (const entries of groups) {
                 if (!entries.some(MultiExpression.isMoodOrUnknownEntry)) {
                     // a verbal dynamic alone on its side ("cresc." below "allarg."): drawn as a dynamic (calculateDynamicExpressions())
                     continue;
@@ -1726,6 +1736,132 @@ export abstract class MusicSheetCalculator {
         return undefined;
     }
 
+    /** The relative-x (tenths) of an entry's words, 0 without one. */
+    private static wordsRelativeXOfExpression(e: GraphicalUnknownExpression): number {
+        const expression: AbstractExpression = e.SourceExpression;
+        return expression instanceof UnknownExpression ? expression.relativeXXml ?? 0 : 0;
+    }
+
+    private static wordsRelativeX(entry: MultiExpressionEntry): number {
+        return entry.expression instanceof UnknownExpression ? entry.expression.relativeXXml ?? 0 : 0;
+    }
+
+    /** Whether the words of one side at one time (fonts of more than one label, see wordsGroupsByFont()) are written side by
+     *  side: each in its own direction at a relative-x of its own, one of them not 0. They are drawn in one row then, each at
+     *  its relative-x (calculateWordsRow()), not stacked by font: C.P.E. Bach, Concerto in A major Wq 172 III m158a, the bass
+     *  cue "[", "♯ Fl.Conc." and "]" at relative-x -22, 0 and 22, the brackets larger (user decision 12-05). Same as
+     *  osmd-dart. */
+    private static isWordsRow(entries: MultiExpressionEntry[]): boolean {
+        if (entries.length < 2 || !entries.every(MultiExpression.isMoodOrUnknownEntry) ||
+            entries.some(entry => (entry.label ?? "").trim().length === 0 || entry.expression?.DashesEndMeasure !== undefined)) {
+            return false;
+        }
+        const xs: number[] = entries.map(MusicSheetCalculator.wordsRelativeX);
+        return new Set(xs).size === xs.length && xs.some(x => x !== 0);
+    }
+
+    /** Where an entry of words written side by side (isWordsRow()) goes from the anchor of their time: the shift of its label's
+     *  anchor to its relative-x, aligned by its halign (left without one), and its label's left edge from there. */
+    private wordsRowPlacement(entry: MultiExpressionEntry, placement: PlacementEnum): { offset: number, left: number } {
+        const text: string = MusicSheetCalculator.combinedWordsText([entry]);
+        const [fontStyle, fontHeight] = this.wordsLabelStyle(text, [entry]);
+        const [left, right] = this.wordsLabelExtent(text, fontStyle, placement, fontHeight);
+        const halign: string = (entry.expression as UnknownExpression)?.halignXml;
+        const alignedEdge: number = halign === "center" ? (left + right) / 2 : halign === "right" ? right : left;
+        const offset: number = MusicSheetCalculator.wordsRelativeX(entry) / 10 - alignedEdge;
+        return { offset: offset, left: offset + left };
+    }
+
+    /** Draws words written side by side (isWordsRow()) in one row: each entry its own label at its relative-x from their time,
+     *  aligned by its halign (left without one), all with their edge towards the staff on one line, as far out as the one
+     *  that has to go farthest. Each is placed against what was placed before the row, not against the others of the row. */
+    private calculateWordsRow(multiExpression: MultiExpression, entries: MultiExpressionEntry[], measureIndex: number,
+                              staffIndex: number): void {
+        const staffLine: StaffLine = this.graphicalMusicSheet.MeasureList[measureIndex][staffIndex]?.ParentStaffLine;
+        if (!staffLine) {
+            return;
+        }
+        const below: boolean = MultiExpression.getPlacementOfEntry(entries[0]) === PlacementEnum.Below;
+        const calculator: SkyBottomLineCalculator = staffLine.SkyBottomLineCalculator;
+        const line: () => number[] = () => below ? calculator.BottomLine : calculator.SkyLine;
+        const restore: (values: number[]) => void = (values: number[]): void => {
+            const current: number[] = line();
+            for (let i: number = 0; i < current.length && i < values.length; i++) {
+                current[i] = values[i];
+            }
+        };
+        const before: number[] = line().slice();
+        const row: GraphicalUnknownExpression[] = [];
+        const ordered: MultiExpressionEntry[] = entries.slice().sort((a, b) =>
+            MusicSheetCalculator.wordsRelativeX(a) - MusicSheetCalculator.wordsRelativeX(b));
+        // the row starts no further left than its measure, as one: its words keep their distances
+        const rowLeft: number = Math.min(...ordered.map(entry => this.wordsRowPlacement(entry, MultiExpression.getPlacementOfEntry(entry)).left));
+        for (const entry of ordered) {
+            restore(before);
+            // (the others of the row are not words placed before it: keepWordsClearOfPlacedWords())
+            const expressions: AbstractGraphicalExpression[] = staffLine.AbstractExpressions;
+            const count: number = expressions.length;
+            staffLine.AbstractExpressions = expressions.filter(e => !row.includes(e as GraphicalUnknownExpression));
+            this.calculateMoodAndUnknownExpressionEntries(multiExpression, [entry], measureIndex, staffIndex,
+                                                          { entry: entry, rowLeft: rowLeft });
+            const added: AbstractGraphicalExpression[] = staffLine.AbstractExpressions.slice(count - row.length);
+            staffLine.AbstractExpressions = expressions.concat(added);
+            row.push(...added.filter(e => e instanceof GraphicalUnknownExpression) as GraphicalUnknownExpression[]);
+        }
+        restore(before);
+        if (row.length === 0) {
+            return;
+        }
+        this.keepWordsRowApart(row, measureIndex, staffIndex);
+        for (const e of row) {
+            e.wordsRow = row;
+        }
+        const edge: (e: GraphicalUnknownExpression) => number = (e: GraphicalUnknownExpression): number =>
+            below ? e.Label.PositionAndShape.BorderMarginTop : e.Label.PositionAndShape.BorderMarginBottom;
+        const at: number[] = row.map(e => e.Label.PositionAndShape.RelativePosition.y + edge(e));
+        const common: number = below ? Math.max(...at) : Math.min(...at);
+        for (const e of row) {
+            e.Label.PositionAndShape.RelativePosition.y = common - edge(e);
+            e.updateSkyBottomLine();
+        }
+    }
+
+    /** Words written side by side (calculateWordsRow(), in the order of their relative-x) that their relative-x put closer
+     *  than their texts are wide go apart: the one nearest their time (relative-x nearest 0) stays, the others move out
+     *  to keep a little after (before) the text next to them, the row no further left than their measure: the bass cue "[",
+     *  "♯ Fl.Conc." and "]" 2.2 spaces apart, its 12 pt "Fl.Conc." wider than that, had the brackets over the text.
+     *  Same as osmd-dart. */
+    private keepWordsRowApart(row: GraphicalUnknownExpression[], measureIndex: number, staffIndex: number): void {
+        const gap: number = 0.2;
+        const box: (i: number) => BoundingBox = (i: number): BoundingBox => row[i].Label.PositionAndShape;
+        const xs: number[] = row.map(e => MusicSheetCalculator.wordsRelativeXOfExpression(e));
+        let stay: number = 0;
+        xs.forEach((x, i) => {
+            if (Math.abs(x) < Math.abs(xs[stay])) {
+                stay = i;
+            }
+        });
+        const shifts: number[] = row.map(() => 0);
+        for (let i: number = stay + 1; i < row.length; i++) {
+            const previousRight: number = box(i - 1).RelativePosition.x + shifts[i - 1] + box(i - 1).BorderRight;
+            shifts[i] = Math.max(0, previousRight + gap - (box(i).RelativePosition.x + box(i).BorderLeft));
+        }
+        for (let i: number = stay - 1; i >= 0; i--) {
+            const nextLeft: number = box(i + 1).RelativePosition.x + shifts[i + 1] + box(i + 1).BorderLeft;
+            shifts[i] = Math.min(0, nextLeft - gap - (box(i).RelativePosition.x + box(i).BorderRight));
+        }
+        if (shifts.every(shift => shift === 0)) {
+            return;
+        }
+        const measure: GraphicalMeasure = this.graphicalMusicSheet.MeasureList[measureIndex][staffIndex];
+        const measureStart: number = measure.PositionAndShape.RelativePosition.x + measure.beginInstructionsWidth;
+        const firstLeft: number = box(0).RelativePosition.x + box(0).BorderLeft;
+        const forward: number = Math.max(0, Math.min(firstLeft, measureStart) - (firstLeft + shifts[0]));
+        row.forEach((e, i) => {
+            e.Label.PositionAndShape.RelativePosition.x += shifts[i] + forward;
+        });
+    }
+
     /** The entries (one side's, see MultiExpression.getEntryGroupsByPlacement()) split into one label per font size,
      *  font style and default-y of their words, the higher default-y placed later (further out above the staff, nearer
      *  below it): Stamitz Viola Concerto No.2 m243 "Rondeau" (24 pt, bold, default-y 80) and "Solo" read "Solo Rondeau" in
@@ -1804,7 +1940,8 @@ export abstract class MusicSheetCalculator {
 
     /** Calculates one words label of the given entries of multiExpression (see getEntryGroupsByPlacement()). */
     private calculateMoodAndUnknownExpressionEntries(multiExpression: MultiExpression, entries: MultiExpressionEntry[],
-                                                     measureIndex: number, staffIndex: number): void {
+                                                     measureIndex: number, staffIndex: number,
+                                                     inRow: { entry: MultiExpressionEntry, rowLeft: number } = undefined): void {
         // calculate absolute Timestamp
         const absoluteTimestamp: Fraction = multiExpression.AbsoluteTimestamp;
         const measures: GraphicalMeasure[] = this.graphicalMusicSheet.MeasureList[measureIndex];
@@ -1849,7 +1986,21 @@ export abstract class MusicSheetCalculator {
 
         const [fontStyle, fontHeight] = this.wordsLabelStyle(combinedExprString, entries);
         const placement: PlacementEnum = MultiExpression.getPlacementOfEntry(entries[0]);
-        const bracketBeforeNote: GraphicalLabel = this.placeOpeningBracketBeforeNote(measures[staffIndex], staffLine,
+        if (entries.length === 1 && entries[0].expression?.DashesWithoutText) {
+            // a bracket without a word: its line alone, from the time of its start (calculateExpressionDashes())
+            const start: BoundingBox = new BoundingBox();
+            start.RelativePosition = new PointF2D(relative.x, 0);
+            this.addExpressionDashes(entries[0].expression, start, entries[0].expression.ColorXML, placement, staffLine, staffIndex,
+                                     measureIndex);
+            return;
+        }
+        if (inRow) {
+            // one of words written side by side (calculateWordsRow()): at its relative-x, aligned by its halign; the row starts
+            //   no further left than the measure (see keepWordsBeforeStrongBarline())
+            const ownMeasureStart: number = ownMeasure.PositionAndShape.RelativePosition.x + ownMeasure.beginInstructionsWidth;
+            relative.x = Math.max(relative.x, ownMeasureStart - inRow.rowLeft) + this.wordsRowPlacement(inRow.entry, placement).offset;
+        }
+        const bracketBeforeNote: GraphicalLabel = inRow ? undefined : this.placeOpeningBracketBeforeNote(measures[staffIndex], staffLine,
                                                                                     multiExpression.Timestamp, combinedExprString,
                                                                                     fontStyle, fontHeight);
         if (bracketBeforeNote) {
@@ -1865,16 +2016,18 @@ export abstract class MusicSheetCalculator {
         const afterFinalBarlineX: number = this.wordsAfterFinalBarlineX(measures[staffIndex], staffLine, multiExpression);
         if (afterFinalBarlineX !== undefined) {
             relative.x = afterFinalBarlineX - this.wordsLabelExtent(combinedExprString, fontStyle, placement, fontHeight)[0];
-        } else {
+        } else if (!inRow) {
             relative.x = this.keepWordsBeforeStrongBarline(measures[staffIndex], staffLine, relative.x, multiExpression.Timestamp,
                                                            combinedExprString, fontStyle, placement, fontHeight);
         }
         const lastEntry: MultiExpressionEntry = entries[entries.length - 1];
         const insideStaffFromXml: boolean = this.rules.PlaceWordsInsideStafflineFromXml && defaultYXml < 0 && defaultYXml > -50;
-        const besideDynamic: GraphicalLabel = insideStaffFromXml || lastEntry?.expression?.DashesEndMeasure ||
+        const besideDynamic: GraphicalLabel = insideStaffFromXml || lastEntry?.expression?.DashesEndMeasure || inRow ||
             afterFinalBarlineX !== undefined ? undefined :
             this.placeWordsBesideSameTimeDynamic(multiExpression, staffLine, measures[staffIndex], combinedExprString,
                                                  fontStyle, placement, fontHeight);
+        const skyBottomCalc: SkyBottomLineCalculator = staffLine.SkyBottomLineCalculator;
+        const lineBeforeLabel: number[] = (placement === PlacementEnum.Below ? skyBottomCalc.BottomLine : skyBottomCalc.SkyLine).slice();
         const graphLabel: GraphicalLabel  = besideDynamic ?? this.calculateLabel(staffLine,
                                                                 relative, combinedExprString,
                                                                 fontStyle,
@@ -1910,10 +2063,21 @@ export abstract class MusicSheetCalculator {
             graphLabel.PositionAndShape.RelativePosition.y -= placement === PlacementEnum.Below ?
                 graphLabel.PositionAndShape.BorderMarginTop : graphLabel.PositionAndShape.BorderMarginBottom;
         }
+        if (!besideDynamic && (!this.rules.PlaceWordsInsideStafflineFromXml || !(defaultYXml < 0 && defaultYXml > -50))) {
+            this.keepWordsClearOfPlacedWords(staffLine, graphLabel, placement === PlacementEnum.Above);
+        }
         // registers itself in staffLine.AbstractExpressions (pushing it there again drew the words twice)
         const unknownExpression: GraphicalUnknownExpression = new GraphicalUnknownExpression(
             staffLine, graphLabel, placement, measures[staffIndex]?.parentSourceMeasure, multiExpression);
         unknownExpression.besideDynamic = besideDynamic !== undefined;
+        if (!besideDynamic) {
+            // calculateLabel reserved the label's margins where it first put it; the label reserves its text where it is placed
+            //   now (GraphicalUnknownExpression.updateSkyBottomLine())
+            const reserved: number[] = placement === PlacementEnum.Below ? skyBottomCalc.BottomLine : skyBottomCalc.SkyLine;
+            for (let i: number = 0; i < reserved.length && i < lineBeforeLabel.length; i++) {
+                reserved[i] = lineBeforeLabel[i];
+            }
+        }
         unknownExpression.updateSkyBottomLine();
         //    multiExpression); // TODO would be nice to hand over and save reference to original expression,
         //                         but MultiExpression is not an AbstractExpression.
@@ -2339,6 +2503,11 @@ export abstract class MusicSheetCalculator {
             this.graphicalMusicSheet.MeasureList[endMeasureIndex + 1]?.[staffIndex]?.ParentStaffLine !== staffLine) {
             return staffLineEndX;
         }
+        if (expression.DashesWithoutText && expression.DashesEndTimestamp.RealValue >= endMeasure.Duration.RealValue) {
+            // a bracket without a word to the end of its measure ends at the barline, its hook not after it
+            const measure: GraphicalMeasure = this.graphicalMusicSheet.MeasureList[endMeasureIndex][staffIndex];
+            return measure.PositionAndShape.RelativePosition.x + measure.PositionAndShape.Size.width;
+        }
         const endPosition: PointF2D = this.getRelativePositionInStaffLineFromTimestamp(
             Fraction.plus(endMeasure.AbsoluteTimestamp, expression.DashesEndTimestamp), staffIndex, staffLine,
             staffLine.isPartOfMultiStaffInstrument());
@@ -2436,8 +2605,11 @@ export abstract class MusicSheetCalculator {
                     continue;
                 }
                 const lastMeasure: GraphicalMeasure = measuresOfLine[measuresOfLine.length - 1];
+                const withoutText: boolean = expression.DashesWithoutText;
                 let startX: number;
-                if (i === 0) {
+                if (i === 0 && withoutText) {
+                    startX = box.RelativePosition.x;
+                } else if (i === 0) {
                     startX = box.RelativePosition.x + box.BorderMarginRight + distance;
                 } else {
                     startX = measuresOfLine[0].PositionAndShape.RelativePosition.x + measuresOfLine[0].beginInstructionsWidth;
@@ -2446,13 +2618,26 @@ export abstract class MusicSheetCalculator {
                 if (i === staffLines.length - 1) {
                     endX = Math.min(endX, this.expressionDashesEndX(expression, line, pending.staffIndex) - distance);
                 }
+                if (i === 0 && staffLines.length === 1 && !withoutText && endX - startX < this.rules.ExpressionDashesDashLength &&
+                    (expression.DashesStartHook !== undefined || expression.DashesEndHook !== undefined)) {
+                    // a bracket that ends before its words do: drawn over the words, its hooks before and after them (C.P.E. Bach,
+                    //   Concerto in A major Wq 172 III m276, "Vc.Conc.tacet" from the second beat to the next measure's start;
+                    //   user decision 12-05). It was not drawn at all.
+                    this.addBracketOverWords(line, pending.textBox, below, expression, pending.color);
+                    continue;
+                }
                 if (endX - startX < this.rules.ExpressionDashesDashLength) {
                     continue;
                 }
                 const skyBottomLine: SkyBottomLineCalculator = line.SkyBottomLineCalculator;
                 const before: [number[], number[]] = this.skyBottomLinesBeforeExpressions?.get(line);
                 let y: number = textY;
-                if (i > 0 && before) {
+                if (withoutText) {
+                    // a bracket without a word: clear of everything under the whole line, its hooks too
+                    const clearance: number = distance + GraphicalExpressionDashes.HookLength;
+                    y = below ? skyBottomLine.getBottomLineMaxInRange(startX, endX) + clearance :
+                        skyBottomLine.getSkyLineMinInRange(startX, endX) - clearance;
+                } else if (i > 0 && before) {
                     y = below ?
                         Math.max(y, skyBottomLine.getMaxInRangeOf(before[1], startX, endX) + distance) :
                         Math.min(y, skyBottomLine.getMinInRangeOf(before[0], startX, endX) - distance);
@@ -2508,6 +2693,32 @@ export abstract class MusicSheetCalculator {
         }
         this.pendingExpressionDashes = [];
         this.skyBottomLinesBeforeExpressions = undefined;
+    }
+
+    /** Draws a bracket line over (under, below the staff) the text of its words, from the text's left to its right edge, with
+     *  its hooks (see calculateExpressionDashes()). */
+    private addBracketOverWords(line: StaffLine, textBox: BoundingBox, below: boolean, expression: AbstractExpression,
+                                color: string): void {
+        const distance: number = this.rules.ExpressionDashesTextDistance;
+        const lineWidth: number = this.rules.ExpressionDashesLineWidth;
+        const startX: number = textBox.RelativePosition.x + textBox.BorderLeft;
+        const endX: number = textBox.RelativePosition.x + textBox.BorderRight;
+        const y: number = below ? textBox.RelativePosition.y + textBox.BorderBottom + distance :
+            textBox.RelativePosition.y + textBox.BorderTop - distance;
+        if (below) {
+            line.SkyBottomLineCalculator.updateBottomLineInRange(startX, endX, y + lineWidth);
+        } else {
+            line.SkyBottomLineCalculator.updateSkyLineInRange(startX, endX, y - lineWidth);
+        }
+        const dashes: GraphicalExpressionDashes = new GraphicalExpressionDashes(expression, new PointF2D(startX, y),
+                                                                                new PointF2D(endX, y), lineWidth);
+        dashes.Color = color;
+        const hook: (direction: string) => number = (direction: string) =>
+            direction === "down" ? GraphicalExpressionDashes.HookLength :
+                direction === "up" ? -GraphicalExpressionDashes.HookLength : undefined;
+        dashes.StartHook = hook(expression.DashesStartHook);
+        dashes.EndHook = hook(expression.DashesEndHook);
+        line.ExpressionDashes.push(dashes);
     }
 
     /**
@@ -8307,6 +8518,96 @@ export abstract class MusicSheetCalculator {
         throw new Error(this.abstractNotImplementedErrorMessage);
     }
 
+    /**
+     * Moves graphLabel (words being placed on staffLine, above or below it) further out until its box (with its margins) is
+     * clear of the text of the words placed on that side before. Words reserve their text only in the samples of the
+     * sky/bottom line it covers (GraphicalUnknownExpression.updateSkyBottomLine()), so words whose margin reaches into a sample
+     * the text only touches read it as free: a figured bass "6" started 0.2 units after the "♭7" before it, read as one figure
+     * "♭76". Same as osmd-dart.
+     */
+    protected keepWordsClearOfPlacedWords(staffLine: StaffLine, graphLabel: GraphicalLabel, isAbove: boolean): void {
+        const box: BoundingBox = graphLabel.PositionAndShape;
+        const left: number = box.RelativePosition.x + box.BorderMarginLeft;
+        const right: number = box.RelativePosition.x + box.BorderMarginRight;
+        const placed: BoundingBox[] = staffLine.AbstractExpressions
+            .filter(e => e instanceof GraphicalUnknownExpression && e.Label !== graphLabel &&
+                (e.Placement === PlacementEnum.Above) === isAbove &&
+                e.Label.PositionAndShape.BorderLeft < e.Label.PositionAndShape.BorderRight)
+            .map(e => (e as GraphicalUnknownExpression).Label.PositionAndShape);
+        // (each move goes past one label's text: at most once per label)
+        for (let pass: number = 0; pass <= placed.length; pass++) {
+            let moved: boolean = false;
+            for (const other of placed) {
+                const x: number = other.RelativePosition.x;
+                const y: number = other.RelativePosition.y;
+                if (x + other.BorderRight <= left || right <= x + other.BorderLeft) {
+                    continue;
+                }
+                const top: number = box.RelativePosition.y + box.BorderMarginTop;
+                const bottom: number = box.RelativePosition.y + box.BorderMarginBottom;
+                if (y + other.BorderBottom <= top || bottom <= y + other.BorderTop) {
+                    continue;
+                }
+                box.RelativePosition.y = isAbove ? y + other.BorderTop - box.BorderMarginBottom : y + other.BorderBottom - box.BorderMarginTop;
+                moved = true;
+            }
+            if (!moved) {
+                break;
+            }
+        }
+    }
+
+    /**
+     * The directions of a staff in a measure, those of one time with words that may go beside a dynamic of their time
+     * (placeWordsBesideSameTimeDynamic()) before the others of that time: the other words go beyond the dynamic's row. A
+     * figured bass figure under an f (its own direction) took the room beside the f, and the p after the f went under the
+     * figure on narrow systems. Same as osmd-dart (calculateMoodAndUnknownExpression, _sameTimeBesideSides).
+     */
+    private sortWordsBesideDynamicFirst(multiExpressions: MultiExpression[], measure: GraphicalMeasure): MultiExpression[] {
+        const staffLine: StaffLine = measure?.ParentStaffLine;
+        if (!this.rules.PlaceWordsBesideSameTimeDynamic || !staffLine || multiExpressions.length < 2) {
+            return multiExpressions;
+        }
+        const mayGoBeside: (multiExpression: MultiExpression) => boolean = (multiExpression: MultiExpression): boolean =>
+            multiExpression.getEntryGroupsByPlacement().some(entries => {
+                const placement: PlacementEnum = MultiExpression.getPlacementOfEntry(entries[0]);
+                if (!entries.some(MultiExpression.isMoodOrUnknownEntry) ||
+                    placement !== PlacementEnum.Above && placement !== PlacementEnum.Below) {
+                    return false;
+                }
+                const text: string = entries.map(entry => (entry.prefix ? entry.prefix + " " : "") + entry.label).join(" ").trim();
+                if (text === "" || text.includes("\n") || MusicSheetCalculator.isInstrumentCue(text)) {
+                    return false;
+                }
+                return (this.sameTimeDynamic(staffLine, multiExpression, placement) ??
+                    (MusicSheetCalculator.wordsQualifyFollowingDynamic(text) ?
+                        this.closelyFollowingDynamic(staffLine, multiExpression, placement) : undefined)) !== undefined;
+            });
+        const beside: Map<MultiExpression, boolean> = new Map();
+        const sameTimeHasBeside: (multiExpression: MultiExpression) => boolean = (multiExpression: MultiExpression): boolean =>
+            multiExpressions.some(other => other.Timestamp.Equals(multiExpression.Timestamp) && beside.get(other));
+        for (const multiExpression of multiExpressions) {
+            beside.set(multiExpression, (multiExpression.MoodList.length > 0 || multiExpression.UnknownList.length > 0) &&
+                mayGoBeside(multiExpression));
+        }
+        if (!multiExpressions.some(sameTimeHasBeside)) {
+            return multiExpressions;
+        }
+        // a stable sort: by time as read, the words beside a dynamic first within a time
+        const firstIndexOfTime: (multiExpression: MultiExpression) => number = (multiExpression: MultiExpression): number =>
+            multiExpressions.findIndex(other => other.Timestamp.Equals(multiExpression.Timestamp));
+        return multiExpressions.map((multiExpression, index) => ({ index, multiExpression }))
+            .sort((a, b) => {
+                const time: number = firstIndexOfTime(a.multiExpression) - firstIndexOfTime(b.multiExpression);
+                if (time !== 0) {
+                    return time;
+                }
+                const first: number = (beside.get(b.multiExpression) ? 1 : 0) - (beside.get(a.multiExpression) ? 1 : 0);
+                return first !== 0 ? first : a.index - b.index;
+            })
+            .map(entry => entry.multiExpression);
+    }
+
     private calculateMoodAndUnknownExpressions(): void {
         for (let i: number = 0; i < this.graphicalMusicSheet.ParentMusicSheet.SourceMeasures.length; i++) {
             const sourceMeasure: SourceMeasure = this.graphicalMusicSheet.ParentMusicSheet.SourceMeasures[i];
@@ -8334,10 +8635,11 @@ export abstract class MusicSheetCalculator {
                         continue; // Non-first staff is hidden, skip its expressions
                     }
                 }
-                for (let k: number = 0; k < sourceMeasure.StaffLinkedExpressions[j].length; k++) {
-                    if ((sourceMeasure.StaffLinkedExpressions[j][k].MoodList.length > 0) ||
-                        (sourceMeasure.StaffLinkedExpressions[j][k].UnknownList.length > 0)) {
-                        this.calculateMoodAndUnknownExpression(sourceMeasure.StaffLinkedExpressions[j][k], i, staffIndexToUse);
+                for (const multiExpression of this.sortWordsBesideDynamicFirst(sourceMeasure.StaffLinkedExpressions[j],
+                                                                               this.graphicalMusicSheet.MeasureList[i][staffIndexToUse])) {
+                    if ((multiExpression.MoodList.length > 0) ||
+                        (multiExpression.UnknownList.length > 0)) {
+                        this.calculateMoodAndUnknownExpression(multiExpression, i, staffIndexToUse);
                     }
                 }
             }
