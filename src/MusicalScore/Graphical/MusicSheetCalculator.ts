@@ -1737,6 +1737,11 @@ export abstract class MusicSheetCalculator {
     }
 
     /** The relative-x (tenths) of an entry's words, 0 without one. */
+    private static wordsRelativeXOfExpression(e: GraphicalUnknownExpression): number {
+        const expression: AbstractExpression = e.SourceExpression;
+        return expression instanceof UnknownExpression ? expression.relativeXXml ?? 0 : 0;
+    }
+
     private static wordsRelativeX(entry: MultiExpressionEntry): number {
         return entry.expression instanceof UnknownExpression ? entry.expression.relativeXXml ?? 0 : 0;
     }
@@ -1807,6 +1812,7 @@ export abstract class MusicSheetCalculator {
         if (row.length === 0) {
             return;
         }
+        this.keepWordsRowApart(row, measureIndex, staffIndex);
         const edge: (e: GraphicalUnknownExpression) => number = (e: GraphicalUnknownExpression): number =>
             below ? e.Label.PositionAndShape.BorderMarginTop : e.Label.PositionAndShape.BorderMarginBottom;
         const at: number[] = row.map(e => e.Label.PositionAndShape.RelativePosition.y + edge(e));
@@ -1815,6 +1821,42 @@ export abstract class MusicSheetCalculator {
             e.Label.PositionAndShape.RelativePosition.y = common - edge(e);
             e.updateSkyBottomLine();
         }
+    }
+
+    /** Words written side by side (calculateWordsRow(), in the order of their relative-x) that their relative-x put closer
+     *  than their texts are wide go apart: the one nearest their time (relative-x nearest 0) stays, the others move out
+     *  to keep a little after (before) the text next to them, the row no further left than their measure: the bass cue "[",
+     *  "♯ Fl.Conc." and "]" 2.2 spaces apart, its 12 pt "Fl.Conc." wider than that, had the brackets over the text.
+     *  Same as osmd-dart. */
+    private keepWordsRowApart(row: GraphicalUnknownExpression[], measureIndex: number, staffIndex: number): void {
+        const gap: number = 0.2;
+        const box: (i: number) => BoundingBox = (i: number): BoundingBox => row[i].Label.PositionAndShape;
+        const xs: number[] = row.map(e => MusicSheetCalculator.wordsRelativeXOfExpression(e));
+        let stay: number = 0;
+        xs.forEach((x, i) => {
+            if (Math.abs(x) < Math.abs(xs[stay])) {
+                stay = i;
+            }
+        });
+        const shifts: number[] = row.map(() => 0);
+        for (let i: number = stay + 1; i < row.length; i++) {
+            const previousRight: number = box(i - 1).RelativePosition.x + shifts[i - 1] + box(i - 1).BorderRight;
+            shifts[i] = Math.max(0, previousRight + gap - (box(i).RelativePosition.x + box(i).BorderLeft));
+        }
+        for (let i: number = stay - 1; i >= 0; i--) {
+            const nextLeft: number = box(i + 1).RelativePosition.x + shifts[i + 1] + box(i + 1).BorderLeft;
+            shifts[i] = Math.min(0, nextLeft - gap - (box(i).RelativePosition.x + box(i).BorderRight));
+        }
+        if (shifts.every(shift => shift === 0)) {
+            return;
+        }
+        const measure: GraphicalMeasure = this.graphicalMusicSheet.MeasureList[measureIndex][staffIndex];
+        const measureStart: number = measure.PositionAndShape.RelativePosition.x + measure.beginInstructionsWidth;
+        const firstLeft: number = box(0).RelativePosition.x + box(0).BorderLeft;
+        const forward: number = Math.max(0, Math.min(firstLeft, measureStart) - (firstLeft + shifts[0]));
+        row.forEach((e, i) => {
+            e.Label.PositionAndShape.RelativePosition.x += shifts[i] + forward;
+        });
     }
 
     /** The entries (one side's, see MultiExpression.getEntryGroupsByPlacement()) split into one label per font size,
