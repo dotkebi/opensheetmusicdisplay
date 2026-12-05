@@ -91,6 +91,9 @@ export class ExpressionReader {
     private wordsDefaultX: number;
     private wordsJustify: string;
     private wordsDefaultY: number;
+    /** The relative-x and halign of the <words> being read, for its UnknownExpression. */
+    private wordsRelativeX: number;
+    private wordsHalign: string;
     private pendingOctaveShiftStops: Map<number, {measure: SourceMeasure, endTimestamp: Fraction}> = new Map();
     private lastWedge: ContinuousDynamicExpression;
     /** Wedge stops with an <offset> read in the current measure, closed at its end (resolvePendingWedgeStops()). */
@@ -1175,6 +1178,9 @@ export class ExpressionReader {
         this.wordsJustify = wordsNode.attribute("justify")?.value;
         const defaultYText: string = wordsNode.attribute("default-y")?.value;
         this.wordsDefaultY = defaultYText !== undefined && !isNaN(Number.parseFloat(defaultYText)) ? Number.parseFloat(defaultYText) : undefined;
+        const relativeXText: string = wordsNode.attribute("relative-x")?.value;
+        this.wordsRelativeX = relativeXText !== undefined && !isNaN(Number.parseFloat(relativeXText)) ? Number.parseFloat(relativeXText) : undefined;
+        this.wordsHalign = wordsNode.attribute("halign")?.value;
         if (currentMeasure.Rules.IgnoreBracketsWords && (
             /^\(\s*\)$/.test(text) || /^\[\s*\]$/.test(text) // (*) and [*]
         )) { // regex: brackets with arbitrary white space in-between
@@ -1752,6 +1758,10 @@ export class ExpressionReader {
         this.wordsDefaultX = undefined;
         this.wordsJustify = undefined;
         this.wordsDefaultY = undefined;
+        unknownExpression.relativeXXml = this.wordsRelativeX;
+        unknownExpression.halignXml = this.wordsHalign;
+        this.wordsRelativeX = undefined;
+        this.wordsHalign = undefined;
         unknownExpression.YPositionXml = yPositionXml;
         unknownExpression.parentMeasure = currentMeasure;
         unknownMultiExpression.addExpression(unknownExpression, prefix);

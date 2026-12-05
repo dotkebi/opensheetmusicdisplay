@@ -28,6 +28,10 @@ export class UnknownExpression extends AbstractExpression {
      *  with it): for the labels of words of another height (MusicSheetCalculator.wordsGroupsByFont()) and the height of a
      *  margin title. osmd-dart reads defaultYXml always. */
     public wordsDefaultY: number;
+    /** The relative-x (tenths) and halign of its <words>, if given: words of one time written side by side, each at its own
+     *  relative-x, are drawn in one row (MusicSheetCalculator.wordsRow()), not stacked by font. */
+    public relativeXXml: number;
+    public halignXml: string;
 
     /** Whether the words are written left of their measure, right-justified (Vieuxtemps Op.31 "INTRODUZIONE." default-x
      *  -220, "SCHERZO." -90). */

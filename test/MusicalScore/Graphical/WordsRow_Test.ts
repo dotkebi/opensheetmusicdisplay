@@ -1,0 +1,74 @@
+import { expect } from "vitest";
+import { OpenSheetMusicDisplay } from "../../../src/OpenSheetMusicDisplay/OpenSheetMusicDisplay";
+import { GraphicalUnknownExpression } from "../../../src/MusicalScore/Graphical/GraphicalUnknownExpression";
+import { TestUtils } from "../../Util/TestUtils";
+
+/**
+ * Words of one time written side by side, each in its own direction at a relative-x of its own, are drawn in one row,
+ * each at its relative-x, though their fonts differ (which stacks words of one time otherwise): C.P.E. Bach, Concerto in
+ * A major Wq 172 III m158a, the bass cue "[", "♯ Fl.Conc." (two lines) and "]" at relative-x -22, 0 and 22, centered, the
+ * brackets 26 points, the cue 12. The brackets stood over the cue, stacked as one "[ ]".
+ */
+describe("Words written side by side", () => {
+    function score(directions: string): string {
+        return `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Bassi</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1"><attributes><divisions>24</divisions><time><beats>2</beats><beat-type>4</beat-type></time>
+      <clef><sign>F</sign><line>4</line></clef></attributes>
+      <note><pitch><step>A</step><octave>2</octave></pitch><duration>48</duration><type>half</type></note>
+    </measure>
+    <measure number="2">${directions}
+      <note><pitch><step>F</step><alter>1</alter><octave>3</octave></pitch><duration>48</duration><type>half</type></note></measure>
+    <measure number="3"><note><pitch><step>A</step><octave>2</octave></pitch><duration>48</duration><type>half</type></note></measure>
+  </part>
+</score-partwise>`;
+    }
+    function words(text: string, attributes: string): string {
+        return `<direction placement="below"><direction-type><words ${attributes}>${text}</words></direction-type></direction>`;
+    }
+    const cue: string = words("[", `relative-x="-22" font-size="26" halign="center"`) +
+        words("♯\nFl.Conc.", `relative-x="0" font-size="12" halign="center"`) +
+        words("]", `relative-x="22" font-size="26" halign="center"`);
+
+    async function labels(directions: string): Promise<{ text: string; top: number; center: number; left: number; right: number }[]> {
+        const div: HTMLElement = TestUtils.getDivElement(document);
+        div.style.width = "1000px";
+        const osmd: OpenSheetMusicDisplay = new OpenSheetMusicDisplay(div, { autoResize: false, backend: "svg" });
+        await osmd.load(score(directions));
+        osmd.render();
+        const staffLine: any = osmd.GraphicSheet.MusicPages[0].MusicSystems[0].StaffLines[0];
+        const result: { text: string; top: number; center: number; left: number; right: number }[] = Array.from(new Set(
+            staffLine.AbstractExpressions.filter((e: any) => e instanceof GraphicalUnknownExpression) as GraphicalUnknownExpression[]))
+            .map(e => {
+                const box: any = e.Label.PositionAndShape;
+                return {
+                    text: e.Label.Label.text, top: box.RelativePosition.y + box.BorderMarginTop,
+                    left: box.RelativePosition.x + box.BorderLeft, right: box.RelativePosition.x + box.BorderRight,
+                    center: box.RelativePosition.x + (box.BorderLeft + box.BorderRight) / 2,
+                };
+            })
+            .sort((a, b) => a.center - b.center);
+        osmd.clear();
+        div.remove();
+        return result;
+    }
+
+    it("draws the bracketed cue of Wq 172 III m158a in one row", async () => {
+        const row: { text: string; top: number; center: number; left: number; right: number }[] = await labels(cue);
+        expect(row.map(label => label.text.trim())).to.deep.equal(["[", "♯\nFl.Conc.", "]"]);
+        // each at its relative-x (2.2 units apart), centered on it
+        expect(row[1].center - row[0].center).to.be.closeTo(2.2, 0.05);
+        expect(row[2].center - row[1].center).to.be.closeTo(2.2, 0.05);
+        // with their tops on one line, under the staff
+        expect(row[0].top).to.be.closeTo(row[1].top, 0.01);
+        expect(row[2].top).to.be.closeTo(row[1].top, 0.01);
+    });
+
+    it("stacks words of one time in other fonts without relative-x of their own, as before", async () => {
+        const stacked: { text: string; top: number }[] = await labels(words("Solo", `font-size="12"`) + words("Rondeau", `font-size="24"`));
+        expect(stacked.length).to.equal(2);
+        expect(Math.abs(stacked[0].top - stacked[1].top)).to.be.greaterThan(1);
+    });
+});

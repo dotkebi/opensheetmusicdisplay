@@ -1502,7 +1502,17 @@ export abstract class MusicSheetCalculator {
             const system: MusicSystem = this.graphicalMusicSheet.MeasureList[measureIndex][staffIndex]?.ParentStaffLine?.ParentMusicSystem;
             const notMarginTitle: (entry: MultiExpressionEntry) => boolean = (entry: MultiExpressionEntry): boolean =>
                 !system || !(entry.expression instanceof UnknownExpression) || !system.isMarginTitle(entry.expression);
-            for (const entries of multiExpression.getEntryGroupsByPlacement().flatMap(g => MusicSheetCalculator.wordsGroupsByFont(g.filter(notMarginTitle)))) {
+            const groups: MultiExpressionEntry[][] = [];
+            for (const side of multiExpression.getEntryGroupsByPlacement()) {
+                const entries: MultiExpressionEntry[] = side.filter(notMarginTitle);
+                const byFont: MultiExpressionEntry[][] = MusicSheetCalculator.wordsGroupsByFont(entries);
+                if (byFont.length > 1 && MusicSheetCalculator.isWordsRow(entries)) {
+                    this.calculateWordsRow(multiExpression, entries, measureIndex, staffIndex);
+                    continue;
+                }
+                groups.push(...byFont);
+            }
+            for (const entries of groups) {
                 if (!entries.some(MultiExpression.isMoodOrUnknownEntry)) {
                     // a verbal dynamic alone on its side ("cresc." below "allarg."): drawn as a dynamic (calculateDynamicExpressions())
                     continue;
@@ -1726,6 +1736,72 @@ export abstract class MusicSheetCalculator {
         return undefined;
     }
 
+    /** The relative-x (tenths) of an entry's words, 0 without one. */
+    private static wordsRelativeX(entry: MultiExpressionEntry): number {
+        return entry.expression instanceof UnknownExpression ? entry.expression.relativeXXml ?? 0 : 0;
+    }
+
+    /** Whether the words of one side at one time (fonts of more than one label, see wordsGroupsByFont()) are written side by
+     *  side: each in its own direction at a relative-x of its own, one of them not 0. They are drawn in one row then, each at
+     *  its relative-x (calculateWordsRow()), not stacked by font: C.P.E. Bach, Concerto in A major Wq 172 III m158a, the bass
+     *  cue "[", "♯ Fl.Conc." and "]" at relative-x -22, 0 and 22, the brackets larger (user decision 12-05). Same as
+     *  osmd-dart. */
+    private static isWordsRow(entries: MultiExpressionEntry[]): boolean {
+        if (entries.length < 2 || !entries.every(MultiExpression.isMoodOrUnknownEntry) ||
+            entries.some(entry => (entry.label ?? "").trim().length === 0 || entry.expression?.DashesEndMeasure !== undefined)) {
+            return false;
+        }
+        const xs: number[] = entries.map(MusicSheetCalculator.wordsRelativeX);
+        return new Set(xs).size === xs.length && xs.some(x => x !== 0);
+    }
+
+    /** Draws words written side by side (isWordsRow()) in one row: each entry its own label at its relative-x from their time,
+     *  aligned by its halign (left without one), all with their edge towards the staff on one line, as far out as the one
+     *  that has to go farthest. Each is placed against what was placed before the row, not against the others of the row. */
+    private calculateWordsRow(multiExpression: MultiExpression, entries: MultiExpressionEntry[], measureIndex: number,
+                              staffIndex: number): void {
+        const staffLine: StaffLine = this.graphicalMusicSheet.MeasureList[measureIndex][staffIndex]?.ParentStaffLine;
+        if (!staffLine) {
+            return;
+        }
+        const below: boolean = MultiExpression.getPlacementOfEntry(entries[0]) === PlacementEnum.Below;
+        const calculator: SkyBottomLineCalculator = staffLine.SkyBottomLineCalculator;
+        const line: () => number[] = () => below ? calculator.BottomLine : calculator.SkyLine;
+        const restore: (values: number[]) => void = (values: number[]): void => {
+            const current: number[] = line();
+            for (let i: number = 0; i < current.length && i < values.length; i++) {
+                current[i] = values[i];
+            }
+        };
+        const before: number[] = line().slice();
+        const row: GraphicalUnknownExpression[] = [];
+        const ordered: MultiExpressionEntry[] = entries.slice().sort((a, b) =>
+            MusicSheetCalculator.wordsRelativeX(a) - MusicSheetCalculator.wordsRelativeX(b));
+        for (const entry of ordered) {
+            restore(before);
+            // (the others of the row are not words placed before it: keepWordsClearOfPlacedWords())
+            const expressions: AbstractGraphicalExpression[] = staffLine.AbstractExpressions;
+            const count: number = expressions.length;
+            staffLine.AbstractExpressions = expressions.filter(e => !row.includes(e as GraphicalUnknownExpression));
+            this.calculateMoodAndUnknownExpressionEntries(multiExpression, [entry], measureIndex, staffIndex, entry);
+            const added: AbstractGraphicalExpression[] = staffLine.AbstractExpressions.slice(count - row.length);
+            staffLine.AbstractExpressions = expressions.concat(added);
+            row.push(...added.filter(e => e instanceof GraphicalUnknownExpression) as GraphicalUnknownExpression[]);
+        }
+        restore(before);
+        if (row.length === 0) {
+            return;
+        }
+        const edge: (e: GraphicalUnknownExpression) => number = (e: GraphicalUnknownExpression): number =>
+            below ? e.Label.PositionAndShape.BorderMarginTop : e.Label.PositionAndShape.BorderMarginBottom;
+        const at: number[] = row.map(e => e.Label.PositionAndShape.RelativePosition.y + edge(e));
+        const common: number = below ? Math.max(...at) : Math.min(...at);
+        for (const e of row) {
+            e.Label.PositionAndShape.RelativePosition.y = common - edge(e);
+            e.updateSkyBottomLine();
+        }
+    }
+
     /** The entries (one side's, see MultiExpression.getEntryGroupsByPlacement()) split into one label per font size,
      *  font style and default-y of their words, the higher default-y placed later (further out above the staff, nearer
      *  below it): Stamitz Viola Concerto No.2 m243 "Rondeau" (24 pt, bold, default-y 80) and "Solo" read "Solo Rondeau" in
@@ -1804,7 +1880,8 @@ export abstract class MusicSheetCalculator {
 
     /** Calculates one words label of the given entries of multiExpression (see getEntryGroupsByPlacement()). */
     private calculateMoodAndUnknownExpressionEntries(multiExpression: MultiExpression, entries: MultiExpressionEntry[],
-                                                     measureIndex: number, staffIndex: number): void {
+                                                     measureIndex: number, staffIndex: number,
+                                                     inRow: MultiExpressionEntry = undefined): void {
         // calculate absolute Timestamp
         const absoluteTimestamp: Fraction = multiExpression.AbsoluteTimestamp;
         const measures: GraphicalMeasure[] = this.graphicalMusicSheet.MeasureList[measureIndex];
@@ -1857,7 +1934,14 @@ export abstract class MusicSheetCalculator {
                                      measureIndex);
             return;
         }
-        const bracketBeforeNote: GraphicalLabel = this.placeOpeningBracketBeforeNote(measures[staffIndex], staffLine,
+        if (inRow) {
+            // one of words written side by side (calculateWordsRow()): at its relative-x, aligned by its halign
+            const [left, right] = this.wordsLabelExtent(combinedExprString, fontStyle, placement, fontHeight);
+            const halign: string = (inRow.expression as UnknownExpression)?.halignXml;
+            const alignedEdge: number = halign === "center" ? (left + right) / 2 : halign === "right" ? right : left;
+            relative.x += MusicSheetCalculator.wordsRelativeX(inRow) / 10 - alignedEdge;
+        }
+        const bracketBeforeNote: GraphicalLabel = inRow ? undefined : this.placeOpeningBracketBeforeNote(measures[staffIndex], staffLine,
                                                                                     multiExpression.Timestamp, combinedExprString,
                                                                                     fontStyle, fontHeight);
         if (bracketBeforeNote) {
@@ -1879,7 +1963,7 @@ export abstract class MusicSheetCalculator {
         }
         const lastEntry: MultiExpressionEntry = entries[entries.length - 1];
         const insideStaffFromXml: boolean = this.rules.PlaceWordsInsideStafflineFromXml && defaultYXml < 0 && defaultYXml > -50;
-        const besideDynamic: GraphicalLabel = insideStaffFromXml || lastEntry?.expression?.DashesEndMeasure ||
+        const besideDynamic: GraphicalLabel = insideStaffFromXml || lastEntry?.expression?.DashesEndMeasure || inRow ||
             afterFinalBarlineX !== undefined ? undefined :
             this.placeWordsBesideSameTimeDynamic(multiExpression, staffLine, measures[staffIndex], combinedExprString,
                                                  fontStyle, placement, fontHeight);
