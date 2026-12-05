@@ -5154,7 +5154,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
    * whose top/bottom margin reaches beyond the text, overlaps theirs (Enescu, Cantabile et Presto m37-38 on one system:
    * "cédez" under the third sf of m38). Stack such words DynamicExpressionSpacer beyond the dynamics and wedges and update
    * the sky/bottom line for their new position.
-   * (Same as osmd-dart's VexFlowMusicSheetCalculator._restackWordsClearOfDynamics, which runs after the alignment there.)
+   * (Same as osmd-dart's VexFlowMusicSheetCalculator.restackWordsClearOfDynamics, which runs after the alignment there.)
    */
   private restackWordsClearOfDynamics(staffLine: StaffLine, words: GraphicalUnknownExpression[]): void {
     const boxes: { placement: PlacementEnum, left: number, right: number, top: number, bottom: number }[] = [];
@@ -5196,6 +5196,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     if (boxes.length === 0) {
       return;
     }
+    const shifts: Map<GraphicalUnknownExpression, number> = new Map();
     for (const word of words) {
       const below: boolean = word.Placement === PlacementEnum.Below;
       // Words beside the dynamic of their time were placed clear of the other expressions there; their box touches the
@@ -5228,7 +5229,22 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
           break;
         }
       }
+      shifts.set(word, shift);
+    }
+    // words written side by side in one row (MusicSheetCalculator.calculateWordsRow()) move out together, as far as the
+    //   one of them that has to go farthest: "Fl.Conc." of the bass cue "[♯ Fl.Conc.]" under a p, its brackets not
+    const farthest: (word: GraphicalUnknownExpression) => number = (word: GraphicalUnknownExpression): number => {
+      const own: number = shifts.get(word) ?? 0;
+      if (!word.wordsRow) {
+        return own;
+      }
+      const all: number[] = word.wordsRow.map(member => shifts.get(member) ?? 0);
+      return word.Placement === PlacementEnum.Below ? Math.max(own, ...all) : Math.min(own, ...all);
+    };
+    for (const word of shifts.keys()) {
+      const shift: number = farthest(word);
       if (shift !== 0) {
+        const label: BoundingBox = word.Label.PositionAndShape;
         label.RelativePosition = new PointF2D(label.RelativePosition.x, label.RelativePosition.y + shift);
         word.updateSkyBottomLine();
       }

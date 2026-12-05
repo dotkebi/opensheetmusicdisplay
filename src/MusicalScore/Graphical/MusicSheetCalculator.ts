@@ -1813,6 +1813,9 @@ export abstract class MusicSheetCalculator {
             return;
         }
         this.keepWordsRowApart(row, measureIndex, staffIndex);
+        for (const e of row) {
+            e.wordsRow = row;
+        }
         const edge: (e: GraphicalUnknownExpression) => number = (e: GraphicalUnknownExpression): number =>
             below ? e.Label.PositionAndShape.BorderMarginTop : e.Label.PositionAndShape.BorderMarginBottom;
         const at: number[] = row.map(e => e.Label.PositionAndShape.RelativePosition.y + edge(e));

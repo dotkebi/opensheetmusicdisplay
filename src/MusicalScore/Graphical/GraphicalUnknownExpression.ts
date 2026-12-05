@@ -13,6 +13,9 @@ export class GraphicalUnknownExpression extends AbstractGraphicalExpression {
     public sourceMultiExpression: MultiExpression;
     /** Placed beside the instantaneous dynamic of its time, on its baseline (MusicSheetCalculator.placeWordsBesideSameTimeDynamic()). */
     public besideDynamic: boolean = false;
+    /** The words written side by side in one row with these (MusicSheetCalculator.calculateWordsRow()), these among
+     *  them: they move out together (VexFlowMusicSheetCalculator.restackWordsClearOfDynamics()). */
+    public wordsRow: GraphicalUnknownExpression[] = undefined;
 
     constructor(staffLine: StaffLine, label: GraphicalLabel, placement: PlacementEnum, measure: SourceMeasure,
                 sourceMultiExpression: MultiExpression = undefined) {
