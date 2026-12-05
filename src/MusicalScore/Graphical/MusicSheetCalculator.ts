@@ -1755,6 +1755,18 @@ export abstract class MusicSheetCalculator {
         return new Set(xs).size === xs.length && xs.some(x => x !== 0);
     }
 
+    /** Where an entry of words written side by side (isWordsRow()) goes from the anchor of their time: the shift of its label's
+     *  anchor to its relative-x, aligned by its halign (left without one), and its label's left edge from there. */
+    private wordsRowPlacement(entry: MultiExpressionEntry, placement: PlacementEnum): { offset: number, left: number } {
+        const text: string = MusicSheetCalculator.combinedWordsText([entry]);
+        const [fontStyle, fontHeight] = this.wordsLabelStyle(text, [entry]);
+        const [left, right] = this.wordsLabelExtent(text, fontStyle, placement, fontHeight);
+        const halign: string = (entry.expression as UnknownExpression)?.halignXml;
+        const alignedEdge: number = halign === "center" ? (left + right) / 2 : halign === "right" ? right : left;
+        const offset: number = MusicSheetCalculator.wordsRelativeX(entry) / 10 - alignedEdge;
+        return { offset: offset, left: offset + left };
+    }
+
     /** Draws words written side by side (isWordsRow()) in one row: each entry its own label at its relative-x from their time,
      *  aligned by its halign (left without one), all with their edge towards the staff on one line, as far out as the one
      *  that has to go farthest. Each is placed against what was placed before the row, not against the others of the row. */
@@ -1777,13 +1789,16 @@ export abstract class MusicSheetCalculator {
         const row: GraphicalUnknownExpression[] = [];
         const ordered: MultiExpressionEntry[] = entries.slice().sort((a, b) =>
             MusicSheetCalculator.wordsRelativeX(a) - MusicSheetCalculator.wordsRelativeX(b));
+        // the row starts no further left than its measure, as one: its words keep their distances
+        const rowLeft: number = Math.min(...ordered.map(entry => this.wordsRowPlacement(entry, MultiExpression.getPlacementOfEntry(entry)).left));
         for (const entry of ordered) {
             restore(before);
             // (the others of the row are not words placed before it: keepWordsClearOfPlacedWords())
             const expressions: AbstractGraphicalExpression[] = staffLine.AbstractExpressions;
             const count: number = expressions.length;
             staffLine.AbstractExpressions = expressions.filter(e => !row.includes(e as GraphicalUnknownExpression));
-            this.calculateMoodAndUnknownExpressionEntries(multiExpression, [entry], measureIndex, staffIndex, entry);
+            this.calculateMoodAndUnknownExpressionEntries(multiExpression, [entry], measureIndex, staffIndex,
+                                                          { entry: entry, rowLeft: rowLeft });
             const added: AbstractGraphicalExpression[] = staffLine.AbstractExpressions.slice(count - row.length);
             staffLine.AbstractExpressions = expressions.concat(added);
             row.push(...added.filter(e => e instanceof GraphicalUnknownExpression) as GraphicalUnknownExpression[]);
@@ -1881,7 +1896,7 @@ export abstract class MusicSheetCalculator {
     /** Calculates one words label of the given entries of multiExpression (see getEntryGroupsByPlacement()). */
     private calculateMoodAndUnknownExpressionEntries(multiExpression: MultiExpression, entries: MultiExpressionEntry[],
                                                      measureIndex: number, staffIndex: number,
-                                                     inRow: MultiExpressionEntry = undefined): void {
+                                                     inRow: { entry: MultiExpressionEntry, rowLeft: number } = undefined): void {
         // calculate absolute Timestamp
         const absoluteTimestamp: Fraction = multiExpression.AbsoluteTimestamp;
         const measures: GraphicalMeasure[] = this.graphicalMusicSheet.MeasureList[measureIndex];
@@ -1935,11 +1950,10 @@ export abstract class MusicSheetCalculator {
             return;
         }
         if (inRow) {
-            // one of words written side by side (calculateWordsRow()): at its relative-x, aligned by its halign
-            const [left, right] = this.wordsLabelExtent(combinedExprString, fontStyle, placement, fontHeight);
-            const halign: string = (inRow.expression as UnknownExpression)?.halignXml;
-            const alignedEdge: number = halign === "center" ? (left + right) / 2 : halign === "right" ? right : left;
-            relative.x += MusicSheetCalculator.wordsRelativeX(inRow) / 10 - alignedEdge;
+            // one of words written side by side (calculateWordsRow()): at its relative-x, aligned by its halign; the row starts
+            //   no further left than the measure (see keepWordsBeforeStrongBarline())
+            const ownMeasureStart: number = ownMeasure.PositionAndShape.RelativePosition.x + ownMeasure.beginInstructionsWidth;
+            relative.x = Math.max(relative.x, ownMeasureStart - inRow.rowLeft) + this.wordsRowPlacement(inRow.entry, placement).offset;
         }
         const bracketBeforeNote: GraphicalLabel = inRow ? undefined : this.placeOpeningBracketBeforeNote(measures[staffIndex], staffLine,
                                                                                     multiExpression.Timestamp, combinedExprString,
@@ -1957,7 +1971,7 @@ export abstract class MusicSheetCalculator {
         const afterFinalBarlineX: number = this.wordsAfterFinalBarlineX(measures[staffIndex], staffLine, multiExpression);
         if (afterFinalBarlineX !== undefined) {
             relative.x = afterFinalBarlineX - this.wordsLabelExtent(combinedExprString, fontStyle, placement, fontHeight)[0];
-        } else {
+        } else if (!inRow) {
             relative.x = this.keepWordsBeforeStrongBarline(measures[staffIndex], staffLine, relative.x, multiExpression.Timestamp,
                                                            combinedExprString, fontStyle, placement, fontHeight);
         }
