@@ -1761,6 +1761,17 @@ export class VexFlowConverter {
                 return;
             }
         }
+        // Two signs written on the note as one compound sign (OrnamentContainer.Stacked): the one nearer the note is the
+        //   ornament drawn, the other is drawn beyond it (VexFlowPatch ornament.js: setStackedOrnament)
+        if (vfOrna && oContainer.Stacked) {
+            const mainCode: string = VexFlowConverter.stackedOrnamentCode(oContainer.GetOrnament);
+            const otherCode: string = VexFlowConverter.stackedOrnamentCode(oContainer.Stacked.GetOrnament);
+            if (mainCode && otherCode) {
+                vfOrna = new VF.Ornament(oContainer.StackedInside ? otherCode : mainCode);
+                vfOrna.setDelayed(false);
+                (vfOrna as any).setStackedOrnament(oContainer.StackedInside ? mainCode : otherCode);
+            }
+        }
         if (vfOrna) {
             // a list of accidentals, which our VexFlowPatch of ornament.js draws side by side
             if (oContainer.AccidentalBelow !== AccidentalEnum.NONE) {
@@ -1775,6 +1786,19 @@ export class VexFlowConverter {
             // VexFlowPatch (ornament.js): "(tr)" or "[tr]" from the <level> of the ornament's <notations>
             (vfOrna as any).levelEnclosure = oContainer.LevelEnclosure;
             (vfnote as StaveNote).addModifier(0, vfOrna);
+        }
+    }
+
+    /** The VexFlow ornament of a sign that can be stacked with another (OrnamentContainer.Stacked), as in
+     *  generateOrnaments(); undefined for the others (delayed turns). */
+    private static stackedOrnamentCode(ornament: OrnamentEnum): string {
+        switch (ornament) {
+            case OrnamentEnum.InvertedMordent: return "mordent"; // Vexflow uses baroque, not MusicXML definition
+            case OrnamentEnum.InvertedTurn: return "turn_inverted";
+            case OrnamentEnum.Mordent: return "mordent_inverted";
+            case OrnamentEnum.Trill: return "tr";
+            case OrnamentEnum.Turn: return "turn";
+            default: return undefined;
         }
     }
 

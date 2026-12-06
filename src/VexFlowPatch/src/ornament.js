@@ -111,6 +111,10 @@ export class Ornament extends Modifier {
   //   VexFlow leaves between an aspiration and a tremblement over it (see Articulation.stackedOutsideOrnament)
   static get STACKED_ARTICULATION_GAP() { return 0.75; }
 
+  // VexFlowPatch: between an ornament and a second ornament sign drawn beyond it as one compound sign, in staff spaces
+  //   (see setStackedOrnament())
+  static get STACKED_ORNAMENT_GAP() { return 0.2; }
+
   // ## Static Methods
   // Arrange ornaments inside `ModifierContext`
   static format(ornaments, state) {
@@ -121,7 +125,8 @@ export class Ornament extends Modifier {
       const ornament = ornaments[i];
       // VexFlowPatch: the accidental marks take text lines too (10: a staff space, as in Articulation.format()), so that the
       //   next ornament isn't drawn over them
-      const increment = 2 + Math.ceil(ornament.getAccidentalsHeight() / 10);
+      //   (and a second sign stacked on the ornament, see setStackedOrnament())
+      const increment = 2 + Math.ceil((ornament.getAccidentalsHeight() + ornament.getStackedOrnamentHeight()) / 10);
 
       width = Math.max(ornament.getWidth(), width);
 
@@ -158,6 +163,8 @@ export class Ornament extends Modifier {
 
     this.accidentalUpper = null;
     this.accidentalLower = null;
+    // VexFlowPatch: the glyph of a second ornament sign drawn beyond this one (see setStackedOrnament())
+    this.stackedGlyph = null;
 
     this.render_options = {
       font_scale: 38,
@@ -187,6 +194,34 @@ export class Ornament extends Modifier {
       height += this.accidentalUpper.getMetrics().height + this.render_options.accidentalUpperPadding;
     }
     return height;
+  }
+
+  // VexFlowPatch: a second ornament sign of the note (an entry in `Vex.Flow.ornamentCodes`, like the constructor's type),
+  //   drawn beyond this one as one compound sign: over it above the note, under it below (OSMD's
+  //   OrnamentContainer.Stacked: C.P.E. Bach's trilled turn, a turn over a short trill). It is centred on this ornament,
+  //   STACKED_ORNAMENT_GAP staff spaces from it (from an accidental mark on that side), and counts as the ornament's ink
+  //   (layoutInk, getExtent()). A delayed ornament has none.
+  setStackedOrnament(type) {
+    const ornament = Flow.ornamentCodes(type);
+    if (!ornament) {
+      throw new Vex.RERR('ArgumentError', `Ornament not found: '${type}'`);
+    }
+    this.stackedType = type;
+    this.stackedGlyph = new Glyph(ornament.code, this.render_options.font_scale);
+    this.stackedGlyph.setOrigin(0.5, 1.0);
+    return this;
+  }
+
+  // VexFlowPatch: the gap before the stacked sign, in pixels
+  getStackedOrnamentGap() {
+    const stave = this.note && this.note.getStave();
+    return Ornament.STACKED_ORNAMENT_GAP * (stave ? stave.getSpacingBetweenLines() : 10);
+  }
+
+  // VexFlowPatch: the height the stacked sign adds to the ornament, with its gap (0 without one)
+  getStackedOrnamentHeight() {
+    if (!this.stackedGlyph || this.delayed) return 0;
+    return this.stackedGlyph.getMetrics().height + this.getStackedOrnamentGap();
   }
 
   // Set whether the ornament is to be delayed
@@ -232,9 +267,10 @@ export class Ornament extends Modifier {
     this.note.setStave(this.note.getStave());
     const { y } = this.getRenderXY();
     const shift = this.delayed ? this.delayXShift : 0; // (set by getRenderXY())
-    const width = Math.max(...[this.glyph, this.accidentalLower, this.accidentalUpper].filter(glyph => glyph)
+    const stacked = this.delayed ? null : this.stackedGlyph;
+    const width = Math.max(...[this.glyph, this.accidentalLower, this.accidentalUpper, stacked].filter(glyph => glyph)
       .map(glyph => glyph.getMetrics().width));
-    const height = this.glyph.getMetrics().height + this.getAccidentalsHeight();
+    const height = this.glyph.getMetrics().height + this.getAccidentalsHeight() + this.getStackedOrnamentHeight();
     return { left: shift - width / 2, right: shift + width / 2, top: y - height, bottom: y };
   }
 
@@ -258,6 +294,18 @@ export class Ornament extends Modifier {
     //   ornament of one shape, e.g. a trill without accidental marks, gets the group's class instead (<path class="vf-ornament">,
     //   see SVGContext.openGroup() with attrs.mergeIntoChild).
     ctx.openGroup('ornament', undefined, { mergeIntoChild: true });
+    // VexFlowPatch: the second sign of a compound sign (setStackedOrnament()), below the note: under the ornament
+    const stackedGlyph = this.delayed ? null : this.stackedGlyph;
+    let stackedLeft;
+    let stackedRight;
+    if (stackedGlyph && this.position === Modifier.Position.BELOW) {
+      stackedGlyph.render(ctx, glyphX, glyphY);
+      glyphY -= this.getStackedOrnamentHeight();
+    }
+    if (stackedGlyph) {
+      stackedLeft = glyphX - stackedGlyph.getMetrics().width / 2;
+      stackedRight = glyphX + stackedGlyph.getMetrics().width / 2;
+    }
     if (this.accidentalLower) {
       this.accidentalLower.render(ctx, glyphX, glyphY);
       glyphY -= this.accidentalLower.getMetrics().height;
@@ -292,11 +340,22 @@ export class Ornament extends Modifier {
       if (this.accidentalUpper) {
         top -= this.accidentalUpper.getMetrics().height;
       }
+      // VexFlowPatch: the second sign of a compound sign (setStackedOrnament()), above the note: over the ornament (and an
+      //   accidental mark over it)
+      if (stackedGlyph && this.position === Modifier.Position.ABOVE) {
+        top -= this.getStackedOrnamentGap();
+        stackedGlyph.render(ctx, glyphX, top);
+        top -= stackedGlyph.getMetrics().height;
+      }
       // VexFlowPatch: a fermata or an aspiration of the note on this side goes beyond the ornament
       //   (Articulation.stackedOutsideOrnament), and the ornament's ink covers both
       // (with the enclosure: to the outside of its parentheses or brackets)
       const inkHalfWidth = Math.max(width / 2, enclosureHalfWidth);
       let ink = { left: glyphX - inkHalfWidth, right: glyphX + inkHalfWidth, top, bottom: bottomY };
+      if (stackedGlyph) {
+        ink.left = Math.min(ink.left, stackedLeft);
+        ink.right = Math.max(ink.right, stackedRight);
+      }
       if (!this.delayed) {
         for (const articulation of this.note.getModifiers()) {
           if (articulation.getCategory() !== 'stackedarticulations' || articulation.getPosition() !== this.position) {
@@ -392,7 +451,7 @@ export class Ornament extends Modifier {
       for (const note of otherNotes) {
         bottomBaseY = Math.max(bottomBaseY, getBottomBaseY(note));
       }
-      const height = this.glyph.getMetrics().height + this.getAccidentalsHeight();
+      const height = this.glyph.getMetrics().height + this.getAccidentalsHeight() + this.getStackedOrnamentHeight();
       glyphY = Math.max(stave.getYForBottomText(this.text_line), bottomBaseY + spacing * this.text_line) + height;
     }
     if (this.position === Modifier.Position.ABOVE && !this.delayed) {
