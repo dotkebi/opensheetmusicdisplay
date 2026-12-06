@@ -20,6 +20,16 @@ export class OrnamentContainer {
      *  its <notations>: "(tr)" or "[tr]" (Vivaldi, Op. 44 No. 11 I m72; Dittersdorf, Double Bass Concerto in D, flutes m55).
      *  Undefined without one. */
     public LevelEnclosure: "parentheses" | "bracket";
+    /** A second ornament sign written on the same note in the same <ornaments>, on this one's side of the note: the two
+     *  are drawn as one compound sign, one over the other (C.P.E. Bach's trilled turn, a turn over a short trill:
+     *  Concerto in A major Wq 172, keyboard II m32, as <turn relative-y="16"/><inverted-mordent relative-y="0"/>).
+     *  Undefined without one. This ornament stays the note's ornament for everything else (playback, accidental
+     *  marks). Only turns, mordents and trill marks that are not delayed are stacked. */
+    public Stacked: OrnamentContainer;
+    /** Whether Stacked is drawn between the note and this ornament (true) or beyond this ornament (false): by the two
+     *  signs' relative-y or default-y where both have one and they differ, else in document order (the earlier one
+     *  nearer the note). */
+    public StackedInside: boolean = false;
 
     public get GetOrnament(): OrnamentEnum {
         return this.ornament;

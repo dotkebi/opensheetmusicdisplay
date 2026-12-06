@@ -321,12 +321,14 @@ export class ArticulationReader {
         // further ornaments are not yet supported by MusicXML (3.1).
       };
 
+      let ornamentNode: IXmlElement = undefined;
       for (const ornamentElement in elementToOrnamentEnum) {
         if (!elementToOrnamentEnum.hasOwnProperty(ornamentElement)) {
           continue;
         }
         const node: IXmlElement = ornamentsNode.element(ornamentElement);
         if (node) {
+          ornamentNode = node;
           ornament = new OrnamentContainer(elementToOrnamentEnum[ornamentElement]);
           const placementAttr: Attr = node.attribute("placement");
           if (placementAttr) {
@@ -369,6 +371,11 @@ export class ArticulationReader {
             }
           }
         }
+        // (element() and elements() wrap the nodes anew: find the ornament's node among these by its name)
+        const ornamentNodes: IXmlElement[] =
+          ornamentsNode.elements().filter((node: IXmlElement) => elementToOrnamentEnum.hasOwnProperty(node.name));
+        this.addStackedOrnament(ornament, ornamentNodes.find((node: IXmlElement) => node.name === ornamentNode.name),
+          ornamentNodes, (node: IXmlElement) => elementToOrnamentEnum[node.name]);
         if (levelNode?.attribute("bracket")?.value === "yes") {
           ornament.LevelEnclosure = "bracket";
         } else if (levelNode?.attribute("parentheses")?.value === "yes") {
@@ -379,6 +386,53 @@ export class ArticulationReader {
       }
     }
   } // /addOrnament
+
+  /** The ornaments drawn one over the other as one compound sign (OrnamentContainer.Stacked). */
+  private static readonly stackableOrnaments: OrnamentEnum[] = [
+    OrnamentEnum.Trill, OrnamentEnum.Turn, OrnamentEnum.InvertedTurn, OrnamentEnum.Mordent, OrnamentEnum.InvertedMordent,
+  ];
+
+  /**
+   * Sets OrnamentContainer.Stacked of the ornament (read from mainNode) when nodes, the ornaments of its <ornaments>,
+   * are exactly two signs that can be stacked, on the same side of the note.
+   */
+  private addStackedOrnament(ornament: OrnamentContainer, mainNode: IXmlElement, nodes: IXmlElement[],
+                             typeOf: (node: IXmlElement) => OrnamentEnum): void {
+    if (nodes.length !== 2 || !mainNode) {
+      return;
+    }
+    const otherNode: IXmlElement = nodes.find((node: IXmlElement) => node !== mainNode);
+    if (!otherNode) {
+      return;
+    }
+    const otherType: OrnamentEnum = typeOf(otherNode);
+    if (!ArticulationReader.stackableOrnaments.includes(ornament.GetOrnament) ||
+        !ArticulationReader.stackableOrnaments.includes(otherType)) {
+      return;
+    }
+    const numberOf: (node: IXmlElement, name: string) => number = (node: IXmlElement, name: string) => {
+      const value: number = parseFloat(node.attribute(name)?.value);
+      return isNaN(value) ? undefined : value;
+    };
+    const yOf: (node: IXmlElement) => number =
+      (node: IXmlElement) => numberOf(node, "relative-y") ?? numberOf(node, "default-y");
+    const below: boolean = ornament.placement === PlacementEnum.Below;
+    if ((otherNode.attribute("placement")?.value === "below") !== below) {
+      return;
+    }
+    const mainY: number = yOf(mainNode);
+    const otherY: number = yOf(otherNode);
+    let inside: boolean;
+    if (mainY !== undefined && otherY !== undefined && mainY !== otherY) {
+      // above the notes the lower sign is the one nearer the note
+      inside = below ? otherY > mainY : otherY < mainY;
+    } else {
+      inside = nodes.indexOf(otherNode) < nodes.indexOf(mainNode);
+    }
+    ornament.Stacked = new OrnamentContainer(otherType);
+    ornament.Stacked.placement = ornament.placement;
+    ornament.StackedInside = inside;
+  }
 
   /**
    * Adds an <accidental-mark> that is not in <ornaments> (a child of <notations>) to the voice entry: an editorial
