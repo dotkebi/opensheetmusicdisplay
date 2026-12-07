@@ -2598,6 +2598,7 @@ export abstract class MusicSheetCalculator {
             const box: BoundingBox = pending.textBox;
             const textY: number = box.RelativePosition.y + (box.BorderTop + box.BorderBottom) / 2;
             const below: boolean = pending.placement === PlacementEnum.Below;
+            let drawn: boolean = false;
             for (let i: number = 0; i < staffLines.length; i++) {
                 const line: StaffLine = staffLines[i];
                 const measuresOfLine: GraphicalMeasure[] = line.Measures;
@@ -2617,14 +2618,6 @@ export abstract class MusicSheetCalculator {
                 let endX: number = lastMeasure.PositionAndShape.RelativePosition.x + lastMeasure.PositionAndShape.Size.width - distance;
                 if (i === staffLines.length - 1) {
                     endX = Math.min(endX, this.expressionDashesEndX(expression, line, pending.staffIndex) - distance);
-                }
-                if (i === 0 && staffLines.length === 1 && !withoutText && endX - startX < this.rules.ExpressionDashesDashLength &&
-                    (expression.DashesStartHook !== undefined || expression.DashesEndHook !== undefined)) {
-                    // a bracket that ends before its words do: drawn over the words, its hooks before and after them (C.P.E. Bach,
-                    //   Concerto in A major Wq 172 III m276, "Vc.Conc.tacet" from the second beat to the next measure's start;
-                    //   user decision 12-05). It was not drawn at all.
-                    this.addBracketOverWords(line, pending.textBox, below, expression, pending.color);
-                    continue;
                 }
                 if (endX - startX < this.rules.ExpressionDashesDashLength) {
                     continue;
@@ -2688,7 +2681,16 @@ export abstract class MusicSheetCalculator {
                         dashes.EndHook = hook(expression.DashesEndHook);
                     }
                     line.ExpressionDashes.push(dashes);
+                    drawn = true;
                 }
+            }
+            if (!drawn && !expression.DashesWithoutText && staffLines[0].Measures.length > 0 &&
+                (expression.DashesStartHook !== undefined || expression.DashesEndHook !== undefined)) {
+                // a bracket with no room for its line after its words: drawn over the words, its hooks before and after them.
+                //   It ends before its words do (C.P.E. Bach, Concerto in A major Wq 172 III m276, "Vc.Conc.tacet" from the
+                //   second beat to the next measure's start), or its words reach the end of their system and it stops at the
+                //   start of the next one (m280 where m281 starts a system). It was not drawn at all.
+                this.addBracketOverWords(staffLines[0], pending.textBox, below, expression, pending.color);
             }
         }
         this.pendingExpressionDashes = [];
