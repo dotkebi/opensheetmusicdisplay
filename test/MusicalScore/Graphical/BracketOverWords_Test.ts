@@ -51,4 +51,35 @@ describe("A bracket shorter than its words", () => {
         osmd.clear();
         div.remove();
     });
+
+    // m280 of the same movement where m281 starts a system: the words reach the end of their system and the bracket stops at
+    //   the start of the next one. Neither system had room for a line and the bracket was not drawn.
+    it("is drawn over its words at the end of a system when it stops at the start of the next one", async () => {
+        const div: HTMLElement = TestUtils.getDivElement(document);
+        div.style.width = "520px";
+        const osmd: OpenSheetMusicDisplay = new OpenSheetMusicDisplay(div, { autoResize: false, backend: "svg" });
+        osmd.EngravingRules.NewSystemAtXMLNewSystemAttribute = true;
+        await osmd.load(xml.replace("<measure number=\"3\">", "<measure number=\"3\"><print new-system=\"yes\"/>"));
+        osmd.render();
+        const systems: any[] = osmd.GraphicSheet.MusicPages[0].MusicSystems;
+        expect(systems.length).to.equal(2);
+        const staffLine: any = systems[0].StaffLines[0];
+        const words: GraphicalUnknownExpression = staffLine.AbstractExpressions.find(
+            (e: any) => e instanceof GraphicalUnknownExpression && e.Label.Label.text === "Vc.Conc.tacet");
+        const box: any = words.Label.PositionAndShape;
+        const lastMeasure: any = staffLine.Measures[staffLine.Measures.length - 1];
+        const measureEnd: number = lastMeasure.PositionAndShape.RelativePosition.x + lastMeasure.PositionAndShape.Size.width;
+        expect(measureEnd - (box.RelativePosition.x + box.BorderRight), "the words reach the end of the system").to.be.lessThan(1.5);
+        const lines: GraphicalExpressionDashes[] = staffLine.ExpressionDashes;
+        expect(lines.length).to.equal(1);
+        const line: GraphicalExpressionDashes = lines[0];
+        expect(line.Start.x).to.be.closeTo(box.RelativePosition.x + box.BorderLeft, 0.01);
+        expect(line.End.x).to.be.closeTo(box.RelativePosition.x + box.BorderRight, 0.01);
+        expect(line.Start.y, "over the text").to.be.lessThan(box.RelativePosition.y + box.BorderTop);
+        expect(line.StartHook).to.equal(GraphicalExpressionDashes.HookLength);
+        expect(line.EndHook).to.equal(GraphicalExpressionDashes.HookLength);
+        expect(systems[1].StaffLines[0].ExpressionDashes.length).to.equal(0);
+        osmd.clear();
+        div.remove();
+    });
 });

@@ -2064,7 +2064,18 @@ export abstract class MusicSheetCalculator {
                 graphLabel.PositionAndShape.BorderMarginTop : graphLabel.PositionAndShape.BorderMarginBottom;
         }
         if (!besideDynamic && (!this.rules.PlaceWordsInsideStafflineFromXml || !(defaultYXml < 0 && defaultYXml > -50))) {
-            this.keepWordsClearOfPlacedWords(staffLine, graphLabel, placement === PlacementEnum.Above);
+            const isAbove: boolean = placement === PlacementEnum.Above;
+            const withoutDashes: boolean = !lastEntry?.expression?.DashesEndMeasure;
+            if (withoutDashes && this.wordsReach(graphLabel)[0] !== graphLabel.PositionAndShape.RelativePosition.x +
+                graphLabel.PositionAndShape.BorderMarginLeft) {
+                // a stacked figure reaches one line's margin to its sides (wordsReach()): calculateLabel() read the line under
+                //   its whole margin box
+                this.placeWordsAtLineInReach(staffLine, graphLabel, isAbove, lineBeforeLabel);
+            }
+            this.keepWordsClearOfPlacedWords(staffLine, graphLabel, isAbove);
+            if (!inRow && withoutDashes) {
+                this.moveFigureAsideOfPlacedWords(staffLine, graphLabel, isAbove, lineBeforeLabel);
+            }
         }
         // registers itself in staffLine.AbstractExpressions (pushing it there again drew the words twice)
         const unknownExpression: GraphicalUnknownExpression = new GraphicalUnknownExpression(
@@ -2598,6 +2609,7 @@ export abstract class MusicSheetCalculator {
             const box: BoundingBox = pending.textBox;
             const textY: number = box.RelativePosition.y + (box.BorderTop + box.BorderBottom) / 2;
             const below: boolean = pending.placement === PlacementEnum.Below;
+            let drawn: boolean = false;
             for (let i: number = 0; i < staffLines.length; i++) {
                 const line: StaffLine = staffLines[i];
                 const measuresOfLine: GraphicalMeasure[] = line.Measures;
@@ -2617,14 +2629,6 @@ export abstract class MusicSheetCalculator {
                 let endX: number = lastMeasure.PositionAndShape.RelativePosition.x + lastMeasure.PositionAndShape.Size.width - distance;
                 if (i === staffLines.length - 1) {
                     endX = Math.min(endX, this.expressionDashesEndX(expression, line, pending.staffIndex) - distance);
-                }
-                if (i === 0 && staffLines.length === 1 && !withoutText && endX - startX < this.rules.ExpressionDashesDashLength &&
-                    (expression.DashesStartHook !== undefined || expression.DashesEndHook !== undefined)) {
-                    // a bracket that ends before its words do: drawn over the words, its hooks before and after them (C.P.E. Bach,
-                    //   Concerto in A major Wq 172 III m276, "Vc.Conc.tacet" from the second beat to the next measure's start;
-                    //   user decision 12-05). It was not drawn at all.
-                    this.addBracketOverWords(line, pending.textBox, below, expression, pending.color);
-                    continue;
                 }
                 if (endX - startX < this.rules.ExpressionDashesDashLength) {
                     continue;
@@ -2688,7 +2692,16 @@ export abstract class MusicSheetCalculator {
                         dashes.EndHook = hook(expression.DashesEndHook);
                     }
                     line.ExpressionDashes.push(dashes);
+                    drawn = true;
                 }
+            }
+            if (!drawn && !expression.DashesWithoutText && staffLines[0].Measures.length > 0 &&
+                (expression.DashesStartHook !== undefined || expression.DashesEndHook !== undefined)) {
+                // a bracket with no room for its line after its words: drawn over the words, its hooks before and after them.
+                //   It ends before its words do (C.P.E. Bach, Concerto in A major Wq 172 III m276, "Vc.Conc.tacet" from the
+                //   second beat to the next measure's start), or its words reach the end of their system and it stops at the
+                //   start of the next one (m280 where m281 starts a system). It was not drawn at all.
+                this.addBracketOverWords(staffLines[0], pending.textBox, below, expression, pending.color);
             }
         }
         this.pendingExpressionDashes = [];
@@ -8527,8 +8540,7 @@ export abstract class MusicSheetCalculator {
      */
     protected keepWordsClearOfPlacedWords(staffLine: StaffLine, graphLabel: GraphicalLabel, isAbove: boolean): void {
         const box: BoundingBox = graphLabel.PositionAndShape;
-        const left: number = box.RelativePosition.x + box.BorderMarginLeft;
-        const right: number = box.RelativePosition.x + box.BorderMarginRight;
+        const [left, right]: [number, number] = this.wordsReach(graphLabel);
         const placed: BoundingBox[] = staffLine.AbstractExpressions
             .filter(e => e instanceof GraphicalUnknownExpression && e.Label !== graphLabel &&
                 (e.Placement === PlacementEnum.Above) === isAbove &&
@@ -8554,6 +8566,95 @@ export abstract class MusicSheetCalculator {
             if (!moved) {
                 break;
             }
+        }
+    }
+
+    /** Whether text (words) is a figured bass figure: figures and accidental signs only, stacked or not ("6", "7♮\n5", "♯"), no
+     *  letters. */
+    public static isFigureWords(text: string): boolean {
+        return /^[0-9♭♯♮#+\-/\\()[\]\s]+$/.test(text) && /[0-9♭♯♮#]/.test(text);
+    }
+
+    /** How far a figure moves aside of the figure before it, in font heights (see moveFigureAsideOfPlacedWords()): with a figure
+     *  0.5 font heights wide, it stays under its note's head. 0: figures don't move aside. */
+    public static FigureAsideMaxFontHeights: number = 0.3;
+
+    /**
+     * From where to where (relative to the staffline) graphLabel (words) keeps clear of what is beside it: its box with its
+     * margins. The margins grow with the lines of the text, to its sides too; a stacked figured bass figure ("7♮\n5") reaches
+     * one line's margin to its sides, as the figure of one line beside it: a quarter after "7♮\n5", "6\n5" 0.4 units from its
+     * text went under the whole stack, where "6" stayed on the row (C.P.E. Bach, Concerto in A major Wq 172 III m258, bass).
+     * Same as osmd-dart.
+     */
+    protected wordsReach(graphLabel: GraphicalLabel): [number, number] {
+        const box: BoundingBox = graphLabel.PositionAndShape;
+        const x: number = box.RelativePosition.x;
+        const text: string = graphLabel.Label.text ?? "";
+        const lines: number = text.trim().split("\n").length;
+        if (lines < 2 || box.BorderLeft >= box.BorderRight || !MusicSheetCalculator.isFigureWords(text)) {
+            return [x + box.BorderMarginLeft, x + box.BorderMarginRight];
+        }
+        const margin: number = (box.BorderLeft - box.BorderMarginLeft) / lines;
+        return [x + box.BorderLeft - margin, x + box.BorderRight + margin];
+    }
+
+    /** Puts graphLabel (words on staffLine, above or below it) with its margin at lineBefore (the sky- or bottomline before the
+     *  label reserved its range) in the samples its reach touches (wordsReach()). */
+    private placeWordsAtLineInReach(staffLine: StaffLine, graphLabel: GraphicalLabel, isAbove: boolean, lineBefore: number[]): void {
+        const box: BoundingBox = graphLabel.PositionAndShape;
+        const [left, right]: [number, number] = this.wordsReach(graphLabel);
+        const line: number = staffLine.SkyBottomLineCalculator.getExtremeInTouchedSamples(lineBefore, left, right, isAbove);
+        box.RelativePosition.y = isAbove ? line - box.BorderMarginBottom : line - box.BorderMarginTop;
+    }
+
+    /**
+     * A figured bass figure written as words (graphLabel, placed, on staffLine, above or below it) that went further out because
+     * it starts within reach of the text of the words before it moves aside instead: to its margin after that text, if that is
+     * no further than FigureAsideMaxFontHeights and brings it nearer the staff. The notes' spacing doesn't know the figures: on
+     * two quarters 2.6 units apart, "6\n5" after "7♮\n5" (2.6 units wide) went under it, the bass reading "7♮ 5 6 5" from top to
+     * bottom (C.P.E. Bach, Concerto in A major Wq 172 III m258; II m45, m80). Further apart than that (a figure at each of three
+     * beats 1.3 units apart) it still goes under the text. lineBefore is the sky-/bottomline before the label reserved its range.
+     * Same as osmd-dart.
+     */
+    protected moveFigureAsideOfPlacedWords(staffLine: StaffLine, graphLabel: GraphicalLabel, isAbove: boolean, lineBefore: number[]): void {
+        if (!MusicSheetCalculator.isFigureWords(graphLabel.Label.text ?? "")) {
+            return;
+        }
+        const box: BoundingBox = graphLabel.PositionAndShape;
+        const placedAt: PointF2D = new PointF2D(box.RelativePosition.x, box.RelativePosition.y);
+        const left: number = this.wordsReach(graphLabel)[0];
+        const textLeft: number = placedAt.x + box.BorderLeft;
+        // where the text of the words before it that it reaches ends
+        let end: number = undefined;
+        for (const expression of staffLine.AbstractExpressions) {
+            if (!(expression instanceof GraphicalUnknownExpression) || expression.Label === graphLabel ||
+                (expression.Placement === PlacementEnum.Above) !== isAbove) {
+                continue;
+            }
+            const other: BoundingBox = expression.Label.PositionAndShape;
+            if (other.BorderLeft >= other.BorderRight) {
+                continue;
+            }
+            const otherLeft: number = other.RelativePosition.x + other.BorderLeft;
+            const otherRight: number = other.RelativePosition.x + other.BorderRight;
+            if (otherLeft < textLeft && otherRight > left && (end === undefined || otherRight > end)) {
+                end = otherRight;
+            }
+        }
+        if (end === undefined) {
+            return;
+        }
+        // (a little more than to the text's end: clear of it after rounding)
+        const shift: number = end - left + 0.001;
+        if (shift > MusicSheetCalculator.FigureAsideMaxFontHeights * graphLabel.Label.fontHeight) {
+            return;
+        }
+        box.RelativePosition = new PointF2D(placedAt.x + shift, placedAt.y);
+        this.placeWordsAtLineInReach(staffLine, graphLabel, isAbove, lineBefore);
+        this.keepWordsClearOfPlacedWords(staffLine, graphLabel, isAbove);
+        const nearer: boolean = isAbove ? box.RelativePosition.y > placedAt.y + 0.01 : box.RelativePosition.y < placedAt.y - 0.01;
+        if (!nearer) {
+            box.RelativePosition = placedAt;
         }
     }
 

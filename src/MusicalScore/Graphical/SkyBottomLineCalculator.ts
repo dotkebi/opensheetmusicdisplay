@@ -907,7 +907,7 @@ export class SkyBottomLineCalculator {
      * @param end End of the range
      * @param minimum Whether to return the minimum (sky line) or the maximum (bottom line)
      */
-    private getExtremeInTouchedSamples(array: number[], start: number, end: number, minimum: boolean): number {
+    public getExtremeInTouchedSamples(array: number[], start: number, end: number, minimum: boolean): number {
         const startIndex: number = Math.min(Math.max(Math.floor(start * this.SamplingUnit), 0), array.length - 1);
         const endIndex: number = Math.max(Math.min(Math.ceil(end * this.SamplingUnit), array.length), startIndex + 1); // excluding
         let extreme: number = array[startIndex];
