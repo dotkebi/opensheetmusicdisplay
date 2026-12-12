@@ -1358,8 +1358,8 @@ export class ExpressionReader {
      * Reads a `<figured-bass>`: a stack of figures under a bass note, each with a prefix, a number and a suffix, e.g. a 7
      * over a raised 5. The figures become a text like the words figures are usually written as (resolveFiguredBass()),
      * a line for each figure: a sign for the accidental and plus values, the strokes "slash", "back-slash" and "vertical"
-     * drawn through the number (UnknownExpression.figureStrokes). An `<extend>` draws a line after the figure to the
-     * figure with its stop. Same as osmd-dart.
+     * drawn through the number and the "plus" after a number drawn as a cross on it (UnknownExpression.figureStrokes).
+     * An `<extend>` draws a line after the figure to the figure with its stop. Same as osmd-dart.
      * @param timestamp the time of the figures: that of the note that follows them, after the <duration>s of the
      *                  figures before them over the same note
      */
@@ -1373,7 +1373,9 @@ export class ExpressionReader {
             const prefix: string = figure.element("prefix")?.value?.trim() ?? "";
             const number: string = figure.element("figure-number")?.value?.trim() ?? "";
             const suffix: string = figure.element("suffix")?.value?.trim() ?? "";
-            const stroke: string = number && ExpressionReader.figureStrokeSuffixes.has(suffix) ? suffix : "";
+            // (the "+" of a raised number stays in the text, for its room, and is drawn as the cross on the number)
+            const stroke: string =
+                number && (ExpressionReader.figureStrokeSuffixes.has(suffix) || suffix === "plus") ? suffix : "";
             const text: string = (ExpressionReader.figureSigns.get(prefix) ?? prefix) + number +
                 (ExpressionReader.figureStrokeSuffixes.has(suffix) ? "" : ExpressionReader.figureSigns.get(suffix) ?? suffix);
             const extend: string = figure.element("extend")?.attribute("type")?.value;

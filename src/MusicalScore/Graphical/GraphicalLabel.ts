@@ -26,8 +26,9 @@ export class GraphicalLabel extends Clickable {
     /** A small arc over the text: a finger substitution, "1 2" under one arc (TechnicalInstruction.substitution). The
      *  label's top border is [[ArcOverRoom]] above the text for it (MusicSheetCalculator.placeFingerings()). */
     public ArcOver: boolean = false;
-    /** For each line of the text, the stroke drawn through its number: "slash", "back-slash" or "vertical", "" for none
-     *  (a figured bass figure, UnknownExpression.figureStrokes). */
+    /** For each line of the text, the stroke drawn through its number: "slash", "back-slash" or "vertical", or "plus"
+     *  (the "+" the line ends in drawn as a cross on the number), "" for none (a figured bass figure,
+     *  UnknownExpression.figureStrokes). */
     public FigureStrokes: string[];
     /** The room the arc of [[ArcOver]] takes over the text, in units. */
     public static readonly ArcOverRoom: number = 0.4;

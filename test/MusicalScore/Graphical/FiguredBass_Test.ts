@@ -42,11 +42,11 @@ describe("Figured bass (<figured-bass>)", () => {
             figure.Label.Label.text,
             figure.Label.FigureStrokes ?? null,
         ])).to.deep.equal([
-            [1, 0, "7\n5+", null],
+            [1, 0, "7\n5+", ["", "plus"]],
             [1, 0.25, "6", ["slash"]],
             [1, 0.5, "6", null],
             [2, 0, "6\n♭", null],
-            [2, 0.25, "4+\n3♭", null],
+            [2, 0.25, "4+\n3♭", ["plus", ""]],
             [2, 0.5, "♯", null],
             [3, 0.25, "9", ["back-slash"]],
             [3, 0.5, "4", null],
@@ -54,12 +54,13 @@ describe("Figured bass (<figured-bass>)", () => {
         ]);
     });
 
-    it("draw the strokes through their numbers", () => {
+    it("draw the strokes through their numbers and the cross of a raised number", () => {
         const unit: number = 10 * osmd.zoom;
         const svg: DOMRect = container.querySelector("svg").getBoundingClientRect();
         const lines: DOMRect[] = Array.from(container.querySelectorAll("svg .vf-line")).map(line => line.getBoundingClientRect());
         const stroked: GraphicalUnknownExpression[] = figures().filter(f => f.Label.FigureStrokes);
-        expect(stroked.length).to.equal(3);
+        expect(stroked.map(figure => figure.Label.FigureStrokes.join(","))).to.have.members(
+            [",plus", "slash", "plus,", "back-slash", "vertical,"]);
         for (const figure of stroked) {
             const box: any = figure.Label.PositionAndShape;
             const left: number = (box.AbsolutePosition.x + box.BorderLeft) * unit;
@@ -70,36 +71,73 @@ describe("Figured bass (<figured-bass>)", () => {
             const strokes: DOMRect[] = lines.filter(line =>
                 line.left - svg.left > left - width && line.right - svg.left < right + width &&
                 line.top - svg.top > top - unit && line.bottom - svg.top < bottom + unit);
-            expect(strokes.length, `one stroke at "${figure.Label.Label.text}"`).to.equal(1);
-            // through the first line of the figure (the 7 of 7 over 5; the stroke of a 9 ends under its baseline), not
-            //   longer than about the number
-            expect(strokes[0].bottom - svg.top).to.be.lessThan(top + figure.Label.Label.fontHeight * unit * 1.25);
-            expect(strokes[0].width).to.be.lessThan(width * 1.5);
-            expect(strokes[0].right - svg.left, "through the number").to.be.greaterThan(left);
-            expect(strokes[0].left - svg.left, "through the number").to.be.lessThan(right);
+            const text: string = figure.Label.Label.text;
+            // a stroke through the number; a raised number ("5+"): its arm drawn on and the short stroke across it
+            const plus: boolean = figure.Label.FigureStrokes.includes("plus");
+            expect(strokes.length, `the strokes at "${text}"`).to.equal(plus ? 2 : 1);
+            for (const stroke of strokes) {
+                expect(stroke.width).to.be.lessThan(width * 1.5);
+                expect(stroke.right - svg.left, "at the number").to.be.greaterThan(left);
+                expect(stroke.left - svg.left, "at the number").to.be.lessThan(right);
+            }
+            if (plus) {
+                // the cross is in the room of the "+", which is not drawn as text: after the number, within the label
+                const cross: DOMRect = strokes.find(stroke => stroke.height > stroke.width);
+                const arm: DOMRect = strokes.find(stroke => stroke.width > stroke.height);
+                expect(cross.left - svg.left).to.be.greaterThan(left + width * 0.4);
+                expect(arm.right - svg.left).to.be.lessThan(right + 1);
+                expect(cross.top).to.be.lessThan(arm.top);
+                expect(cross.bottom).to.be.greaterThan(arm.bottom);
+                const drawn: string[] = Array.from(container.querySelectorAll("svg text")).map(node => node.textContent);
+                expect(drawn.some(line => line.includes("+")), "no + as text").to.equal(false);
+            } else {
+                // through the first line of the figure (the stroke of a 9 ends under its baseline)
+                expect(strokes[0].bottom - svg.top).to.be.lessThan(top + figure.Label.Label.fontHeight * unit * 1.25);
+            }
         }
     });
 
     it("place the stroke on the part of the number it is printed through", () => {
         const widthOf: (part: string) => number = part => part.length * 10;
         const digit: number = 20 * 0.66;
+        const round: (value: number) => number = value => Math.round(value * 100) / 100;
+        const one: (stroke: string, text: string) => any = (stroke, text) => {
+            const strokes: any[] = VexFlowMusicSheetDrawer.figureStrokeLines(stroke, text, 10, 100, 20, widthOf);
+            expect(strokes.length).to.equal(1);
+            return strokes[0];
+        };
         // across the top of a 6, down to the right; after the sign before the number
-        let ends: any = VexFlowMusicSheetDrawer.figureStrokeLine("slash", "♯6", 10, 100, 20, widthOf);
-        expect([ends[0].x, ends[0].y, ends[1].x, ends[1].y].map(value => Math.round(value * 100) / 100)).to.deep.equal(
-            [20, Math.round((100 - 1.1 * digit) * 100) / 100, 31, Math.round((100 - 0.66 * digit) * 100) / 100]);
+        let ends: any = one("slash", "♯6");
+        expect([ends[0].x, ends[0].y, ends[1].x, ends[1].y].map(round)).to.deep.equal(
+            [20, round(100 - 1.1 * digit), 31, round(100 - 0.66 * digit)]);
         // across the tail of a 9
-        ends = VexFlowMusicSheetDrawer.figureStrokeLine("back-slash", "9", 10, 100, 20, widthOf);
+        ends = one("back-slash", "9");
         expect(ends[0].y).to.be.lessThan(ends[1].y);
         expect(ends[1].y, "below the baseline").to.be.greaterThan(100);
         // down through the bar of a 7
-        ends = VexFlowMusicSheetDrawer.figureStrokeLine("vertical", "7", 10, 100, 20, widthOf);
+        ends = one("vertical", "7");
         expect(ends[0].x).to.equal(ends[1].x);
         expect(ends[0].y, "from over the number").to.be.lessThan(100 - digit);
         // a slash through another number goes up through its middle
-        ends = VexFlowMusicSheetDrawer.figureStrokeLine("slash", "4", 10, 100, 20, widthOf);
+        ends = one("slash", "4");
         expect(ends[0].y).to.be.greaterThan(ends[1].y);
-        expect(VexFlowMusicSheetDrawer.figureStrokeLine("slash", "♯", 10, 100, 20, widthOf)).to.equal(undefined);
-        expect(VexFlowMusicSheetDrawer.figureStrokeLine("", "6", 10, 100, 20, widthOf)).to.equal(undefined);
+        expect(VexFlowMusicSheetDrawer.figureStrokeLines("slash", "♯", 10, 100, 20, widthOf)).to.deep.equal([]);
+        expect(VexFlowMusicSheetDrawer.figureStrokeLines("", "6", 10, 100, 20, widthOf)).to.deep.equal([]);
+        // a raised 5: its top drawn on to the right, through the room of the "+", and a short stroke across it;
+        //   a raised 4: the same on its bar
+        const five: any[] = VexFlowMusicSheetDrawer.figureStrokeLines("plus", "5+", 10, 100, 20, widthOf);
+        expect(five.length).to.equal(2);
+        expect(five[0][0].y).to.equal(five[0][1].y);
+        expect(round(five[0][0].y)).to.equal(round(100 - 0.96 * digit));
+        expect(five[0][0].x).to.be.lessThan(20);
+        expect(five[0][1].x).to.be.greaterThan(20);
+        expect(five[0][1].x).to.be.at.most(30);
+        expect(five[1][0].x).to.equal(five[1][1].x);
+        expect(five[1][0].x).to.be.greaterThan(20);
+        expect(five[1][0].y).to.be.lessThan(five[0][0].y);
+        expect(five[1][1].y).to.be.greaterThan(five[0][0].y);
+        const four: any[] = VexFlowMusicSheetDrawer.figureStrokeLines("plus", "4+", 10, 100, 20, widthOf);
+        expect(round(four[0][0].y)).to.equal(round(100 - 0.27 * digit));
     });
 
     it("draw the extension line from its figure to the figure that ends it", () => {
