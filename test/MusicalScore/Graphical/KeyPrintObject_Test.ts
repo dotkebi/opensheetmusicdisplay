@@ -49,7 +49,7 @@ describe("Hidden key signature (print-object=\"no\")", () => {
         // m1: the B flat has no sign, the B natural has one
         const m1: VexFlowMeasure = osmd.GraphicSheet.MeasureList[0][0] as VexFlowMeasure;
         const accidentals: number[] = m1.staffEntries.map(entry =>
-            (entry.graphicalVoiceEntries[0] as VexFlowVoiceEntry).vfStaveNote.getModifiers()
+            ((entry.graphicalVoiceEntries[0] as VexFlowVoiceEntry).vfStaveNote as any).getModifiers()
                 .filter((modifier: any) => modifier.getCategory() === "accidentals").length);
         expect(accidentals).to.deep.equal([0, 1]);
     });
