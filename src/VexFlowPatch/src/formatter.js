@@ -500,13 +500,19 @@ export class Formatter {
       // VexFlowPatch: this is not supposed to happen, but does for faulty tab scores, needs fixing,
       //   so that leftoverPxPerTick doesn't become Infinity, and then x is set to NaN (via setX())
     }
+    // In a dense chord run against a faster voice, taking space back by
+    // duration consumes the whole gap after each longer chord. Share the
+    // deficit across the tick contexts' padding instead.
+    const compressPadding = remainingX < 0 && this.voices.length > 1 && contextList.filter(tick =>
+      contextMap[tick].getTickables().some(n => n.keys && n.keys.length > 1)).length >= 12;
     const leftoverPxPerTick = remainingX / (totalTicks * resolutionMultiplier);
     let spaceAccum = 0;
 
     contextList.forEach((tick, index) => {
       const prevTick = contextList[index - 1] || 0;
       const context = contextMap[tick];
-      const tickSpace = (tick - prevTick) * leftoverPxPerTick;
+      const tickSpace = compressPadding && index > 0
+        ? remainingX / contextList.length : (tick - prevTick) * leftoverPxPerTick;
 
       spaceAccum += tickSpace;
       let justifiedX = context.getX() + spaceAccum;

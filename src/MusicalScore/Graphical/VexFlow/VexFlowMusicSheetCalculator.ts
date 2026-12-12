@@ -764,6 +764,10 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       softmaxFactor: this.rules.SoftmaxFactorVexFlow // this setting is only applied in Vexflow 3.x. also this needs @types/vexflow ^3.0.0
     });
 
+    // Cue notes are GraceNotes in VexFlow, outside the StaveNote collision pass.
+    const cuePairs: [VexFlowVoiceEntry, VexFlowVoiceEntry][] = [];
+    let cueWidth: number = 0;
+    let chordRunWidth: number = 0;
     let maxStaffEntries: number = measures[0].staffEntries.length;
     let maxStaffEntriesPlusAccidentals: number = 1;
     for (const measure of measures) {
@@ -771,8 +775,39 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         continue;
       }
       let measureAccidentals: number = 0;
+      let chords: number = 0;
+      let graces: number = 0;
+      const cueVoices: Set<number> = new Set();
+      for (const entry of measure.staffEntries) {
+        for (const v of entry.graphicalVoiceEntries) {
+          if (v.parentVoiceEntry.IsGrace) { graces++; }
+          if (v.notes[0]?.sourceNote.IsCueNote) { cueVoices.add(v.parentVoiceEntry.ParentVoice.VoiceId); }
+        }
+      }
+      if (cueVoices.size && graces) {
+        cueWidth = Math.max(cueWidth, 4 + 1.7 * graces);
+      }
       for (const staffEntry of measure.staffEntries) {
-        measureAccidentals += (staffEntry as VexFlowStaffEntry).setMaxAccidentals(); // staffEntryAccidentals
+        measureAccidentals += (staffEntry as VexFlowStaffEntry).setMaxAccidentals();
+        if (cueVoices.size === 1) {
+          const voices: VexFlowVoiceEntry[] = (staffEntry.graphicalVoiceEntries as VexFlowVoiceEntry[])
+            .filter(v => !v.parentVoiceEntry.IsGrace && v.notes.length === 1 && v.notes[0].sourceNote.PrintObject);
+          const cue: VexFlowVoiceEntry = voices.find(v => cueVoices.has(v.parentVoiceEntry.ParentVoice.VoiceId));
+          const main: VexFlowVoiceEntry = voices.find(v => v !== cue);
+          if (voices.length === 2 && cue && !main.notes[0].sourceNote.isRest() &&
+              (cue.notes[0].sourceNote.IsCueNote || cue.notes[0].sourceNote.isRest())) {
+            cuePairs.push([cue, main]);
+          }
+        }
+        if (staffEntry.graphicalVoiceEntries.some(gve => !gve.parentVoiceEntry.IsGrace && gve.notes.length > 1)) {
+          chords++;
+        }
+      }
+      // Repeated chord columns require room for displaced heads, ledger ends and printed accidentals
+      // even when a finer subdivision in another staff drives the formatter.
+      if (chords >= 12 && chords * 2 >= measure.staffEntries.length &&
+          (measures.length > 1 || measureAccidentals >= 2)) {
+        chordRunWidth = Math.max(chordRunWidth, 3.25 * chords + measureAccidentals);
       }
       // TODO the if is a TEMP change to show pure diff for pickup measures, should be done for all measures, but increases spacing
       if (measure.parentSourceMeasure.ImplicitMeasure) {
@@ -963,7 +998,14 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         }
         minStaffEntriesWidth *= this.rules.PickupMeasureWidthMultiplier;
       }
-      minStaffEntriesWidth = Math.max(minStaffEntriesWidth, this.trailingWordsMinimumWidth(measures, formatter));
+      minStaffEntriesWidth = Math.max(minStaffEntriesWidth, cueWidth, chordRunWidth, this.trailingWordsMinimumWidth(measures, formatter));
+      // A trill covering a whole note or half note needs room for the mark, a visible wave and the following gap.
+      for (const measure of measures) {
+        const expressions: MultiExpression[] = measure.parentSourceMeasure?.StaffLinkedExpressions[measure.ParentStaff.idInMusicSheet] ?? [];
+        const trills: number = expressions.filter(e => e.WavyLineStart && !e.WavyLineStart.IsBracket &&
+          e.WavyLineStart.ParentEndMultiExpression === e).length;
+        minStaffEntriesWidth = Math.max(minStaffEntriesWidth, trills * 6);
+      }
 
         // TODO this could use some fine-tuning. currently using *1.5 + 1 by default, results in decent spacing.
       // firstMeasure.formatVoices = (w: number) => {
@@ -971,14 +1013,40 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       // };
       MusicSheetCalculator.setMeasuresMinStaffEntriesWidth(measures, minStaffEntriesWidth);
 
+      const placeCues: () => void = () => {
+        for (const [cue, main] of cuePairs) {
+          const small: any = cue.vfStaveNote;
+          const full: any = main.vfStaveNote;
+          if (!small?.getKeyLine || !full?.getKeyLine) { continue; }
+          const entry: GraphicalStaffEntry = main.parentStaffEntry;
+          if (small.isRest()) {
+            if (cue.parentVoiceEntry.ParentVoice.VoiceId < main.parentVoiceEntry.ParentVoice.VoiceId) { continue; }
+            // A normal rest interrupting a cue beam must clear its lower edge.
+            const gap: number = cue.notes[0].sourceNote.IsCueNote ? 2.5 : 5;
+            small.setKeyLine(0, Math.min(2, full.getKeyLine(0) - gap));
+          } else if (Math.abs(small.getKeyLine(0) - full.getKeyLine(0)) === 0.5) {
+            full.setXShift(small.getGlyphWidth() + 2);
+          }
+          const mark: any = small.getModifiers().find((m: any) => m.getCategory() === "accidentals");
+          if (mark && full.getModifiers().some((m: any) => m.getCategory() === "accidentals")) {
+            mark.setXShift(Math.max(Math.abs(mark.getXShift()), mark.getWidth() + 3));
+          }
+          if (entry.graphicalVoiceEntries.some(v => v.parentVoiceEntry.IsGrace && v.GraceSlash) && full.beam) {
+            // Reserve five spaces for the slash and flag under the double beam.
+            for (const n of full.beam.notes) { n.setStemLength(Math.max(n.getStemLength(), 50)); }
+          }
+        }
+      };
       const formatVoicesDefault: (w: number, p: VexFlowMeasure) => void = (w, p) => {
         formatter.formatToStave(allVoices, p.getVFStave());
+        placeCues();
       };
       const formatVoicesAlignRests: (w: number,  p: VexFlowMeasure) => void = (w, p) => {
         formatter.formatToStave(allVoices, p.getVFStave(), {
           align_rests: true,
           context: undefined
         });
+        placeCues();
       };
 
       for (const measure of measures) {
@@ -3825,6 +3893,13 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         return undefined;
       }
       for (const note of gve.parentVoiceEntry.Notes) {
+        // A repeated pitch in the same voice carries the trill across the bar even without an explicit tie.
+        if (startEntry.graphicalVoiceEntries.some(start => !start.parentVoiceEntry.IsGrace &&
+            start.parentVoiceEntry.ParentVoice === gve.parentVoiceEntry.ParentVoice &&
+            start.parentVoiceEntry.Notes.some(n => n.Pitch?.OperatorEquals(note.Pitch) &&
+              startTimestamp.RealValue + n.Length.RealValue >= measureLength - 1e-9))) {
+          return undefined;
+        }
         if (note.NoteTie && note.NoteTie.StartNote !== note) {
           return undefined; // the trilled note goes on into the stop note
         }

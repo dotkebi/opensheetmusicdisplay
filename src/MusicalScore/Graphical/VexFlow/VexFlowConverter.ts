@@ -691,7 +691,14 @@ export class VexFlowConverter {
                             if (previousVoiceEntry && followingVoiceEntry) {
                                 const previousNote: Note = previousVoiceEntry.Notes[0];
                                 const followingNote: Note = followingVoiceEntry.Notes[0];
-                                if (previousNote.NoteBeam?.Notes.includes(followingNote)) {
+                                if (previousNote.NoteBeam?.Notes.includes(followingNote) &&
+                                    previousVoiceEntry.ParentVoice !== pauseVoiceEntry.ParentVoice) {
+                                    // A beam spanning the rest in another voice does not set the rest's pitch.
+                                    const side: number = VexFlowConverter.voiceStemSide(pauseVoiceEntry);
+                                    if (side !== undefined && side === -VexFlowConverter.entryStemSide(previousVoiceEntry)) {
+                                        keys = [side < 0 ? "g/4" : "d/5"];
+                                    }
+                                } else if (previousNote.NoteBeam?.Notes.includes(followingNote)) {
                                     const previousNotePitch: Pitch = CollectionUtil.getLastElement(previousVoiceEntry.Notes).Pitch;
                                     const clef: ClefInstruction = (note as VexFlowGraphicalNote).Clef();
                                     const vfpitch: [string, string, ClefInstruction] = VexFlowConverter.pitch(
@@ -1166,6 +1173,13 @@ export class VexFlowConverter {
                 // <accidental parentheses="yes"> or bracket="yes", e.g. a cautionary accidental.
                 //   VexFlow has no brackets for accidentals, so bracketed ones are drawn in parentheses too.
                 const sourceNote: Note = notes[i].sourceNote;
+                // A cue sharing a sounding head needs only the main note's printed accidental.
+                if (sourceNote.IsCueNote && gve.parentStaffEntry.graphicalVoiceEntries.some(other =>
+                    !other.parentVoiceEntry.IsGrace && other.notes.some(n => !n.sourceNote.IsCueNote &&
+                    n.sourceNote.PrintObject && n.sourceNote.Pitch?.OperatorEquals(sourceNote.Pitch) &&
+                    (n as VexFlowGraphicalNote).vfpitch?.[1] === accidentals[i]))) {
+                    continue;
+                }
                 const inParentheses: boolean = sourceNote.AccidentalParenthesesXml || sourceNote.AccidentalBracketXml;
                 if (accidentals[i] === "sharp-sharp") { // two separate sharp signs, not the double-sharp cross
                     VexFlowConverter.addAccidental(vfnote, i, "#", inParentheses);
@@ -1784,11 +1798,17 @@ export class VexFlowConverter {
         }
         if (vfOrna) {
             // a list of accidentals, which our VexFlowPatch of ornament.js draws side by side
-            if (oContainer.AccidentalBelow !== AccidentalEnum.NONE) {
+            if (oContainer.LowerMarks.length > 1) {
+                vfOrna.setLowerAccidental(oContainer.LowerMarks.reduce((codes, mark) =>
+                    codes.concat(VexFlowConverter.ornamentAccidentals(mark.accidental, mark.xml)), [] as string[]) as any);
+            } else if (oContainer.AccidentalBelow !== AccidentalEnum.NONE) {
                 vfOrna.setLowerAccidental(
                     VexFlowConverter.ornamentAccidentals(oContainer.AccidentalBelow, oContainer.AccidentalBelowXml) as any);
             }
-            if (oContainer.AccidentalAbove !== AccidentalEnum.NONE) {
+            if (oContainer.UpperMarks.length > 1) {
+                vfOrna.setUpperAccidental(oContainer.UpperMarks.reduce((codes, mark) =>
+                    codes.concat(VexFlowConverter.ornamentAccidentals(mark.accidental, mark.xml)), [] as string[]) as any);
+            } else if (oContainer.AccidentalAbove !== AccidentalEnum.NONE) {
                 vfOrna.setUpperAccidental(
                     VexFlowConverter.ornamentAccidentals(oContainer.AccidentalAbove, oContainer.AccidentalAboveXml) as any);
             }

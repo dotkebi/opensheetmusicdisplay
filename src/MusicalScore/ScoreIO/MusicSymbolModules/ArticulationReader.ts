@@ -373,10 +373,10 @@ export class ArticulationReader {
       if (ornament) {
         const accidentalsList: IXmlElement[] = ornamentsNode.elements("accidental-mark");
         if (accidentalsList) {
-          let placement: PlacementEnum = PlacementEnum.Below;
           let accidental: AccidentalEnum = AccidentalEnum.NONE;
           const accidentalsListArr: IXmlElement[] = accidentalsList;
           for (let idx: number = 0, len: number = accidentalsListArr.length; idx < len; ++idx) {
+            let placement: PlacementEnum = PlacementEnum.Below;
             const accidentalNode: IXmlElement = accidentalsListArr[idx];
             const accidentalXml: string = accidentalNode.value;
             accidental = this.getAccEnumFromString(accidentalXml);
@@ -391,9 +391,15 @@ export class ArticulationReader {
               }
             }
             if (placement === PlacementEnum.Above) {
+              if (accidental !== AccidentalEnum.NONE) {
+                ornament.UpperMarks.push({ accidental, xml: accidentalXml });
+              }
               ornament.AccidentalAbove = accidental;
               ornament.AccidentalAboveXml = accidentalXml;
             } else if (placement === PlacementEnum.Below) {
+              if (accidental !== AccidentalEnum.NONE) {
+                ornament.LowerMarks.push({ accidental, xml: accidentalXml });
+              }
               ornament.AccidentalBelow = accidental;
               ornament.AccidentalBelowXml = accidentalXml;
             }

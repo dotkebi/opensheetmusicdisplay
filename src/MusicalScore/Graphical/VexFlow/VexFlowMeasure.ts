@@ -3971,7 +3971,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
      * number's ink, so that Vexflow 1.2.93 and VexFlow 5 (osmd-dart), whose glyphs stand differently on their y, put it at the
      * same place. 0 (Vexflow's place) for a bracketed tuplet, a number on the stems' side, a tuplet with a rest, a nested one,
      * notes on another staff, a rest, grace notes, a tied note, or a modifier (staccato, accent, fingering, ...)
-     * on the number's side of a note at the number, and when this would take the number away from the notes. Measured from Vexflow's place, without
+     * on the number's side of a note at the number, and for an outward move of an odd group. Measured from Vexflow's place, without
      * the tuplet's y_offset (this shift and the moves outside a slur). As in osmd-dart.
      */
     public tupletNumberHeadSideYShift(vftuplet: any): number {
@@ -3994,8 +3994,10 @@ export class VexFlowMeasure extends GraphicalMeasure {
             const space: number = stave.getSpacingBetweenLines();
             const line: number = stave.getYForLine(0);
             const y: (py: number) => number = py => (py - line) / space; // units from the staff's first line
-            const left: number = ink.left - 0.3;
-            const right: number = ink.right + 0.3;
+            // Between two heads the number must also clear both ledger ends and the accidental beside the gap.
+            const margin: number = notes.length % 2 === 0 ? 1 : 0.3;
+            const left: number = ink.left - margin;
+            const right: number = ink.right + margin;
             const overlaps: (from: number, to: number) => boolean = (from, to) =>
                 (to - stave.getX()) / space > left && (from - stave.getX()) / space < right;
             // the staff's outer line on the number's side, and how far the notes at the number go towards it
@@ -4066,8 +4068,8 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 }
             }
             const offset: number = (vftuplet.options.y_offset || 0) / space;
-            const shift: number = below ? Math.min(0, limit - (ink.top - offset)) : Math.max(0, limit - (ink.bottom - offset));
-            return shift * space;
+            const shift: number = below ? limit - (ink.top - offset) : limit - (ink.bottom - offset);
+            return (notes.length % 2 === 0 ? shift : below ? Math.min(0, shift) : Math.max(0, shift)) * space;
         } catch (e) {
             return 0;
         }

@@ -1837,6 +1837,11 @@ export class ExpressionReader {
             if (openWordContinuousDynamic?.Label && this.openContinuousDynamicExpressions.includes(openWordContinuousDynamic)) {
                 this.closeOpenContinuousDynamic(openWordContinuousDynamic, currentMeasure, inSourceMeasureCurrentFraction);
             }
+            // Each MultiExpression has one starting dynamic. Keep simultaneous words on opposite sides independent.
+            if (openWordContinuousDynamic?.Label && openWordContinuousDynamic.Placement !== continuousDynamicExpression.Placement &&
+                this.getMultiExpression?.StartingContinuousDynamic === openWordContinuousDynamic) {
+                this.getMultiExpression = undefined;
+            }
             this.createNewMultiExpressionIfNeeded(currentMeasure, -1);
             if (this.activeInstantaneousDynamic !== undefined && this.activeInstantaneousDynamic.StaffNumber === continuousDynamicExpression.StaffNumber) {
                 this.activeInstantaneousDynamic = undefined;

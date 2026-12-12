@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <identification><rights>Synthetic regression fixture authored for this repository (BSD-3-Clause).</rights></identification>
+  <part-list><score-part id="P1"><part-name>Flute</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>G</step><octave>5</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type><notations><ornaments><trill-mark/><wavy-line type="start"/></ornaments></notations></note>
+    </measure>
+    <measure number="2">
+      <print new-system="yes"/>
+      <note><pitch><step>G</step><octave>5</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type><notations><ornaments><wavy-line type="stop"/></ornaments></notations></note>
+      <note><grace/><pitch><step>F</step><octave>5</octave></pitch><voice>1</voice><type>eighth</type></note>
+    </measure>
+    <measure number="3">
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><notations><ornaments><trill-mark/><wavy-line type="start"/><wavy-line type="stop"/></ornaments></notations></note>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><notations><ornaments><trill-mark/><wavy-line type="start"/><wavy-line type="stop"/><accidental-mark placement="above">natural</accidental-mark></ornaments></notations></note>
+    </measure>
+    <measure number="4">
+      <direction placement="above"><direction-type><words font-style="italic">cresc.</words></direction-type></direction>
+      <direction placement="below"><direction-type><words font-style="italic">cresc.</words></direction-type></direction>
+      <direction placement="below"><direction-type><dashes type="start"/></direction-type></direction>
+      <note><pitch><step>B</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>
+      <direction placement="below"><direction-type><dashes type="stop"/></direction-type></direction>
+    </measure>
+  </part>
+</score-partwise>
