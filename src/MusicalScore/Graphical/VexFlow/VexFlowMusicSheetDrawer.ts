@@ -1993,6 +1993,27 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
                 this.backend.renderLine(corners[i], corners[(i + 1) % 4], color ?? "#000000", 1);
             }
         }
+        // a finger substitution ("1 2"): a small arc over the digits, from the middle of the first to the middle of the
+        //   last, in the room the label's box has over its text (GraphicalLabel.ArcOverRoom). As osmd_dart.
+        if (graphicalLabel.ArcOver) {
+            const box: BoundingBox = graphicalLabel.PositionAndShape;
+            const at: PointF2D = box.AbsolutePosition;
+            const textTop: number = at.y + box.BorderTop + GraphicalLabel.ArcOverRoom;
+            const width: number = box.BorderRight - box.BorderLeft;
+            const digitHalf: number = width / (2 * Math.max(2, graphicalLabel.Label.text.replace(/\s/g, "").length + 1));
+            const left: number = at.x + box.BorderLeft + digitHalf;
+            const right: number = at.x + box.BorderRight - digitHalf;
+            // (a text's box reaches over its digits by about a fifth of its height: the arc's ends come down to them)
+            const endY: number = textTop + graphicalLabel.Label.fontHeight * 0.12;
+            const rise: number = GraphicalLabel.ArcOverRoom * 0.85;
+            const thickness: number = 0.1;
+            const dx: number = (right - left) * 0.25;
+            this.backend.renderCurve(this.applyScreenTransformations([
+                new PointF2D(left, endY), new PointF2D(left + dx, endY - rise),
+                new PointF2D(right - dx, endY - rise), new PointF2D(right, endY),
+                new PointF2D(left, endY - 0.03), new PointF2D(left + dx, endY - rise - thickness),
+                new PointF2D(right - dx, endY - rise - thickness), new PointF2D(right, endY - 0.03)]));
+        }
         // font currently unused, replaced by fontFamily
         return node; // alternatively, return Node[] and refactor annotationElementMap to handle node array instead of single node
     }

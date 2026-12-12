@@ -23,6 +23,11 @@ export class GraphicalLabel extends Clickable {
     public ColorXML: string;
     /** The MusicXML enclosure of the words drawn ("rectangle", "square": a box around the label). */
     public Enclosure: string;
+    /** A small arc over the text: a finger substitution, "1 2" under one arc (TechnicalInstruction.substitution). The
+     *  label's top border is [[ArcOverRoom]] above the text for it (MusicSheetCalculator.placeFingerings()). */
+    public ArcOver: boolean = false;
+    /** The room the arc of [[ArcOver]] takes over the text, in units. */
+    public static readonly ArcOverRoom: number = 0.4;
     /** The note this label was created for, if any. Set for fingerings (GraphicalStaffEntry.FingeringEntries),
      *  which are stacked in the pitch order of their notes rather than the order they were read in,
      *  so that the note a fingering belongs to can be told without re-deriving that order.

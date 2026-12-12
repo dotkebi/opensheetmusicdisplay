@@ -3698,7 +3698,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     }
             }
 
-            const fretFinger: VF.FretHandFinger = new VF.FretHandFinger(fingering.value);
+            const fretFinger: VF.FretHandFinger = new VF.FretHandFinger(fingering.DisplayValue);
             VexFlowConverter.setVexFlowTextFontFamily((fretFinger as any).font, this.rules);
             fretFinger.setPosition(modifierPosition);
             fretFinger.setOffsetX(offsetX);

@@ -247,9 +247,18 @@ export class ArticulationReader {
     }
 
     const nodeFingerings: IXmlElement[] = technicalNode.elements("fingering");
+    let lastFingering: TechnicalInstruction;
     for (const nodeFingering of nodeFingerings) {
+      // <fingering substitution="yes">: the finger the fingering before it changes to on the held note. One fingering
+      //   ("1 2" under an arc), not a second one stacked on the first.
+      if (lastFingering && !lastFingering.substitution && nodeFingering.attribute("substitution")?.value === "yes" &&
+          nodeFingering.value?.trim()) {
+        lastFingering.substitution = nodeFingering.value.trim();
+        continue;
+      }
       // if nodeFingerings.length > 1: isBulkFingering = true in MusicSheetCalculator
       const currentTechnicalInstruction: TechnicalInstruction = this.createTechnicalInstruction(nodeFingering, currentNote);
+      lastFingering = currentTechnicalInstruction;
       currentTechnicalInstruction.type = TechnicalInstructionType.Fingering;
       if (!currentNote.Fingering) {
         currentNote.Fingering = currentTechnicalInstruction;

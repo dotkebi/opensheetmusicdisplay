@@ -7469,7 +7469,9 @@ export abstract class MusicSheetCalculator {
             const positionX: number = positionsX.get(fingering);
             const alignment: TextAlignmentEnum =
                 placement === PlacementEnum.Above ? TextAlignmentEnum.CenterBottom : TextAlignmentEnum.CenterTop;
-            const label: Label = new Label(fingering.value, alignment);
+            // a finger substitution: the two digits side by side under one small arc ("1 2")
+            const label: Label = new Label(
+                fingering.substitution ? `${fingering.value} ${fingering.substitution}` : fingering.value, alignment);
             const gLabel: GraphicalLabel = new GraphicalLabel(
                 label, this.rules.FingeringTextSize, label.textAlignment, this.rules, line.PositionAndShape);
             gLabel.SVGClass = "osmd-fingering";
@@ -7478,6 +7480,13 @@ export abstract class MusicSheetCalculator {
             }
             // before reading the skyline in the label's margin box: a new label has no borders (a range of no width)
             gLabel.setLabelPositionAndShapeBorders();
+            // the room for the arc over the digits: the label's box reaches that much higher than its text
+            const arcRoom: number = fingering.substitution ? GraphicalLabel.ArcOverRoom : 0;
+            if (arcRoom) {
+                gLabel.ArcOver = true;
+                gLabel.PositionAndShape.BorderTop -= arcRoom;
+                gLabel.PositionAndShape.BorderMarginTop -= arcRoom;
+            }
             if (fingering.value === VexFlowThumbPositionGlyph.LabelText) {
                 // the sign's box, not the text's (it is drawn as a glyph)
                 const box: BoundingBox = gLabel.PositionAndShape;
@@ -7526,6 +7535,8 @@ export abstract class MusicSheetCalculator {
             }
             if (placement === PlacementEnum.Above) {
                 yShift *= -1;
+            } else {
+                yShift += arcRoom; // (the text hangs from the label's position: the arc is between it and the notes)
             }
             gLabel.PositionAndShape.RelativePosition.y += skybottomFurthest + yShift;
             gLabel.PositionAndShape.RelativePosition.x = positionX;
