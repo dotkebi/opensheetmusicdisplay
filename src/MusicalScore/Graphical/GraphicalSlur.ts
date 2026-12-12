@@ -1574,6 +1574,11 @@ export class GraphicalSlur extends GraphicalCurve {
 
             if (this.placement === PlacementEnum.Above) {
                 startY = slurStartVE.PositionAndShape.RelativePosition.y + slurStartVE.PositionAndShape.BorderTop;
+                // A slur from a grace note under a beam starts above that beam.
+                if (slurStartVE.parentVoiceEntry.IsGrace && slurStartVE.parentStaffEntry.graphicalVoiceEntries.some(v =>
+                    v.notes[0]?.sourceNote.IsCueNote)) {
+                    startY = Math.min(startY, slurStartVE.parentStaffEntry.getSkylineMin());
+                }
                 if (this.rules.SlurPlacementUseSkyBottomLine) {
                     startY = Math.min(endY, slurStartVE.parentStaffEntry.getSkylineMin());
                 }

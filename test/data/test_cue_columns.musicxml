@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <identification><rights>Synthetic regression fixture authored for this repository (BSD-3-Clause).</rights></identification>
+  <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>12</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>3</duration><voice>1</voice><type>16th</type><stem>up</stem><beam number="1">begin</beam><beam number="2">begin</beam></note>
+      <note><grace slash="yes"/><pitch><step>E</step><octave>5</octave></pitch><voice>1</voice><type>eighth</type><stem>up</stem></note>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>3</duration><voice>1</voice><type>16th</type><stem>up</stem><beam number="1">continue</beam><beam number="2">continue</beam></note>
+      <note><pitch><step>E</step><alter>-1</alter><octave>5</octave></pitch><duration>3</duration><voice>1</voice><type>16th</type><accidental>flat</accidental><stem>up</stem><beam number="1">continue</beam><beam number="2">continue</beam></note>
+      <note><pitch><step>A</step><alter>-1</alter><octave>5</octave></pitch><duration>3</duration><voice>1</voice><type>16th</type><accidental>flat</accidental><stem>up</stem><beam number="1">end</beam><beam number="2">end</beam></note>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>12</duration><voice>1</voice><type>quarter</type></note>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>24</duration><voice>1</voice><type>half</type></note>
+      <backup><duration>48</duration></backup>
+      <note><cue/><pitch><step>D</step><octave>5</octave></pitch><duration>3</duration><voice>2</voice><type size="cue">16th</type><stem>down</stem><beam number="1">begin</beam><beam number="2">begin</beam></note>
+      <note><cue/><pitch><step>E</step><octave>5</octave></pitch><duration>3</duration><voice>2</voice><type size="cue">16th</type><stem>down</stem><beam number="1">continue</beam><beam number="2">continue</beam></note>
+      <note><cue/><pitch><step>E</step><alter>-1</alter><octave>5</octave></pitch><duration>3</duration><voice>2</voice><type size="cue">16th</type><accidental>flat</accidental><stem>down</stem><beam number="1">continue</beam><beam number="2">continue</beam></note>
+      <note><cue/><pitch><step>B</step><alter>-1</alter><octave>4</octave></pitch><duration>3</duration><voice>2</voice><type size="cue">16th</type><accidental>flat</accidental><stem>down</stem><beam number="1">end</beam><beam number="2">end</beam></note>
+      <note><cue/><pitch><step>G</step><octave>4</octave></pitch><duration>12</duration><voice>2</voice><type size="cue">quarter</type><stem>down</stem></note>
+      <note><cue/><pitch><step>A</step><octave>4</octave></pitch><duration>24</duration><voice>2</voice><type size="cue">half</type><stem>down</stem></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>3</duration><voice>1</voice><type>16th</type><stem>up</stem><beam number="1">begin</beam><beam number="2">begin</beam></note>
+      <note><grace slash="yes"/><pitch><step>E</step><octave>5</octave></pitch><voice>1</voice><type>eighth</type><stem>up</stem></note>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>3</duration><voice>1</voice><type>16th</type><stem>up</stem><beam number="1">continue</beam><beam number="2">continue</beam></note>
+      <note><pitch><step>E</step><alter>-1</alter><octave>5</octave></pitch><duration>3</duration><voice>1</voice><type>16th</type><accidental>flat</accidental><stem>up</stem><beam number="1">continue</beam><beam number="2">continue</beam></note>
+      <note><pitch><step>A</step><alter>-1</alter><octave>5</octave></pitch><duration>3</duration><voice>1</voice><type>16th</type><accidental>flat</accidental><stem>up</stem><beam number="1">end</beam><beam number="2">end</beam></note>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>12</duration><voice>1</voice><type>quarter</type></note>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>24</duration><voice>1</voice><type>half</type></note>
+      <backup><duration>48</duration></backup>
+      <note><cue/><pitch><step>D</step><octave>5</octave></pitch><duration>3</duration><voice>2</voice><type size="cue">16th</type><stem>down</stem><beam number="1">begin</beam><beam number="2">begin</beam></note>
+      <note><rest/><duration>3</duration><voice>2</voice><type>16th</type></note>
+      <note><cue/><pitch><step>E</step><alter>-1</alter><octave>5</octave></pitch><duration>3</duration><voice>2</voice><type size="cue">16th</type><accidental>flat</accidental><stem>down</stem><beam number="1">continue</beam><beam number="2">continue</beam></note>
+      <note><cue/><pitch><step>B</step><alter>-1</alter><octave>4</octave></pitch><duration>3</duration><voice>2</voice><type size="cue">16th</type><accidental>flat</accidental><stem>down</stem><beam number="1">end</beam><beam number="2">end</beam></note>
+      <note><cue/><pitch><step>G</step><octave>4</octave></pitch><duration>12</duration><voice>2</voice><type size="cue">quarter</type><stem>down</stem></note>
+      <note><cue/><pitch><step>A</step><octave>4</octave></pitch><duration>24</duration><voice>2</voice><type size="cue">half</type><stem>down</stem></note>
+    </measure>
+    <measure number="3">
+      <note><pitch><step>F</step><octave>5</octave></pitch><duration>48</duration><voice>1</voice><type>whole</type></note>
+      <backup><duration>48</duration></backup>
+      <note><cue/><rest/><duration>12</duration><voice>2</voice><type size="cue">quarter</type></note>
+      <note><cue/><pitch><step>C</step><octave>5</octave></pitch><duration>12</duration><voice>2</voice><type size="cue">quarter</type><stem>down</stem></note>
+      <note><cue/><pitch><step>E</step><octave>5</octave></pitch><duration>24</duration><voice>2</voice><type size="cue">half</type><stem>down</stem></note>
+    </measure>
+  </part>
+</score-partwise>

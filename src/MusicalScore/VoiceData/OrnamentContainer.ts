@@ -16,6 +16,9 @@ export class OrnamentContainer {
     public AccidentalAboveXml: string;
     /** The MusicXML value of the accidental mark below, see AccidentalAboveXml. */
     public AccidentalBelowXml: string;
+    /** Printed marks in source order. The single accidental still controls playback. */
+    public readonly UpperMarks: { accidental: AccidentalEnum, xml: string }[] = [];
+    public readonly LowerMarks: { accidental: AccidentalEnum, xml: string }[] = [];
     /** The editorial enclosure of the ornament, from the <level parentheses="yes"> or <level bracket="yes"> that starts
      *  its <notations>: "(tr)" or "[tr]" (Vivaldi, Op. 44 No. 11 I m72; Dittersdorf, Double Bass Concerto in D, flutes m55).
      *  Undefined without one. */

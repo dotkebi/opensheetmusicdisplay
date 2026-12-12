@@ -2687,6 +2687,13 @@ export abstract class MusicSheetCalculator {
                     y = below ?
                         Math.max(y, skyBottomLine.getMaxInRangeOf(before[1], startX, endX) + distance) :
                         Math.min(y, skyBottomLine.getMinInRangeOf(before[0], startX, endX) - distance);
+                    // A continuation has no text baseline to hold it in place. Move beyond a hairpin instead of
+                    // truncating at the first sample of the wedge.
+                    if (line.AbstractExpressions.some(e => e instanceof GraphicalContinuousDynamicExpression &&
+                        !e.IsVerbal && e.Placement === pending.placement)) {
+                        y = below ? Math.max(y, skyBottomLine.getBottomLineMaxInRange(startX, endX) + distance + lineWidth) :
+                            Math.min(y, skyBottomLine.getSkyLineMinInRange(startX, endX) - distance - lineWidth);
+                    }
                     // on the line of the next piece of a divided word, its baseline (Ganymed m88-89: "scen - - -" continued on
                     //   the system of "do")
                     const next: typeof pendings[0] = nextPieces.get(pending);
