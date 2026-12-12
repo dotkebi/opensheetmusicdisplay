@@ -16,4 +16,9 @@ export class TechnicalInstruction {
      *   so it's no use setting it there before render.
      */
     public fontFamily: string;
+
+    /** Whether the XML places this above or below its note (`placement`, read if EngravingRules.FingeringPositionFromXML). */
+    public get IsPlacedAboveOrBelow(): boolean {
+        return this.placement === PlacementEnum.Above || this.placement === PlacementEnum.Below;
+    }
 }

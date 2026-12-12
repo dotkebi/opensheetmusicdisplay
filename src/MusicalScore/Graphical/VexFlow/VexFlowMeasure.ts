@@ -3650,6 +3650,10 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 continue;
             }
             fingeringIndex++; // 0 for first fingering
+            if (voiceEntry.parentVoiceEntry.IsGrace && fingering.IsPlacedAboveOrBelow &&
+                this.rules.FingeringPosition !== PlacementEnum.Left && this.rules.FingeringPosition !== PlacementEnum.Right) {
+                continue; // a label over or under the staff, see MusicSheetCalculator.calculateFingerings()
+            }
             let fingeringPosition: PlacementEnum = this.rules.FingeringPosition;
             //currently only relevant for grace notes, because we create other fingerings above/below in MusicSheetCalculator.createFingerings
             if (this.rules.FingeringPositionGrace === PlacementEnum.AboveOrBelow) {
