@@ -255,8 +255,13 @@ export class InstrumentReader {
         }
       }
       let previousNode: IXmlElement; // needs a null check when accessed because of node index 0!
+      // the <duration>s of the <figured-bass> elements read since the last note: where the next one stands after its note
+      let figuredBassOffset: Fraction = new Fraction(0, 1);
       for (let xmlNodeIndex: number = 0; xmlNodeIndex < xmlMeasureListArr.length; xmlNodeIndex++) {
         const xmlNode: IXmlElement = xmlMeasureListArr[xmlNodeIndex];
+        if (xmlNode.name === "note" || xmlNode.name === "forward" || xmlNode.name === "backup") {
+          figuredBassOffset = new Fraction(0, 1);
+        }
         if (xmlNodeIndex > 0) {
           previousNode = xmlMeasureListArr[xmlNodeIndex - 1];
         }
@@ -796,6 +801,26 @@ export class InstrumentReader {
               );
               expressionReader.read(xmlNode, this.currentMeasure, currentFraction);
             }
+          } else if (xmlNode.name === "figured-bass") {
+            // figures under the note that follows them, on its staff; the figures after them over the same note come
+            //   after their <duration>
+            let figureStaff: number = this.instrument.Staves.length;
+            for (let i: number = xmlNodeIndex + 1; i < xmlMeasureListArr.length; i++) {
+              const next: IXmlElement = xmlMeasureListArr[i];
+              if (next.name === "note" && !next.element("chord") && !next.element("grace")) {
+                figureStaff = this.getNoteStaff(next);
+                break;
+              }
+            }
+            const figureReader: ExpressionReader =
+              this.expressionReaders[Math.max(0, Math.min(figureStaff, this.expressionReaders.length) - 1)];
+            if (figureReader && this.divisions > 0) {
+              figureReader.readFiguredBass(xmlNode, Fraction.plus(currentFraction, figuredBassOffset));
+              if (xmlNode.element("duration")) {
+                figuredBassOffset = Fraction.plus(
+                  figuredBassOffset, new Fraction(this.readDurationDivisions(xmlNode), 4 * this.divisions));
+              }
+            }
           } else if (xmlNode.name === "harmony") {
             const noteStaff: number = this.getNoteStaff(xmlNode);
             this.currentStaff = this.instrument.Staves[noteStaff - 1];
@@ -834,6 +859,7 @@ export class InstrumentReader {
       this.setPlaybackPizzicato();
       for (const reader of this.expressionReaders) {
         reader?.resolvePendingWedgeStops();
+        reader?.resolveFiguredBass(this.currentMeasure);
       }
       this.savePendingClefInstructions();
       if (this.currentXmlMeasureIndex === this.xmlMeasureList.length - 1) {

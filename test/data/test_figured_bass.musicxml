@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
+<score-partwise version="4.0">
+  <work><work-title>Figured bass</work-title></work>
+  <part-list>
+    <score-part id="P1"><part-name>Bassi</part-name></score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>2</divisions>
+        <key><fifths>0</fifths></key>
+        <time><beats>3</beats><beat-type>4</beat-type></time>
+        <clef><sign>F</sign><line>4</line></clef>
+      </attributes>
+      <direction placement="below">
+        <direction-type><words>7
+</words></direction-type>
+        <staff>1</staff>
+      </direction>
+      <figured-bass placement="below">
+        <figure><figure-number>7</figure-number></figure>
+        <figure><figure-number>5</figure-number><suffix>plus</suffix></figure>
+      </figured-bass>
+      <note>
+        <pitch><step>C</step><octave>3</octave></pitch>
+        <duration>2</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+      </note>
+      <figured-bass placement="below">
+        <figure><figure-number>6</figure-number><suffix>slash</suffix></figure>
+      </figured-bass>
+      <note>
+        <pitch><step>D</step><octave>3</octave></pitch>
+        <duration>2</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+      </note>
+      <direction placement="below">
+        <direction-type><words>6</words></direction-type>
+        <staff>1</staff>
+      </direction>
+      <figured-bass placement="below">
+        <figure><figure-number>6</figure-number></figure>
+      </figured-bass>
+      <note>
+        <pitch><step>E</step><octave>3</octave></pitch>
+        <duration>2</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+      </note>
+    </measure>
+    <measure number="2">
+      <direction placement="below">
+        <direction-type><words>6
+♭</words></direction-type>
+        <staff>1</staff>
+      </direction>
+      <direction placement="below">
+        <direction-type><words>3♭</words></direction-type>
+        <offset>2</offset>
+        <staff>1</staff>
+      </direction>
+      <figured-bass placement="below">
+        <figure><figure-number>6</figure-number></figure>
+        <figure><prefix>flat</prefix></figure>
+        <duration>2</duration>
+      </figured-bass>
+      <figured-bass placement="below">
+        <figure><figure-number>4</figure-number><suffix>plus</suffix></figure>
+        <figure><figure-number>3</figure-number><suffix>flat</suffix></figure>
+      </figured-bass>
+      <note>
+        <pitch><step>F</step><octave>3</octave></pitch>
+        <duration>4</duration>
+        <voice>1</voice>
+        <type>half</type>
+      </note>
+      <figured-bass placement="below">
+        <figure><prefix>sharp</prefix><extend type="start"/></figure>
+      </figured-bass>
+      <note>
+        <pitch><step>G</step><octave>3</octave></pitch>
+        <duration>2</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+      </note>
+    </measure>
+    <measure number="3">
+      <note>
+        <pitch><step>A</step><octave>3</octave></pitch>
+        <duration>2</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+      </note>
+      <figured-bass placement="below">
+        <figure><extend type="stop"/></figure>
+      </figured-bass>
+      <figured-bass placement="below">
+        <figure><figure-number>9</figure-number><suffix>back-slash</suffix></figure>
+      </figured-bass>
+      <note>
+        <pitch><step>G</step><octave>3</octave></pitch>
+        <duration>2</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+      </note>
+      <direction placement="below">
+        <direction-type><words>4</words></direction-type>
+        <staff>1</staff>
+      </direction>
+      <figured-bass placement="below">
+        <figure><figure-number>7</figure-number><suffix>vertical</suffix></figure>
+        <figure><figure-number>5</figure-number></figure>
+      </figured-bass>
+      <note>
+        <pitch><step>F</step><octave>3</octave></pitch>
+        <duration>2</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+      </note>
+      <barline location="right"><bar-style>light-heavy</bar-style></barline>
+    </measure>
+  </part>
+</score-partwise>

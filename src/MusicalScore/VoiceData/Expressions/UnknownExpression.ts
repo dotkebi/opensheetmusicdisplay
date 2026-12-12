@@ -40,9 +40,17 @@ export class UnknownExpression extends AbstractExpression {
     }
     /** The `enclosure` of the `<words>` ("rectangle": drawn in a box, Dittersdorf, Double Bass Concerto "CADENZA"). */
     public enclosure: string;
+    /** Of a figured bass figure read from `<figured-bass>`: for each line of the label (a figure of the stack), the stroke
+     *  through its number, "slash", "back-slash" or "vertical" (a raised 6 is printed as a 6 with a stroke through it),
+     *  or "plus" (a raised 4 or 5, the line ending in "+": printed as a cross on the number's arm), "" for none.
+     *  Undefined for words and for figures without strokes. (ExpressionReader.resolveFiguredBass()) */
+    public figureStrokes: string[];
 
     public get Label(): string {
         return this.label;
+    }
+    public set Label(value: string) {
+        this.label = value;
     }
     public get Placement(): PlacementEnum {
         return this.placement;

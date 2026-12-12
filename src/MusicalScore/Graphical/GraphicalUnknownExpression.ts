@@ -22,6 +22,33 @@ export class GraphicalUnknownExpression extends AbstractGraphicalExpression {
         super(staffLine, new AbstractExpression(placement), measure);
         this.label = label;
         this.sourceMultiExpression = sourceMultiExpression;
+        if (label) {
+            label.FigureStrokes = GraphicalUnknownExpression.figureStrokesOf(sourceMultiExpression, label.Label?.text);
+        }
+    }
+
+    /** The strokes through the numbers of the lines of text (GraphicalLabel.FigureStrokes): those of the figured bass
+     *  figure among the expressions of multiExpression whose lines are lines of the text
+     *  (UnknownExpression.figureStrokes), or undefined. */
+    public static figureStrokesOf(multiExpression: MultiExpression, text: string): string[] {
+        const linesOf: (value: string) => string[] =
+            value => (value ?? "").split(/[\n\r]+/g).map(line => line.trim());
+        const lines: string[] = linesOf(text);
+        let strokes: string[] = undefined;
+        for (const expression of multiExpression?.UnknownList ?? []) {
+            const own: string[] = linesOf(expression.Label);
+            if (!expression.figureStrokes || own.length !== expression.figureStrokes.length) {
+                continue;
+            }
+            for (let start: number = 0; start + own.length <= lines.length; start++) {
+                if (own.every((line, index) => line === lines[start + index])) {
+                    strokes = strokes ?? lines.map(() => "");
+                    expression.figureStrokes.forEach((stroke, index) => strokes[start + index] = stroke);
+                    break;
+                }
+            }
+        }
+        return strokes;
     }
 
     public updateSkyBottomLine(): void {

@@ -1964,15 +1964,32 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
             const currLine: {text: string, xOffset: number, width: number} = graphicalLabel.TextLines[i];
             const xOffsetInPixel: number = this.calculatePixelDistance(currLine.xOffset);
             const linePosition: PointF2D = new PointF2D(screenPosition.x + xOffsetInPixel, screenPosition.y);
-            const newNode: Node = VexFlowMusicSheetDrawer.hasNoteSymbol(currLine.text) ?
-                this.renderTextWithNoteSymbols(height, fontStyle, font, currLine.text, fontHeightInPixel, linePosition, color,
+            const figureStroke: string = graphicalLabel.FigureStrokes?.[i];
+            // (the "+" of a raised figured bass figure is drawn as the cross on the number's arm, in the room of the "+")
+            const lineText: string = figureStroke === "plus" && currLine.text.endsWith("+") ? currLine.text.slice(0, -1) : currLine.text;
+            const newNode: Node = VexFlowMusicSheetDrawer.hasNoteSymbol(lineText) ?
+                this.renderTextWithNoteSymbols(height, fontStyle, font, lineText, fontHeightInPixel, linePosition, color,
                                                graphicalLabel.Label.fontFamily, graphicalLabel.Label.language) :
-                this.backend.renderText(height, fontStyle, font, currLine.text, fontHeightInPixel, linePosition, color,
+                this.backend.renderText(height, fontStyle, font, lineText, fontHeightInPixel, linePosition, color,
                                         graphicalLabel.Label.fontFamily, graphicalLabel.Label.language);
             if (!node) {
                 node = newNode;
             } else {
                 node.appendChild(newNode);
+            }
+            if (figureStroke) {
+                // a figured bass figure with a stroke through its number (a raised 6: a 6 with a stroke through its top)
+                //   or a cross on its arm (a raised 4 or 5)
+                const strokes: [PointF2D, PointF2D][] = VexFlowMusicSheetDrawer.figureStrokeLines(
+                    figureStroke, currLine.text, linePosition.x, linePosition.y + fontHeightInPixel, height,
+                    (part: string) => this.textMeasurer.computeTextWidthToHeightRatio(part, font, fontStyle, fontFamily) * height);
+                for (const stroke of strokes) {
+                    const strokeNode: Node = this.backend.renderLine(
+                        stroke[0], stroke[1], color ?? "#000000", height * VexFlowMusicSheetDrawer.figureStrokeWidth);
+                    if (node && strokeNode) {
+                        node.appendChild(strokeNode);
+                    }
+                }
             }
             screenPosition.y = screenPosition.y + fontHeightInPixel;
             if (graphicalLabel.TextLines.length > 1) {
@@ -2016,6 +2033,58 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
         }
         // font currently unused, replaced by fontFamily
         return node; // alternatively, return Node[] and refactor annotationElementMap to handle node array instead of single node
+    }
+
+    /** The width of the stroke through the number of a figured bass figure, in text heights. */
+    public static readonly figureStrokeWidth: number = 0.065;
+
+    /**
+     * The strokes of a figured bass figure (GraphicalLabel.FigureStrokes): the two ends of each, none if the text has no
+     * number. A stroke goes through the part of the number it is printed through: across the top of a 6 (the raised
+     * sixth; down to the right, so that it crosses the stem of the 6 instead of lying along it), across the tail of a 9,
+     * down through the bar of a 7; through the middle of other numbers. "plus" (a raised 4 or 5, the text ending in
+     * "+", which is not drawn) is the cross printed on the number's arm: the bar of a 4 or the top of a 5 drawn on to
+     * the right, crossed by a short stroke, in the room of the "+". Same as osmd-dart.
+     * @param text the line of the figure, e.g. "6", "\u266F6" or "5+"
+     * @param left where the text starts
+     * @param baseline the baseline of the text
+     * @param height the height of the text (its font size)
+     * @param widthOf the width of a part of the text
+     */
+    public static figureStrokeLines(stroke: string, text: string, left: number, baseline: number, height: number,
+                                    widthOf: (part: string) => number): [PointF2D, PointF2D][] {
+        const number: RegExpExecArray = /\d+/.exec(text);
+        if (!number) {
+            return [];
+        }
+        const x: number = left + (number.index > 0 ? widthOf(text.substring(0, number.index)) : 0);
+        const width: number = widthOf(number[0]);
+        // (lining figures are about two thirds of the font size high)
+        const digit: number = height * 0.66;
+        if (stroke === "plus") {
+            const right: number = x + width;
+            const plusWidth: number = widthOf("+");
+            const lastDigit: string = number[0].charAt(number[0].length - 1);
+            // (the bar of a 4 is a quarter of its height up, the top of a 5 at its top)
+            const y: number = baseline - (lastDigit === "4" ? 0.27 : 0.96) * digit;
+            const crossX: number = right + 0.4 * plusWidth;
+            return [
+                [new PointF2D(right - 0.08 * width, y), new PointF2D(right + 0.8 * plusWidth, y)],
+                [new PointF2D(crossX, y - 0.24 * digit), new PointF2D(crossX, y + 0.24 * digit)]];
+        }
+        // the ends of the stroke: across the width of the number from its left, up the height of a digit from the baseline
+        let ends: [number, number, number, number];
+        if (stroke === "slash") {
+            ends = number[0] === "6" ? [0.0, 1.1, 1.1, 0.66] : [-0.15, 0.22, 1.15, 0.82];
+        } else if (stroke === "back-slash") {
+            ends = number[0] === "9" ? [-0.05, 0.36, 0.95, -0.1] : [-0.15, 0.82, 1.15, 0.22];
+        } else if (stroke === "vertical") {
+            ends = number[0] === "7" ? [0.3, 1.2, 0.3, 0.78] : [0.5, 1.2, 0.5, 0.78];
+        } else {
+            return [];
+        }
+        return [[new PointF2D(x + ends[0] * width, baseline - ends[1] * digit),
+                 new PointF2D(x + ends[2] * width, baseline - ends[3] * digit)]];
     }
 
     /** The VexFlow durations of the notes of the Unicode Musical Symbols block (U+1D15D-U+1D164) that ExpressionReader gives

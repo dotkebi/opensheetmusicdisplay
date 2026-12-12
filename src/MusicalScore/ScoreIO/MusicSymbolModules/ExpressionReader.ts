@@ -48,6 +48,21 @@ interface WordExpressionPosition {
     placement: PlacementEnum;
 }
 
+/** The figures of a <figured-bass>, read while its measure is read and made a text once the measure's words are known
+ *  (ExpressionReader.resolveFiguredBass()). */
+interface PendingFiguredBass {
+    timestamp: Fraction;
+    placement: PlacementEnum;
+    /** The figures from top to bottom: their texts, and the strokes through their numbers ("" for none). */
+    lines: string[];
+    strokes: string[];
+    /** Whether a figure cannot be written as plain text (a stroke, a plus): words that stand in for the stack leave
+     *  its line out. */
+    special: boolean[];
+    extendStart: boolean;
+    extendStop: boolean;
+}
+
 /** A <pedal type="stop"> read while no pedal was open (ExpressionReader.pendingPedalStop). */
 interface PendingPedalStop {
     measure: SourceMeasure;
@@ -109,6 +124,16 @@ export class ExpressionReader {
     /** Open `<bracket line-type="wavy">` lines by their number. */
     private openWavyBrackets: Map<number, WavyLine> = new Map<number, WavyLine>();
     private openDashes: OpenDashes[] = [];
+    /** The <figured-bass> elements of the measure being read (readFiguredBass()). */
+    private pendingFiguredBass: PendingFiguredBass[] = [];
+    /** The figure whose extension line (<extend type="start">) is open. */
+    private openFigureExtend: UnknownExpression;
+    /** The texts of the prefix and suffix values of a figure; other values are drawn as written. */
+    private static readonly figureSigns: ReadonlyMap<string, string> = new Map([
+        ["sharp", "\u266F"], ["flat", "\u266D"], ["natural", "\u266E"], ["double-sharp", "\u{1D12A}"],
+        ["sharp-sharp", "\u266F\u266F"], ["flat-flat", "\u{1D12B}"], ["plus", "+"]]);
+    /** The suffix values drawn as a stroke through the number. */
+    private static readonly figureStrokeSuffixes: ReadonlySet<string> = new Set(["slash", "back-slash", "vertical"]);
     /** Word expressions of dashesMeasure, the last measure a direction was read in. */
     private wordExpressionsOfMeasure: WordExpressionPosition[] = [];
     private dashesMeasure: SourceMeasure;
@@ -1329,6 +1354,126 @@ export class ExpressionReader {
         this.addWedge(wedgeNode, currentMeasure, inSourceMeasureCurrentFraction);
         // Keep the outer <direction> context for later <direction-type> siblings.
     }
+    /**
+     * Reads a `<figured-bass>`: a stack of figures under a bass note, each with a prefix, a number and a suffix, e.g. a 7
+     * over a raised 5. The figures become a text like the words figures are usually written as (resolveFiguredBass()),
+     * a line for each figure: a sign for the accidental and plus values, the strokes "slash", "back-slash" and "vertical"
+     * drawn through the number and the "plus" after a number drawn as a cross on it (UnknownExpression.figureStrokes).
+     * An `<extend>` draws a line after the figure to the figure with its stop. Same as osmd-dart.
+     * @param timestamp the time of the figures: that of the note that follows them, after the <duration>s of the
+     *                  figures before them over the same note
+     */
+    public readFiguredBass(node: IXmlElement, timestamp: Fraction): void {
+        const figures: PendingFiguredBass = {
+            extendStart: false, extendStop: false, lines: [],
+            placement: this.readPlacement(node) === PlacementEnum.Above ? PlacementEnum.Above : PlacementEnum.Below,
+            special: [], strokes: [], timestamp: timestamp.clone()
+        };
+        for (const figure of node.elements("figure")) {
+            const prefix: string = figure.element("prefix")?.value?.trim() ?? "";
+            const number: string = figure.element("figure-number")?.value?.trim() ?? "";
+            const suffix: string = figure.element("suffix")?.value?.trim() ?? "";
+            // (the "+" of a raised number stays in the text, for its room, and is drawn as the cross on the number)
+            const stroke: string =
+                number && (ExpressionReader.figureStrokeSuffixes.has(suffix) || suffix === "plus") ? suffix : "";
+            const text: string = (ExpressionReader.figureSigns.get(prefix) ?? prefix) + number +
+                (ExpressionReader.figureStrokeSuffixes.has(suffix) ? "" : ExpressionReader.figureSigns.get(suffix) ?? suffix);
+            const extend: string = figure.element("extend")?.attribute("type")?.value;
+            figures.extendStart = figures.extendStart || extend === "start";
+            figures.extendStop = figures.extendStop || extend === "stop";
+            if (text) {
+                figures.lines.push(text);
+                figures.strokes.push(stroke);
+                figures.special.push(stroke !== "" || prefix === "plus" || suffix === "plus");
+            }
+        }
+        this.pendingFiguredBass.push(figures);
+    }
+
+    /**
+     * Makes the texts of the `<figured-bass>` elements read in measure (readFiguredBass()), once its directions are read.
+     * Files that write their figures as words often give a `<figured-bass>` as well where words cannot say it (a raised
+     * 5, a 6 with a stroke), and leave the figure out of the words or write it plain there: "7" over an empty line for
+     * 7 over a raised 5. Such words of the same time and side are the same stack, so the figures take their place
+     * instead of being drawn again beside them: their text becomes that of the figures. Figures without such words are
+     * a text of their own. Called by the InstrumentReader at the end of every measure. Same as osmd-dart.
+     */
+    public resolveFiguredBass(measure: SourceMeasure): void {
+        if (this.pendingFiguredBass.length === 0) {
+            return;
+        }
+        const pending: PendingFiguredBass[] = this.pendingFiguredBass;
+        this.pendingFiguredBass = [];
+        const taken: Set<UnknownExpression> = new Set();
+        for (const figures of pending) {
+            if (figures.extendStop && this.openFigureExtend) {
+                this.openFigureExtend.DashesEndMeasure = measure;
+                this.openFigureExtend.DashesEndTimestamp = figures.timestamp.clone();
+                this.openFigureExtend.DashesLineType = "solid";
+                this.openFigureExtend = undefined;
+            }
+            if (figures.lines.length === 0) {
+                continue;
+            }
+            const text: string = figures.lines.join("\n");
+            let expression: UnknownExpression = this.figureWordsOf(measure, figures, taken);
+            if (expression) {
+                for (const multiExpression of measure.StaffLinkedExpressions[this.globalStaffIndex]) {
+                    for (const entry of multiExpression.EntriesList) {
+                        if (entry.expression === expression) {
+                            entry.label = text;
+                        }
+                    }
+                }
+                expression.Label = text;
+            } else {
+                // (a text of its own, not one with the other words of its time)
+                const multiExpression: MultiExpression = new MultiExpression(measure, figures.timestamp.clone());
+                multiExpression.numberXml = -1;
+                measure.StaffLinkedExpressions[this.globalStaffIndex].push(multiExpression);
+                let textAlignment: TextAlignmentEnum = this.musicSheet.Rules.UnknownExpressionTextAlignment;
+                if (this.musicSheet.Rules.CompactMode) {
+                    textAlignment = TextAlignmentEnum.LeftBottom;
+                }
+                expression = new UnknownExpression(text, figures.placement, textAlignment, this.staffNumber);
+                expression.fontStyle = FontStyles.Regular;
+                expression.parentMeasure = measure;
+                multiExpression.addExpression(expression, "");
+            }
+            taken.add(expression);
+            if (figures.strokes.some(stroke => stroke !== "")) {
+                expression.figureStrokes = figures.strokes;
+            }
+            if (figures.extendStart) {
+                this.openFigureExtend = expression;
+            }
+        }
+    }
+
+    /** The words of measure that stand in for the figures of a `<figured-bass>` (see resolveFiguredBass()): words of
+     *  their time and side whose lines are the figures, or the figures that can be written as plain text. */
+    private figureWordsOf(measure: SourceMeasure, figures: PendingFiguredBass, taken: Set<UnknownExpression>): UnknownExpression {
+        const plain: string[] = figures.lines.filter((_, index) => !figures.special[index]);
+        const same: (a: string[], b: string[]) => boolean =
+            (a, b) => a.length === b.length && a.every((line, index) => line === b[index]);
+        for (const multiExpression of measure.StaffLinkedExpressions[this.globalStaffIndex] ?? []) {
+            if (!multiExpression.Timestamp.Equals(figures.timestamp)) {
+                continue;
+            }
+            for (const expression of multiExpression.UnknownList) {
+                const placement: PlacementEnum = expression.Placement === PlacementEnum.Above ? PlacementEnum.Above : PlacementEnum.Below;
+                if (taken.has(expression) || placement !== figures.placement || expression.DashesWithoutText) {
+                    continue;
+                }
+                const lines: string[] = (expression.Label ?? "").split(/[\n\r]+/g).map(line => line.trim()).filter(line => line !== "");
+                if (same(lines, figures.lines) || plain.length > 0 && same(lines, plain)) {
+                    return expression;
+                }
+            }
+        }
+        return undefined;
+    }
+
     /** Closes the wedges whose stop had an <offset> (see interpretWedge()), once the notes of their measure are read: each ends
      *  under the last staff entry of this staff before the stop, and its StopTimestamp is the stop with its offset.
      *  Called by the InstrumentReader at the end of every measure. Same as osmd-dart. */
