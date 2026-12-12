@@ -502,9 +502,16 @@ export class Formatter {
     }
     // In a dense chord run against a faster voice, taking space back by
     // duration consumes the whole gap after each longer chord. Share the
-    // deficit across the tick contexts' padding instead.
-    const compressPadding = remainingX < 0 && this.voices.length > 1 && contextList.filter(tick =>
-      contextMap[tick].getTickables().some(n => n.keys && n.keys.length > 1)).length >= 12;
+    // deficit across the tick contexts' padding instead. Only a run that
+    // holds columns wider than one head (a second or an accidental) needs
+    // this: plain chords keep the proportional spacing of single heads.
+    const isChord = n => n.keys && n.keys.length > 1;
+    const isWideChord = n => isChord(n) && (
+      (n.keyProps || []).some((key, i) => i > 0 && key.line - n.keyProps[i - 1].line <= 0.5) ||
+      (n.modifiers || []).some(m => m.getCategory && m.getCategory() === 'accidentals'));
+    const ticksWith = test => contextList.filter(tick => contextMap[tick].getTickables().some(test)).length;
+    const compressPadding = remainingX < 0 && this.voices.length > 1 &&
+      ticksWith(isChord) >= 12 && ticksWith(isWideChord) >= 2;
     const leftoverPxPerTick = remainingX / (totalTicks * resolutionMultiplier);
     let spaceAccum = 0;
 
