@@ -16,4 +16,18 @@ export class TechnicalInstruction {
      *   so it's no use setting it there before render.
      */
     public fontFamily: string;
+    /** The finger a fingering changes to on its held note (a finger substitution: MusicXML's following
+     *  `<fingering substitution="yes">`), e.g. "2" for "1 then 2", printed as the two digits under one small arc.
+     *  Undefined for a plain fingering. */
+    public substitution: string;
+
+    /** The fingering as text in one piece: "1-2" for a substitution (drawn beside a note head, without the arc). */
+    public get DisplayValue(): string {
+        return this.substitution ? `${this.value}-${this.substitution}` : this.value;
+    }
+
+    /** Whether the XML places this above or below its note (`placement`, read if EngravingRules.FingeringPositionFromXML). */
+    public get IsPlacedAboveOrBelow(): boolean {
+        return this.placement === PlacementEnum.Above || this.placement === PlacementEnum.Below;
+    }
 }

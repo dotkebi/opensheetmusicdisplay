@@ -189,6 +189,12 @@ export class VexFlowGraphicalSymbolFactory implements IGraphicalSymbolFactory {
             (measure.isTabMeasure && !rules.TabKeySignatureRendered && !rules.TabKeySignatureSpacingAdded)) {
             return;
         }
+        if (!key.PrintObject) {
+            return; // <key print-object="no">, see VexFlowMeasure.addKeyAtBegin()
+        }
+        if (previousKey && !previousKey.PrintObject) {
+            previousKey = undefined;
+        }
         const signature: VexFlowKeySignatureNote = new VexFlowKeySignatureNote(
             VexFlowConverter.keySignature(key), VexFlowConverter.keySignature(previousKey), VexFlowConverter.Clef(clef).type);
         const color: string = rules.DefaultColorMusic || "#000000";

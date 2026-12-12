@@ -1005,6 +1005,7 @@ export abstract class MusicSheetCalculator {
             if (!this.rules.SlurGoesOverMeasureNumbers) { // else the slurs went over the numbers (GraphicalSlur.retryPastMeasureNumbers)
                 this.raiseMeasureNumberOverSlurs(measureNumberLabel, staffLine);
             }
+            this.raiseMeasureNumberOverFingerings(measureNumberLabel, staffLine);
             // and the corresponding SkyLine indices
             let start: number = measureNumberLabel.PositionAndShape.RelativePosition.x;
             let end: number = start - measureNumberLabel.PositionAndShape.BorderLeft + measureNumberLabel.PositionAndShape.BorderRight;
@@ -1067,6 +1068,47 @@ export abstract class MusicSheetCalculator {
         const labelBottom: number = box.RelativePosition.y + box.BorderMarginBottom;
         if (labelBottom > limit) {
             box.RelativePosition = new PointF2D(box.RelativePosition.x, box.RelativePosition.y - (labelBottom - limit));
+        }
+    }
+
+    /**
+     * Measure numbers are placed before the fingerings (calculateMeasureNumberPlacement()), at the measure's start, and the
+     * fingering over the measure's first note (or a string or position sign over it, see calculateFingerings()) is then
+     * placed right beside the number at its height, or in it. The number goes over them: over the fingerings above the staff
+     * within measureNumberInkSide of it, by measureNumberClearance, as over a slur (raiseMeasureNumberOverSlurs()).
+     * A number clear over or under a fingering stays. Same as osmd-dart.
+     */
+    private raiseMeasureNumberOverFingerings(label: GraphicalLabel, staffLine: StaffLine): void {
+        const box: BoundingBox = label.PositionAndShape;
+        const staffX: number = staffLine.PositionAndShape.RelativePosition.x;
+        const side: number = this.measureNumberInkSide;
+        const left: number = box.RelativePosition.x + box.BorderMarginLeft - staffX - side;
+        const right: number = box.RelativePosition.x + box.BorderMarginRight - staffX + side;
+        const clearance: number = MusicSheetCalculator.measureNumberClearance;
+        const fingerings: { top: number, bottom: number }[] = [];
+        for (const measure of staffLine.Measures) {
+            for (const staffEntry of measure.staffEntries) {
+                for (const fingering of staffEntry.FingeringEntries) {
+                    const fingeringBox: BoundingBox = fingering.PositionAndShape;
+                    if (fingeringBox.RelativePosition.x + fingeringBox.BorderRight < left ||
+                        fingeringBox.RelativePosition.x + fingeringBox.BorderLeft > right) {
+                        continue;
+                    }
+                    fingerings.push({
+                        top: fingeringBox.RelativePosition.y + fingeringBox.BorderTop,
+                        bottom: fingeringBox.RelativePosition.y + fingeringBox.BorderBottom,
+                    });
+                }
+            }
+        }
+        // from the staff outward: a number raised over one fingering can come to the one stacked on it
+        fingerings.sort((a, b) => b.bottom - a.bottom);
+        for (const fingering of fingerings) {
+            if (box.RelativePosition.y + box.BorderMarginBottom <= fingering.top - clearance ||
+                box.RelativePosition.y + box.BorderMarginTop >= fingering.bottom + clearance) {
+                continue;
+            }
+            box.RelativePosition = new PointF2D(box.RelativePosition.x, fingering.top - clearance - box.BorderMarginBottom);
         }
     }
 
@@ -6617,6 +6659,7 @@ export abstract class MusicSheetCalculator {
     private keyForGraphicalMeasure(instruction: KeyInstruction, measure: GraphicalMeasure): KeyInstruction {
         // Always start from the source spelling so repeated transposition can return to zero (#1383).
         const key: KeyInstruction = new KeyInstruction(instruction.Parent, instruction.keyTypeOriginal, instruction.Mode);
+        key.PrintObject = instruction.PrintObject;
         const transposeHalftones: number = measure.getTransposedHalftones();
         const transposeCalculator: ITransposeCalculator = this.rules.TransposeCalculator;
         if (transposeHalftones !== 0 && transposeCalculator === undefined) {
@@ -7276,6 +7319,7 @@ export abstract class MusicSheetCalculator {
                             measure.PositionAndShape.RelativePosition.x;
                         const fingerings: TechnicalInstruction[] = [];
                         const thumbPositions: TechnicalInstruction[] = [];
+                        const technicalTexts: TechnicalInstruction[] = [];
                         // the x of each fingering (relative to the staff line, like staffEntryPositionX): the centre of the column of note
                         //   heads its note is drawn in (GraphicalVoiceEntry.noteHeadsCenterX), not the staff entry's x, which is the middle of
                         //   the voice entry reaching the farthest right (e.g. moved aside from another voice's notes, or with a flag). So a
@@ -7283,17 +7327,23 @@ export abstract class MusicSheetCalculator {
                         //   also where a second displaces a note head beside the others.
                         const fingeringPositionsX: Map<TechnicalInstruction, number> = new Map<TechnicalInstruction, number>();
                         for (const voiceEntry of gse.graphicalVoiceEntries) {
-                            if (voiceEntry.parentVoiceEntry.IsGrace) {
-                                continue;
-                            }
+                            // a grace note's fingering is drawn beside its note head (VexFlowMeasure.createFingerings()), unless the
+                            //   XML places it above or below: then it is a label over or under the staff in the grace note's
+                            //   column, like the other notes' fingerings (TechnicalInstruction.IsPlacedAboveOrBelow). Drawn at the
+                            //   head, it stood on the ledger lines of a grace note outside the staff.
+                            const isGrace: boolean = voiceEntry.parentVoiceEntry.IsGrace;
                             const positionX: number = voiceEntry.noteHeadsCenterX === undefined ? staffEntryPositionX :
                                 staffEntryPositionX + voiceEntry.PositionAndShape.RelativePosition.x + voiceEntry.noteHeadsCenterX;
                             // Sibelius: can have multiple fingerings per note, so we need to check voice entry instructions, not note.Fingering
                             for (const instruction of voiceEntry.parentVoiceEntry.TechnicalInstructions) {
-                                if (instruction.type === TechnicalInstructionType.Fingering) {
+                                if (instruction.type === TechnicalInstructionType.Fingering &&
+                                    (!isGrace || instruction.IsPlacedAboveOrBelow)) {
                                     fingerings.push(instruction);
                                     fingeringPositionsX.set(instruction, positionX);
                                 }
+                            }
+                            if (isGrace) {
+                                continue;
                             }
                             // a thumb position sign of a note of the voice entry: one in its column, outside its fingerings
                             //   (placed after them), as osmd_dart
@@ -7308,6 +7358,24 @@ export abstract class MusicSheetCalculator {
                                 thumbPositions.push(thumb);
                                 fingeringPositionsX.set(thumb, positionX);
                             }
+                            // the other-technicals given as text (a string or position: "II", "A", "2ª"), in the note's column
+                            //   like a fingering, outside its fingerings and thumb sign, on the side the XML gives. They were not
+                            //   drawn. As osmd_dart.
+                            for (const note of voiceEntry.notes) {
+                                for (const technical of note.sourceNote.OtherTechnicals) {
+                                    if (!technical.IsText) {
+                                        continue;
+                                    }
+                                    const text: TechnicalInstruction = new TechnicalInstruction();
+                                    text.type = TechnicalInstructionType.Fingering;
+                                    text.value = technical.Text;
+                                    text.placement = technical.Placement === PlacementEnum.Above || technical.Placement === PlacementEnum.Below ?
+                                        technical.Placement : this.getFingeringPlacement(measure, text);
+                                    text.sourceNote = note.sourceNote;
+                                    technicalTexts.push(text);
+                                    fingeringPositionsX.set(text, positionX);
+                                }
+                            }
                             // for (const note of voiceEntry.notes) {
                             //     const sourceNote: Note = note.sourceNote;
                             //     if (sourceNote.Fingering && !sourceNote.IsGraceNote) {
@@ -7319,15 +7387,16 @@ export abstract class MusicSheetCalculator {
                         const placements: PlacementEnum[] = fingerings.map((fingering: TechnicalInstruction) =>
                             this.getFingeringPlacement(measure, fingering));
                         const sides: Set<PlacementEnum> = new Set(placements);
-                        const thumbPlacement: PlacementEnum = thumbPositions[0]?.placement;
-                        if (thumbPositions.length > 0) {
-                            sides.add(thumbPlacement); // also without fingerings on that side
+                        // the signs and texts outside the fingerings of their side: the thumb signs, then the texts
+                        const outside: TechnicalInstruction[] = [...thumbPositions, ...technicalTexts];
+                        for (const mark of outside) {
+                            sides.add(mark.placement); // also without fingerings on that side
                         }
                         for (const placement of sides) {
                             const placed: TechnicalInstruction[] = fingerings.filter((fingering: TechnicalInstruction, index: number) =>
                                 placements[index] === placement);
                             this.placeFingerings(placed, placement, fingeringPositionsX, gse, line,
-                                                 placement === thumbPlacement ? thumbPositions : []);
+                                                 outside.filter((mark: TechnicalInstruction) => mark.placement === placement));
                         }
                     }
                 }
@@ -7340,10 +7409,10 @@ export abstract class MusicSheetCalculator {
      * the notes outward on the sky or bottom line, and adds them to the staff entry's FingeringEntries.
      * @param fingerings the fingerings on that side, in XML order
      * @param positionsX the x of each fingering, relative to the staff line (see calculateFingerings())
-     * @param thumbPositions the thumb position signs on that side, placed after (outside) the fingerings
+     * @param outside the thumb position signs and other-technical texts on that side, placed after (outside) the fingerings
      */
     private placeFingerings(fingerings: TechnicalInstruction[], placement: PlacementEnum, positionsX: Map<TechnicalInstruction, number>,
-                            gse: GraphicalStaffEntry, line: StaffLine, thumbPositions: TechnicalInstruction[] = []): void {
+                            gse: GraphicalStaffEntry, line: StaffLine, outside: TechnicalInstruction[] = []): void {
         const skybottomcalculator: SkyBottomLineCalculator = line.SkyBottomLineCalculator;
         if (fingerings.length > 1) {
             // const isBulkFingering: boolean = fingerings.last().sourceNote === fingerings[0].sourceNote;
@@ -7379,14 +7448,30 @@ export abstract class MusicSheetCalculator {
                 }
             }
         }
-        fingerings.push(...thumbPositions);
+        fingerings.push(...outside);
+        // A grace note's fingering stands beside those of the main notes, in their row ("1 3" under a grace note and its main
+        //   note), not stacked on them: the two columns are close, so the skyline under the one label already holds the other.
+        //   So the grace notes' fingerings are placed first, and are written into the sky/bottom line after the others.
+        //   (Stacked like any fingerings: those of grace notes among themselves, and one right over or under a main note's.)
+        const isOfGraceNote: (fingering: TechnicalInstruction) => boolean =
+            (fingering: TechnicalInstruction) => fingering.sourceNote?.ParentVoiceEntry?.IsGrace === true;
+        const ofMainNotes: TechnicalInstruction[] = fingerings.filter((fingering: TechnicalInstruction) => !isOfGraceNote(fingering));
+        if (ofMainNotes.length < fingerings.length) {
+            const ofGraceNotes: TechnicalInstruction[] = fingerings.filter(isOfGraceNote);
+            fingerings.length = 0;
+            fingerings.push(...ofGraceNotes, ...ofMainNotes);
+        }
+        const besideMainNotes: { start: number, end: number, edge: number }[] = [];
+        const besideMainNotesEdges: number[] = [];
         // the edges (away from the staff) of the fingerings placed so far, as written into the sky/bottom line
         const fingeringEdges: number[] = [];
         for (const fingering of fingerings) {
             const positionX: number = positionsX.get(fingering);
             const alignment: TextAlignmentEnum =
                 placement === PlacementEnum.Above ? TextAlignmentEnum.CenterBottom : TextAlignmentEnum.CenterTop;
-            const label: Label = new Label(fingering.value, alignment);
+            // a finger substitution: the two digits side by side under one small arc ("1 2")
+            const label: Label = new Label(
+                fingering.substitution ? `${fingering.value} ${fingering.substitution}` : fingering.value, alignment);
             const gLabel: GraphicalLabel = new GraphicalLabel(
                 label, this.rules.FingeringTextSize, label.textAlignment, this.rules, line.PositionAndShape);
             gLabel.SVGClass = "osmd-fingering";
@@ -7395,6 +7480,13 @@ export abstract class MusicSheetCalculator {
             }
             // before reading the skyline in the label's margin box: a new label has no borders (a range of no width)
             gLabel.setLabelPositionAndShapeBorders();
+            // the room for the arc over the digits: the label's box reaches that much higher than its text
+            const arcRoom: number = fingering.substitution ? GraphicalLabel.ArcOverRoom : 0;
+            if (arcRoom) {
+                gLabel.ArcOver = true;
+                gLabel.PositionAndShape.BorderTop -= arcRoom;
+                gLabel.PositionAndShape.BorderMarginTop -= arcRoom;
+            }
             if (fingering.value === VexFlowThumbPositionGlyph.LabelText) {
                 // the sign's box, not the text's (it is drawn as a glyph)
                 const box: BoundingBox = gLabel.PositionAndShape;
@@ -7416,9 +7508,22 @@ export abstract class MusicSheetCalculator {
             } else {
                 skybottomFurthest = skybottomcalculator.getBottomLineMaxInRange(marginLeft, marginRight);
             }
+            const labelWidth: number = gLabel.PositionAndShape.BorderRight - gLabel.PositionAndShape.BorderLeft;
+            const besideMainNote: boolean = isOfGraceNote(fingering) &&
+                ofMainNotes.every((other: TechnicalInstruction) => Math.abs(positionsX.get(other) - positionX) >= labelWidth);
+            if (isOfGraceNote(fingering)) {
+                // on the grace notes' fingerings placed before that aren't in the sky/bottom line yet
+                for (const placed of besideMainNotes) {
+                    if (placed.start < marginRight && placed.end > marginLeft) {
+                        skybottomFurthest = placement === PlacementEnum.Above ?
+                            Math.min(skybottomFurthest, placed.edge) : Math.max(skybottomFurthest, placed.edge);
+                    }
+                }
+            }
             // stacked on a fingering placed before (the sky/bottom line under the label is its edge), e.g. in the column of a
             //   chord: at the stacking distance, else at the distance to the notes, like the first fingering of each column
-            const stacked: boolean = fingeringEdges.includes(skybottomFurthest);
+            const stacked: boolean = fingeringEdges.includes(skybottomFurthest) ||
+                isOfGraceNote(fingering) && besideMainNotesEdges.includes(skybottomFurthest);
             let yShift: number = 0;
             if (!stacked) {
                 yShift += this.rules.FingeringOffsetY;
@@ -7430,6 +7535,8 @@ export abstract class MusicSheetCalculator {
             }
             if (placement === PlacementEnum.Above) {
                 yShift *= -1;
+            } else {
+                yShift += arcRoom; // (the text hangs from the label's position: the arc is between it and the notes)
             }
             gLabel.PositionAndShape.RelativePosition.y += skybottomFurthest + yShift;
             gLabel.PositionAndShape.RelativePosition.x = positionX;
@@ -7441,12 +7548,29 @@ export abstract class MusicSheetCalculator {
             const end: number = start - gLabel.PositionAndShape.BorderLeft + gLabel.PositionAndShape.BorderRight;
             if (placement === PlacementEnum.Above) {
                 const top: number = gLabel.PositionAndShape.RelativePosition.y + gLabel.PositionAndShape.BorderTop; // BorderMarginTop too much
-                skybottomcalculator.updateSkyLineInRange(start, end, top);
-                fingeringEdges.push(top);
+                if (besideMainNote) {
+                    besideMainNotes.push({ start, end, edge: top });
+                    besideMainNotesEdges.push(top);
+                } else {
+                    skybottomcalculator.updateSkyLineInRange(start, end, top);
+                    fingeringEdges.push(top);
+                }
             } else if (placement === PlacementEnum.Below) {
                 const bottom: number = gLabel.PositionAndShape.RelativePosition.y + gLabel.PositionAndShape.BorderBottom;
-                skybottomcalculator.updateBottomLineInRange(start, end, bottom);
-                fingeringEdges.push(bottom);
+                if (besideMainNote) {
+                    besideMainNotes.push({ start, end, edge: bottom });
+                    besideMainNotesEdges.push(bottom);
+                } else {
+                    skybottomcalculator.updateBottomLineInRange(start, end, bottom);
+                    fingeringEdges.push(bottom);
+                }
+            }
+        }
+        for (const placed of besideMainNotes) {
+            if (placement === PlacementEnum.Above) {
+                skybottomcalculator.updateSkyLineInRange(placed.start, placed.end, placed.edge);
+            } else {
+                skybottomcalculator.updateBottomLineInRange(placed.start, placed.end, placed.edge);
             }
         }
     }

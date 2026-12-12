@@ -169,8 +169,10 @@ export class ArticulationReader {
    * This method add a Fermata to the currentVoiceEntry.
    * @param xmlNode
    * @param currentVoiceEntry
+   * @param otherNotationNodes the `<other-notation>` elements of the fermata's `<notations>`: an empty pair of
+   *   parentheses among them ("( )", on the fermata's side when it has a placement) puts the fermata in parentheses
    */
-  public addFermata(xmlNode: IXmlElement, currentVoiceEntry: VoiceEntry): void {
+  public addFermata(xmlNode: IXmlElement, currentVoiceEntry: VoiceEntry, otherNotationNodes: IXmlElement[] = []): void {
     // fermata appears as separate tag in XML
     let articulationEnum: ArticulationEnum = ArticulationEnum.fermata;
     if (xmlNode.attributes().length > 0 && xmlNode.attribute("type")) {
@@ -183,7 +185,24 @@ export class ArticulationReader {
       placement = PlacementEnum.Below;
     }
     // add to VoiceEntry
-    currentVoiceEntry.Articulations.push(new Articulation(articulationEnum, placement));
+    const fermata: Articulation = new Articulation(articulationEnum, placement);
+    const isBelow: boolean = articulationEnum === ArticulationEnum.invertedfermata || placement === PlacementEnum.Below;
+    fermata.parentheses = otherNotationNodes.some(node => ArticulationReader.isEmptyParentheses(node, isBelow));
+    currentVoiceEntry.Articulations.push(fermata);
+  }
+
+  /** Whether an `<other-notation>` is an empty pair of parentheses, "( )" (white space between them, e.g. an
+   *  ideographic space as wide as the sign they stand around), for the sign above or below its note. */
+  public static isEmptyParentheses(node: IXmlElement, below: boolean): boolean {
+    if (node.attribute("print-object")?.value === "no" || !/^\(\s*\)$/.test(node.value?.trim() ?? "")) {
+      return false;
+    }
+    const type: string = node.attribute("type")?.value;
+    if (type && type !== "single") {
+      return false;
+    }
+    const placement: string = node.attribute("placement")?.value;
+    return !placement || (placement === "below") === below;
   }
 
   /**
@@ -228,9 +247,18 @@ export class ArticulationReader {
     }
 
     const nodeFingerings: IXmlElement[] = technicalNode.elements("fingering");
+    let lastFingering: TechnicalInstruction;
     for (const nodeFingering of nodeFingerings) {
+      // <fingering substitution="yes">: the finger the fingering before it changes to on the held note. One fingering
+      //   ("1 2" under an arc), not a second one stacked on the first.
+      if (lastFingering && !lastFingering.substitution && nodeFingering.attribute("substitution")?.value === "yes" &&
+          nodeFingering.value?.trim()) {
+        lastFingering.substitution = nodeFingering.value.trim();
+        continue;
+      }
       // if nodeFingerings.length > 1: isBulkFingering = true in MusicSheetCalculator
       const currentTechnicalInstruction: TechnicalInstruction = this.createTechnicalInstruction(nodeFingering, currentNote);
+      lastFingering = currentTechnicalInstruction;
       currentTechnicalInstruction.type = TechnicalInstructionType.Fingering;
       if (!currentNote.Fingering) {
         currentNote.Fingering = currentTechnicalInstruction;

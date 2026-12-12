@@ -796,6 +796,14 @@ export class VexFlowConverter {
                             if (gveNote === note || gveNote.sourceNote.isRest() || !gveNote.sourceNote.isVisible()) {
                                 continue;
                             }
+                            // The cue notes of another voice don't put a full-size rest on its voice's side: they are a guide
+                            //   written small over (or under) the part, not a voice the rest has to be above or below. The rest
+                            //   of voice 1 went over the cue notes' up stems and their beam, far above the staff. It keeps its
+                            //   line, and stavenote.js osmdPlaceRests() still moves it clear of a cue note it would touch.
+                            //   As osmd-dart, which only moves these rests off the notes they touch.
+                            if (gveNote.sourceNote.IsCueNote && !note.sourceNote.IsCueNote) {
+                                continue;
+                            }
                             // A cross-staff note doesn't move the rest towards the staff of its voice (see restMovesTowardsStaffOfVoice()).
                             //   Like in MuseScore, the rest stays at its position then, and VexFlow's StaveNote.format() still moves it
                             //   a line away if it overlaps the note.
@@ -1478,6 +1486,8 @@ export class VexFlowConverter {
                     // an accent or a marcato goes beyond a slur on its side (VexFlowMusicSheetCalculator.layoutFermatasOverSlurs())
                     (vfArt as any).goesOutsideSlurs = true;
                 }
+                // "(𝄐)": an optional fermata, drawn by the patched VexFlow articulation
+                (vfArt as any).parentheses = articulation.parentheses;
                 (vfnote as StaveNote).addModifier(0, vfArt);
                 if (articulationEnum === ArticulationEnum.fermata || articulationEnum === ArticulationEnum.invertedfermata) {
                     VexFlowConverter.stackOutsideOrnament(vfArt, gNote);

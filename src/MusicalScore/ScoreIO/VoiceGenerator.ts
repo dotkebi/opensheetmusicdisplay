@@ -439,7 +439,7 @@ export class VoiceGenerator {
     }
     const fermaNode: IXmlElement = notationNode.element("fermata");
     if (fermaNode) {
-      this.articulationReader.addFermata(fermaNode, currentVoiceEntry);
+      this.articulationReader.addFermata(fermaNode, currentVoiceEntry, notationNode.elements("other-notation"));
     }
     const tecNode: IXmlElement = notationNode.element("technical");
     if (tecNode) {
@@ -486,6 +486,7 @@ export class VoiceGenerator {
     let noteheadShapeXml: string = undefined;
     let noteheadFilledXml: boolean = undefined; // if undefined, the final filled parameter will be calculated from duration
     let noteheadParenthesesXml: boolean = false;
+    let levelParenthesesXml: boolean = false;
     let invalidStepElement: IXmlElement = undefined;
 
     const xmlnodeElementsArr: IXmlElement[] = node.elements();
@@ -599,6 +600,10 @@ export class VoiceGenerator {
             noteheadFilledXml = noteElement.attribute("filled").value === "yes";
           }
           noteheadParenthesesXml = noteElement.attribute("parentheses")?.value === "yes";
+        } else if (noteElement.name === "level") {
+          // the note's editorial <level parentheses="yes">: the note (its accidental and head) in parentheses, like
+          //   <notehead parentheses="yes">. (A <level> inside <notations> belongs to the notations, see addOrnament().)
+          levelParenthesesXml = noteElement.attribute("parentheses")?.value === "yes";
         }
       } catch (ex) {
         log.info("VoiceGenerator.addSingleNote: ", ex);
@@ -672,7 +677,7 @@ export class VoiceGenerator {
     if ((noteheadShapeXml !== undefined && noteheadShapeXml !== "normal") || noteheadFilledXml !== undefined) {
       note.Notehead = new Notehead(note, noteheadShapeXml, noteheadFilledXml);
     } // if normal, leave note head undefined to save processing/runtime
-    note.NoteheadParentheses = noteheadParenthesesXml;
+    note.NoteheadParentheses = noteheadParenthesesXml || levelParenthesesXml;
     if (stemDirectionXml === StemDirectionType.None) {
       stemColorXml = "#00000000";  // just setting this to transparent for now
     }

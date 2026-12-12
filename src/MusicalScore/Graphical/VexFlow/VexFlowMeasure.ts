@@ -340,6 +340,14 @@ export class VexFlowMeasure extends GraphicalMeasure {
         if (this.parentSourceMeasure?.isReducedToMultiRest && !this.rules.MultipleRestMeasureAddKeySignature) {
             return;
         }
+        if (!currentKey.PrintObject) {
+            // <key print-object="no">: the key of the notes, drawn nowhere (not at its change, not at a system's start),
+            //   e.g. of an example without a key signature.
+            return;
+        }
+        if (previousKey && !previousKey.PrintObject) {
+            previousKey = undefined; // nothing of a hidden key was drawn that naturals would cancel
+        }
         if (currentClef) {
             // VexFlow places the accidentals by the stave's clef. Without a clef at its begin, the stave keeps VexFlow's default
             //   treble clef (e.g. the courtesy key in an extra measure at a system end), or the clef resetLayout() took from
@@ -3642,6 +3650,10 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 continue;
             }
             fingeringIndex++; // 0 for first fingering
+            if (voiceEntry.parentVoiceEntry.IsGrace && fingering.IsPlacedAboveOrBelow &&
+                this.rules.FingeringPosition !== PlacementEnum.Left && this.rules.FingeringPosition !== PlacementEnum.Right) {
+                continue; // a label over or under the staff, see MusicSheetCalculator.calculateFingerings()
+            }
             let fingeringPosition: PlacementEnum = this.rules.FingeringPosition;
             //currently only relevant for grace notes, because we create other fingerings above/below in MusicSheetCalculator.createFingerings
             if (this.rules.FingeringPositionGrace === PlacementEnum.AboveOrBelow) {
@@ -3686,7 +3698,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     }
             }
 
-            const fretFinger: VF.FretHandFinger = new VF.FretHandFinger(fingering.value);
+            const fretFinger: VF.FretHandFinger = new VF.FretHandFinger(fingering.DisplayValue);
             VexFlowConverter.setVexFlowTextFontFamily((fretFinger as any).font, this.rules);
             fretFinger.setPosition(modifierPosition);
             fretFinger.setOffsetX(offsetX);

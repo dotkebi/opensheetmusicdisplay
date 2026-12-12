@@ -9,9 +9,10 @@ export enum KeyboardHand {
 /**
  * A MusicXML `<technical><other-technical>` of a note: a technical indication without its own MusicXML element,
  * named by its SMuFL glyph (`smufl` attribute) and/or given as text.
- * Only the keyboard hand brackets (SMuFL keyboardPlayWithLH, keyboardPlayWithRH, GraphicalKeyboardHandBracket) and the
- * thumb position (stringsThumbPosition, VexFlowThumbPositionGlyph) are drawn. The others are kept in the model, so they
- * aren't lost, but not drawn.
+ * The keyboard hand brackets (SMuFL keyboardPlayWithLH, keyboardPlayWithRH, GraphicalKeyboardHandBracket) and the
+ * thumb position (stringsThumbPosition, VexFlowThumbPositionGlyph) are drawn as their signs, one given as text (IsText:
+ * a string or position like "II", "A", "2ª", a "+") as that text, outside the note's fingerings. One with only a SMuFL
+ * name that isn't one of these is kept in the model, so it isn't lost, but not drawn.
  */
 export class OtherTechnical {
     constructor(smufl: string, text: string, placement: PlacementEnum) {
@@ -32,6 +33,11 @@ export class OtherTechnical {
     /** Whether this is the thumb position sign. */
     public get IsThumbPosition(): boolean {
         return this.Smufl === OtherTechnical.ThumbPosition;
+    }
+
+    /** Whether this is drawn as its text: it has one, and isn't one of the signs drawn as a glyph or bracket. */
+    public get IsText(): boolean {
+        return this.Text !== "" && !this.IsThumbPosition && this.KeyboardHand === undefined;
     }
 
     /** The hand of a keyboard hand bracket, undefined for other indications.
