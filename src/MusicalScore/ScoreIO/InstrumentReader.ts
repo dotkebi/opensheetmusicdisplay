@@ -1564,6 +1564,9 @@ export class InstrumentReader {
           continue;
         }
         const keyInstruction: KeyInstruction = new KeyInstruction(undefined, key, keyEnum);
+        if (keyElement.attribute("print-object")?.value === "no") {
+          keyInstruction.PrintObject = false; // the key of the notes (their accidentals), but drawn nowhere
+        }
         if (currentFraction.RealValue > 0) {
           if (!this.activeKeysHaveBeenInitialized[staffIndex]) {
             this.createDefaultKeyInstruction(staffIndex);

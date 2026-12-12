@@ -6617,6 +6617,7 @@ export abstract class MusicSheetCalculator {
     private keyForGraphicalMeasure(instruction: KeyInstruction, measure: GraphicalMeasure): KeyInstruction {
         // Always start from the source spelling so repeated transposition can return to zero (#1383).
         const key: KeyInstruction = new KeyInstruction(instruction.Parent, instruction.keyTypeOriginal, instruction.Mode);
+        key.PrintObject = instruction.PrintObject;
         const transposeHalftones: number = measure.getTransposedHalftones();
         const transposeCalculator: ITransposeCalculator = this.rules.TransposeCalculator;
         if (transposeHalftones !== 0 && transposeCalculator === undefined) {
