@@ -503,7 +503,7 @@ export class Formatter {
     // In a dense chord run against a faster voice, taking space back by
     // duration consumes the whole gap after each longer chord. Share the
     // deficit across the tick contexts' padding instead.
-    const compressPadding = remainingX < 0 && contextList.filter(tick =>
+    const compressPadding = remainingX < 0 && this.voices.length > 1 && contextList.filter(tick =>
       contextMap[tick].getTickables().some(n => n.keys && n.keys.length > 1)).length >= 12;
     const leftoverPxPerTick = remainingX / (totalTicks * resolutionMultiplier);
     let spaceAccum = 0;

@@ -805,7 +805,8 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       }
       // Repeated chord columns require room for displaced heads, ledger ends and printed accidentals
       // even when a finer subdivision in another staff drives the formatter.
-      if (chords >= 12 && chords * 2 >= measure.staffEntries.length) {
+      if (chords >= 12 && chords * 2 >= measure.staffEntries.length &&
+          (measures.length > 1 || measureAccidentals >= 2)) {
         chordRunWidth = Math.max(chordRunWidth, 3.25 * chords + measureAccidentals);
       }
       // TODO the if is a TEMP change to show pure diff for pickup measures, should be done for all measures, but increases spacing
