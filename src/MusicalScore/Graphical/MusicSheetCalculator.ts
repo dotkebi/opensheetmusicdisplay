@@ -7276,6 +7276,7 @@ export abstract class MusicSheetCalculator {
                             measure.PositionAndShape.RelativePosition.x;
                         const fingerings: TechnicalInstruction[] = [];
                         const thumbPositions: TechnicalInstruction[] = [];
+                        const technicalTexts: TechnicalInstruction[] = [];
                         // the x of each fingering (relative to the staff line, like staffEntryPositionX): the centre of the column of note
                         //   heads its note is drawn in (GraphicalVoiceEntry.noteHeadsCenterX), not the staff entry's x, which is the middle of
                         //   the voice entry reaching the farthest right (e.g. moved aside from another voice's notes, or with a flag). So a
@@ -7308,6 +7309,24 @@ export abstract class MusicSheetCalculator {
                                 thumbPositions.push(thumb);
                                 fingeringPositionsX.set(thumb, positionX);
                             }
+                            // the other-technicals given as text (a string or position: "II", "A", "2ª"), in the note's column
+                            //   like a fingering, outside its fingerings and thumb sign, on the side the XML gives. They were not
+                            //   drawn. As osmd_dart.
+                            for (const note of voiceEntry.notes) {
+                                for (const technical of note.sourceNote.OtherTechnicals) {
+                                    if (!technical.IsText) {
+                                        continue;
+                                    }
+                                    const text: TechnicalInstruction = new TechnicalInstruction();
+                                    text.type = TechnicalInstructionType.Fingering;
+                                    text.value = technical.Text;
+                                    text.placement = technical.Placement === PlacementEnum.Above || technical.Placement === PlacementEnum.Below ?
+                                        technical.Placement : this.getFingeringPlacement(measure, text);
+                                    text.sourceNote = note.sourceNote;
+                                    technicalTexts.push(text);
+                                    fingeringPositionsX.set(text, positionX);
+                                }
+                            }
                             // for (const note of voiceEntry.notes) {
                             //     const sourceNote: Note = note.sourceNote;
                             //     if (sourceNote.Fingering && !sourceNote.IsGraceNote) {
@@ -7319,15 +7338,16 @@ export abstract class MusicSheetCalculator {
                         const placements: PlacementEnum[] = fingerings.map((fingering: TechnicalInstruction) =>
                             this.getFingeringPlacement(measure, fingering));
                         const sides: Set<PlacementEnum> = new Set(placements);
-                        const thumbPlacement: PlacementEnum = thumbPositions[0]?.placement;
-                        if (thumbPositions.length > 0) {
-                            sides.add(thumbPlacement); // also without fingerings on that side
+                        // the signs and texts outside the fingerings of their side: the thumb signs, then the texts
+                        const outside: TechnicalInstruction[] = [...thumbPositions, ...technicalTexts];
+                        for (const mark of outside) {
+                            sides.add(mark.placement); // also without fingerings on that side
                         }
                         for (const placement of sides) {
                             const placed: TechnicalInstruction[] = fingerings.filter((fingering: TechnicalInstruction, index: number) =>
                                 placements[index] === placement);
                             this.placeFingerings(placed, placement, fingeringPositionsX, gse, line,
-                                                 placement === thumbPlacement ? thumbPositions : []);
+                                                 outside.filter((mark: TechnicalInstruction) => mark.placement === placement));
                         }
                     }
                 }
@@ -7340,10 +7360,10 @@ export abstract class MusicSheetCalculator {
      * the notes outward on the sky or bottom line, and adds them to the staff entry's FingeringEntries.
      * @param fingerings the fingerings on that side, in XML order
      * @param positionsX the x of each fingering, relative to the staff line (see calculateFingerings())
-     * @param thumbPositions the thumb position signs on that side, placed after (outside) the fingerings
+     * @param outside the thumb position signs and other-technical texts on that side, placed after (outside) the fingerings
      */
     private placeFingerings(fingerings: TechnicalInstruction[], placement: PlacementEnum, positionsX: Map<TechnicalInstruction, number>,
-                            gse: GraphicalStaffEntry, line: StaffLine, thumbPositions: TechnicalInstruction[] = []): void {
+                            gse: GraphicalStaffEntry, line: StaffLine, outside: TechnicalInstruction[] = []): void {
         const skybottomcalculator: SkyBottomLineCalculator = line.SkyBottomLineCalculator;
         if (fingerings.length > 1) {
             // const isBulkFingering: boolean = fingerings.last().sourceNote === fingerings[0].sourceNote;
@@ -7379,7 +7399,7 @@ export abstract class MusicSheetCalculator {
                 }
             }
         }
-        fingerings.push(...thumbPositions);
+        fingerings.push(...outside);
         // the edges (away from the staff) of the fingerings placed so far, as written into the sky/bottom line
         const fingeringEdges: number[] = [];
         for (const fingering of fingerings) {
