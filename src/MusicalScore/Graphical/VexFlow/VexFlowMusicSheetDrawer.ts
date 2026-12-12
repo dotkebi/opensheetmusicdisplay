@@ -1974,6 +1974,20 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
             } else {
                 node.appendChild(newNode);
             }
+            const figureStroke: string = graphicalLabel.FigureStrokes?.[i];
+            if (figureStroke) {
+                // a figured bass figure with a stroke through its number (a raised 6: a 6 with a stroke through its top)
+                const stroke: [PointF2D, PointF2D] = VexFlowMusicSheetDrawer.figureStrokeLine(
+                    figureStroke, currLine.text, linePosition.x, linePosition.y + fontHeightInPixel, height,
+                    (part: string) => this.textMeasurer.computeTextWidthToHeightRatio(part, font, fontStyle, fontFamily) * height);
+                if (stroke) {
+                    const strokeNode: Node = this.backend.renderLine(
+                        stroke[0], stroke[1], color ?? "#000000", height * VexFlowMusicSheetDrawer.figureStrokeWidth);
+                    if (node && strokeNode) {
+                        node.appendChild(strokeNode);
+                    }
+                }
+            }
             screenPosition.y = screenPosition.y + fontHeightInPixel;
             if (graphicalLabel.TextLines.length > 1) {
                 screenPosition.y += this.rules.SpacingBetweenTextLines;
@@ -2016,6 +2030,45 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
         }
         // font currently unused, replaced by fontFamily
         return node; // alternatively, return Node[] and refactor annotationElementMap to handle node array instead of single node
+    }
+
+    /** The width of the stroke through the number of a figured bass figure, in text heights. */
+    public static readonly figureStrokeWidth: number = 0.065;
+
+    /**
+     * The stroke through the number of a figured bass figure (GraphicalLabel.FigureStrokes): its two ends, or undefined
+     * if the text has no number. The stroke goes through the part of the number it is printed through: across the top
+     * of a 6 (the raised sixth; down to the right, so that it crosses the stem of the 6 instead of lying along it),
+     * across the tail of a 9, down through the bar of a 7; through the middle of other numbers. Same as osmd-dart.
+     * @param text the line of the figure, e.g. "6" or "\u266F6"
+     * @param left where the text starts
+     * @param baseline the baseline of the text
+     * @param height the height of the text (its font size)
+     * @param widthOf the width of a part of the text
+     */
+    public static figureStrokeLine(stroke: string, text: string, left: number, baseline: number, height: number,
+                                   widthOf: (part: string) => number): [PointF2D, PointF2D] {
+        const number: RegExpExecArray = /\d+/.exec(text);
+        if (!number) {
+            return undefined;
+        }
+        const x: number = left + (number.index > 0 ? widthOf(text.substring(0, number.index)) : 0);
+        const width: number = widthOf(number[0]);
+        // (lining figures are about two thirds of the font size high)
+        const digit: number = height * 0.66;
+        // the ends of the stroke: across the width of the number from its left, up the height of a digit from the baseline
+        let ends: [number, number, number, number];
+        if (stroke === "slash") {
+            ends = number[0] === "6" ? [0.0, 1.1, 1.1, 0.66] : [-0.15, 0.22, 1.15, 0.82];
+        } else if (stroke === "back-slash") {
+            ends = number[0] === "9" ? [-0.05, 0.36, 0.95, -0.1] : [-0.15, 0.82, 1.15, 0.22];
+        } else if (stroke === "vertical") {
+            ends = number[0] === "7" ? [0.3, 1.2, 0.3, 0.78] : [0.5, 1.2, 0.5, 0.78];
+        } else {
+            return undefined;
+        }
+        return [new PointF2D(x + ends[0] * width, baseline - ends[1] * digit),
+                new PointF2D(x + ends[2] * width, baseline - ends[3] * digit)];
     }
 
     /** The VexFlow durations of the notes of the Unicode Musical Symbols block (U+1D15D-U+1D164) that ExpressionReader gives
