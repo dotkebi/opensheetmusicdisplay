@@ -677,6 +677,14 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
   //    }
   //}
 
+  /** Whether the chord holds two heads a second apart: one of them is drawn on the other side of the stem,
+   *  so the column is two heads wide. */
+  private static chordHasSecond(gve: VexFlowVoiceEntry): boolean {
+    const keyProps: { line: number }[] = (gve.vfStaveNote as any)?.getKeyProps?.() ?? [];
+    const lines: number[] = keyProps.map(key => key.line).sort((x, y) => x - y);
+    return lines.some((line, i) => i > 0 && line - lines[i - 1] <= 0.5);
+  }
+
   /**
    * Calculates the x layout of the staff entries within the staff measures belonging to one source measure.
    * All staff entries are x-aligned throughout all vertically aligned staff measures.
@@ -776,6 +784,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       }
       let measureAccidentals: number = 0;
       let chords: number = 0;
+      let secondChords: number = 0;
       let graces: number = 0;
       const cueVoices: Set<number> = new Set();
       for (const entry of measure.staffEntries) {
@@ -790,23 +799,26 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       for (const staffEntry of measure.staffEntries) {
         measureAccidentals += (staffEntry as VexFlowStaffEntry).setMaxAccidentals();
         if (cueVoices.size === 1) {
-          const voices: VexFlowVoiceEntry[] = (staffEntry.graphicalVoiceEntries as VexFlowVoiceEntry[])
+          const single: VexFlowVoiceEntry[] = (staffEntry.graphicalVoiceEntries as VexFlowVoiceEntry[])
             .filter(v => !v.parentVoiceEntry.IsGrace && v.notes.length === 1 && v.notes[0].sourceNote.PrintObject);
-          const cue: VexFlowVoiceEntry = voices.find(v => cueVoices.has(v.parentVoiceEntry.ParentVoice.VoiceId));
-          const main: VexFlowVoiceEntry = voices.find(v => v !== cue);
-          if (voices.length === 2 && cue && !main.notes[0].sourceNote.isRest() &&
+          const cue: VexFlowVoiceEntry = single.find(v => cueVoices.has(v.parentVoiceEntry.ParentVoice.VoiceId));
+          const main: VexFlowVoiceEntry = single.find(v => v !== cue);
+          if (single.length === 2 && cue && !main.notes[0].sourceNote.isRest() &&
               (cue.notes[0].sourceNote.IsCueNote || cue.notes[0].sourceNote.isRest())) {
             cuePairs.push([cue, main]);
           }
         }
-        if (staffEntry.graphicalVoiceEntries.some(gve => !gve.parentVoiceEntry.IsGrace && gve.notes.length > 1)) {
+        const chordEntries: VexFlowVoiceEntry[] = (staffEntry.graphicalVoiceEntries as VexFlowVoiceEntry[])
+          .filter(gve => !gve.parentVoiceEntry.IsGrace && gve.notes.length > 1);
+        if (chordEntries.length) {
           chords++;
+          if (chordEntries.some(gve => VexFlowMusicSheetCalculator.chordHasSecond(gve))) { secondChords++; }
         }
       }
-      // Repeated chord columns require room for displaced heads, ledger ends and printed accidentals
-      // even when a finer subdivision in another staff drives the formatter.
-      if (chords >= 12 && chords * 2 >= measure.staffEntries.length &&
-          (measures.length > 1 || measureAccidentals >= 2)) {
+      // A run of plain chords fits at the spacing of single heads. Only a run that holds columns wider than one head
+      // (a second, whose upper head sits beside the stem, or a printed accidental) needs the extra room,
+      // on however many staves the system has.
+      if (chords >= 12 && chords * 2 >= measure.staffEntries.length && secondChords + measureAccidentals >= 2) {
         chordRunWidth = Math.max(chordRunWidth, 3.25 * chords + measureAccidentals);
       }
       // TODO the if is a TEMP change to show pure diff for pickup measures, should be done for all measures, but increases spacing
