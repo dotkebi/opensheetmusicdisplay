@@ -1005,6 +1005,7 @@ export abstract class MusicSheetCalculator {
             if (!this.rules.SlurGoesOverMeasureNumbers) { // else the slurs went over the numbers (GraphicalSlur.retryPastMeasureNumbers)
                 this.raiseMeasureNumberOverSlurs(measureNumberLabel, staffLine);
             }
+            this.raiseMeasureNumberOverFingerings(measureNumberLabel, staffLine);
             // and the corresponding SkyLine indices
             let start: number = measureNumberLabel.PositionAndShape.RelativePosition.x;
             let end: number = start - measureNumberLabel.PositionAndShape.BorderLeft + measureNumberLabel.PositionAndShape.BorderRight;
@@ -1067,6 +1068,47 @@ export abstract class MusicSheetCalculator {
         const labelBottom: number = box.RelativePosition.y + box.BorderMarginBottom;
         if (labelBottom > limit) {
             box.RelativePosition = new PointF2D(box.RelativePosition.x, box.RelativePosition.y - (labelBottom - limit));
+        }
+    }
+
+    /**
+     * Measure numbers are placed before the fingerings (calculateMeasureNumberPlacement()), at the measure's start, and the
+     * fingering over the measure's first note (or a string or position sign over it, see calculateFingerings()) is then
+     * placed right beside the number at its height, or in it. The number goes over them: over the fingerings above the staff
+     * within measureNumberInkSide of it, by measureNumberClearance, as over a slur (raiseMeasureNumberOverSlurs()).
+     * A number clear over or under a fingering stays. Same as osmd-dart.
+     */
+    private raiseMeasureNumberOverFingerings(label: GraphicalLabel, staffLine: StaffLine): void {
+        const box: BoundingBox = label.PositionAndShape;
+        const staffX: number = staffLine.PositionAndShape.RelativePosition.x;
+        const side: number = this.measureNumberInkSide;
+        const left: number = box.RelativePosition.x + box.BorderMarginLeft - staffX - side;
+        const right: number = box.RelativePosition.x + box.BorderMarginRight - staffX + side;
+        const clearance: number = MusicSheetCalculator.measureNumberClearance;
+        const fingerings: { top: number, bottom: number }[] = [];
+        for (const measure of staffLine.Measures) {
+            for (const staffEntry of measure.staffEntries) {
+                for (const fingering of staffEntry.FingeringEntries) {
+                    const fingeringBox: BoundingBox = fingering.PositionAndShape;
+                    if (fingeringBox.RelativePosition.x + fingeringBox.BorderRight < left ||
+                        fingeringBox.RelativePosition.x + fingeringBox.BorderLeft > right) {
+                        continue;
+                    }
+                    fingerings.push({
+                        top: fingeringBox.RelativePosition.y + fingeringBox.BorderTop,
+                        bottom: fingeringBox.RelativePosition.y + fingeringBox.BorderBottom,
+                    });
+                }
+            }
+        }
+        // from the staff outward: a number raised over one fingering can come to the one stacked on it
+        fingerings.sort((a, b) => b.bottom - a.bottom);
+        for (const fingering of fingerings) {
+            if (box.RelativePosition.y + box.BorderMarginBottom <= fingering.top - clearance ||
+                box.RelativePosition.y + box.BorderMarginTop >= fingering.bottom + clearance) {
+                continue;
+            }
+            box.RelativePosition = new PointF2D(box.RelativePosition.x, fingering.top - clearance - box.BorderMarginBottom);
         }
     }
 
