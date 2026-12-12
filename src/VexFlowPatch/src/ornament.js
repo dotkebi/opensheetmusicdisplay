@@ -56,8 +56,8 @@ function createAccidentalGlyph(accids, scale, spacing) {
 //   editorial ornament, <notations><level parentheses|bracket="yes"/>: "(tr)", "[tr]" (Vivaldi, Op. 44 No. 11 I m72;
 //   Dittersdorf, Double Bass Concerto in D, flutes m55). In staff spaces: 0.25 from the glyph, 0.15 beyond its top and
 //   bottom, a bracket's hooks and a parenthesis' bow 0.3 deep, lines 0.12 wide. Same geometry as osmd_dart
-//   (VexFlowAboveOrnament.drawLevelEnclosure).
-function drawLevelEnclosure(ctx, kind, left, top, right, bottom, space) {
+//   (VexFlowAboveOrnament.drawLevelEnclosure). Also around a fermata in parentheses (articulation.js).
+export function drawLevelEnclosure(ctx, kind, left, top, right, bottom, space) {
   const gap = 0.25 * space;
   const depth = 0.3 * space;
   const t = top - 0.15 * space;

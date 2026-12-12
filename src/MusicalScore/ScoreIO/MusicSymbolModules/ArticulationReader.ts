@@ -169,8 +169,10 @@ export class ArticulationReader {
    * This method add a Fermata to the currentVoiceEntry.
    * @param xmlNode
    * @param currentVoiceEntry
+   * @param otherNotationNodes the `<other-notation>` elements of the fermata's `<notations>`: an empty pair of
+   *   parentheses among them ("( )", on the fermata's side when it has a placement) puts the fermata in parentheses
    */
-  public addFermata(xmlNode: IXmlElement, currentVoiceEntry: VoiceEntry): void {
+  public addFermata(xmlNode: IXmlElement, currentVoiceEntry: VoiceEntry, otherNotationNodes: IXmlElement[] = []): void {
     // fermata appears as separate tag in XML
     let articulationEnum: ArticulationEnum = ArticulationEnum.fermata;
     if (xmlNode.attributes().length > 0 && xmlNode.attribute("type")) {
@@ -183,7 +185,24 @@ export class ArticulationReader {
       placement = PlacementEnum.Below;
     }
     // add to VoiceEntry
-    currentVoiceEntry.Articulations.push(new Articulation(articulationEnum, placement));
+    const fermata: Articulation = new Articulation(articulationEnum, placement);
+    const isBelow: boolean = articulationEnum === ArticulationEnum.invertedfermata || placement === PlacementEnum.Below;
+    fermata.parentheses = otherNotationNodes.some(node => ArticulationReader.isEmptyParentheses(node, isBelow));
+    currentVoiceEntry.Articulations.push(fermata);
+  }
+
+  /** Whether an `<other-notation>` is an empty pair of parentheses, "( )" (white space between them, e.g. an
+   *  ideographic space as wide as the sign they stand around), for the sign above or below its note. */
+  public static isEmptyParentheses(node: IXmlElement, below: boolean): boolean {
+    if (node.attribute("print-object")?.value === "no" || !/^\(\s*\)$/.test(node.value?.trim() ?? "")) {
+      return false;
+    }
+    const type: string = node.attribute("type")?.value;
+    if (type && type !== "single") {
+      return false;
+    }
+    const placement: string = node.attribute("placement")?.value;
+    return !placement || (placement === "below") === below;
   }
 
   /**

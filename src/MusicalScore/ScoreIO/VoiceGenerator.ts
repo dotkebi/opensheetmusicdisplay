@@ -439,7 +439,7 @@ export class VoiceGenerator {
     }
     const fermaNode: IXmlElement = notationNode.element("fermata");
     if (fermaNode) {
-      this.articulationReader.addFermata(fermaNode, currentVoiceEntry);
+      this.articulationReader.addFermata(fermaNode, currentVoiceEntry, notationNode.elements("other-notation"));
     }
     const tecNode: IXmlElement = notationNode.element("technical");
     if (tecNode) {

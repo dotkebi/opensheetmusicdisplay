@@ -15,6 +15,7 @@ import { Modifier } from './modifier';
 import { Glyph } from './glyph';
 import { Stem } from './stem';
 import { TickContext } from './tickcontext';
+import { drawLevelEnclosure } from './ornament';
 
 // To enable logging for this class. Set `Vex.Flow.Articulation.DEBUG` to `true`.
 function L(...args) { if (Articulation.DEBUG) Vex.L('Vex.Flow.Articulation', args); }
@@ -210,8 +211,9 @@ export class Articulation extends Modifier {
         state.text_line += getIncrement(articulation, state.text_line, BELOW);
       });
 
+    // VexFlowPatch: (a fermata in parentheses is wider by them, 0.61 staff spaces on each side, see drawParentheses())
     const width = articulations
-      .map(articulation => articulation.getWidth())
+      .map(articulation => articulation.getWidth() + (articulation.parentheses ? 12.2 : 0))
       .reduce((maxWidth, articWidth) => Math.max(articWidth, maxWidth));
 
     state.left_shift += width / 2;
@@ -307,7 +309,21 @@ export class Articulation extends Modifier {
       right: x + width / 2,
       bottom: above ? edge : edge + height,
     };
+    this.drawParentheses(ctx);
     return this.drawnInk;
+  }
+
+  // VexFlowPatch: "(𝄐)": the parentheses of an optional fermata (`parentheses`, OSMD's Articulation.parentheses) around
+  //   the ink it was just drawn with, like an editorial ornament's "(tr)" (ornament.js drawLevelEnclosure()). drawnInk
+  //   becomes the ink with them (in staff spaces: the gap 0.25, the line half 0.06, and 0.15 beyond top and bottom).
+  drawParentheses(ctx) {
+    if (!this.parentheses || !this.drawnInk || !this.note) return;
+    const space = this.note.getStave().getSpacingBetweenLines();
+    const { left, top, right, bottom } = this.drawnInk;
+    drawLevelEnclosure(ctx, 'parentheses', left, top, right, bottom, space);
+    this.parenthesesInk = {
+      left: left - 0.31 * space, top: top - 0.15 * space, right: right + 0.31 * space, bottom: bottom + 0.15 * space,
+    };
   }
 
   // VexFlowPatch: the top of the articulation's ink, in staff spaces from its stave's top line, as draw() would put it
@@ -475,6 +491,7 @@ export class Articulation extends Modifier {
     const { width, height } = glyph.getMetrics();
     const top = this.renderCentred ? y - height / 2 : position === ABOVE ? y - height : y;
     this.drawnInk = { left: x - width / 2, top, right: x + width / 2, bottom: top + height };
+    this.drawParentheses(ctx);
     // VexFlowPatch: a fermata's ink without its raise over a slur, relative to the stave's left and top line (see
     //   VexFlowMeasure.FermataInk)
     //   An accent or a marcato (goesOutsideSlurs, VexFlowConverter) records it above or below its note, to go beyond a

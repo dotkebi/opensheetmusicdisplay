@@ -9,6 +9,9 @@ export class Articulation {
     public breathMark: BreathMarkValue = BreathMarkValue.comma;
     /** False for an articulation of a `<notations print-object="no">`: played, not drawn. */
     public printObject: boolean = true;
+    /** A fermata printed in parentheses (an optional fermata): its `<notations>` has an `<other-notation>` that is
+     *  an empty pair of parentheses, see ArticulationReader.addFermata(). */
+    public parentheses: boolean = false;
 
     constructor(articulationEnum: ArticulationEnum, placement: PlacementEnum) {
         this.articulationEnum = articulationEnum;
@@ -17,7 +20,8 @@ export class Articulation {
 
     public Equals(otherArticulation: Articulation): boolean {
         return otherArticulation.articulationEnum === this.articulationEnum && otherArticulation.placement === this.placement &&
-            otherArticulation.breathMark === this.breathMark && otherArticulation.printObject === this.printObject;
+            otherArticulation.breathMark === this.breathMark && otherArticulation.printObject === this.printObject &&
+            otherArticulation.parentheses === this.parentheses;
     }
 }
 

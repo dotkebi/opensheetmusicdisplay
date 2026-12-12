@@ -1486,6 +1486,8 @@ export class VexFlowConverter {
                     // an accent or a marcato goes beyond a slur on its side (VexFlowMusicSheetCalculator.layoutFermatasOverSlurs())
                     (vfArt as any).goesOutsideSlurs = true;
                 }
+                // "(𝄐)": an optional fermata, drawn by the patched VexFlow articulation
+                (vfArt as any).parentheses = articulation.parentheses;
                 (vfnote as StaveNote).addModifier(0, vfArt);
                 if (articulationEnum === ArticulationEnum.fermata || articulationEnum === ArticulationEnum.invertedfermata) {
                     VexFlowConverter.stackOutsideOrnament(vfArt, gNote);
