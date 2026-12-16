@@ -247,7 +247,9 @@ export class ExpressionReader {
         if (this.placement === PlacementEnum.NotYetDefined) {
             if (currentInstrument.Staves.length > 1) {
                 this.placement = PlacementEnum.Below;
-            } else if (currentInstrument.HasLyrics) {
+            } else if (currentInstrument.HasLyrics || currentInstrument.LyricsInPart) {
+                // a sung part has its lyrics below the staff: above, also before its first lyric is read ("dolcissimo" before
+                //   the singer's first note was drawn under the staff, above the lyrics)
                 this.placement = PlacementEnum.Above;
                  } else { this.placement = PlacementEnum.Below; }
         }

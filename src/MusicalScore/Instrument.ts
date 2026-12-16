@@ -29,6 +29,10 @@ export class Instrument extends InstrumentalGroup {
     private idString: string;
     private id: number;
     private hasLyrics: boolean = false;
+    /** Whether a note of this instrument's MusicXML part has a `<lyric>`, known before the part is read (InstrumentReader sets
+     *  it; HasLyrics is set at the first lyric read). An expression without placement goes above the staff of a sung part, also
+     *  before its first lyric, see ExpressionReader.readExpressionParameters(). As osmd_dart. */
+    public LyricsInPart: boolean = false;
     private hasChordSymbols: boolean = false;
     private playbackTranspose: number;
 
