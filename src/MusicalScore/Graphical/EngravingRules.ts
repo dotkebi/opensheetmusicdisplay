@@ -432,6 +432,10 @@ export class EngravingRules {
     public GlissandoStafflineStartYDistanceToNote: number;
     public GlissandoStafflineEndOffset: number;
     public GlissandoDefaultWidth: number;
+    /** Extra space right of a note that starts a glissando or slide (VexFlow paddingRight, as for long lyrics), so that
+     *  the line between the two heads stays visible where the notes stand close: without it, a slide between two close
+     *  eighths was covered by the heads (Couperin, Concerts royaux II Echos m52). Same rule as osmd-dart. */
+    public GlissandoStartNotePaddingRight: number;
     /** Diameter of the dots of a dotted voice leading guide, and line width of a dashed or solid one. */
     public VoiceLeadingGuideLineWidth: number;
     /** Distance between the centers of two dots of a dotted voice leading guide. */
@@ -1150,6 +1154,7 @@ export class EngravingRules {
         this.GlissandoStafflineStartYDistanceToNote = 0.8; // just crossing the line above/below end note. should be similar to tab slide angle.
         this.GlissandoStafflineEndOffset = 1;
         this.GlissandoDefaultWidth = 0.1;
+        this.GlissandoStartNotePaddingRight = 1.5;
         this.TabSlideLineDashDashed = [4, 3];
         this.TabSlideLineDashDotted = [1, 2];
 

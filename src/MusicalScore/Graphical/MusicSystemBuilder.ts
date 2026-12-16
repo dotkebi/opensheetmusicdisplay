@@ -1065,7 +1065,9 @@ export class MusicSystemBuilder {
             }
             const isSystemStartMeasure: boolean = this.currentSystemParams.IsSystemStartMeasure();
             if (this.previousMeasureEndsLineRepetition() && !isSystemStartMeasure) {
-                return SystemLinesEnum.DotsBoldBoldDots;
+                // with a key change, the previous measure ends with its own end repeat barline and the start repeat
+                //   barline follows the new key signature (see getMeasureEndLine())
+                return this.thisMeasureHasKeyInstruction() ? SystemLinesEnum.BoldThinDots : SystemLinesEnum.DotsBoldBoldDots;
             }
             if (!isGlobalFirstMeasure) {
                 return SystemLinesEnum.BoldThinDots;
@@ -1091,6 +1093,13 @@ export class MusicSystemBuilder {
         const sourceMeasure: SourceMeasure = this.getLastMeasureOfMultiRest(this.measureList[this.measureListIndex][0]?.parentSourceMeasure);
 
         if (this.nextMeasureBeginsLineRepetition() && this.thisMeasureEndsLineRepetition()) {
+            // A key change at a double repeat: the end repeat barline, then the new key signature, then the start repeat
+            //   barline (VexFlow's Stave.format() puts a REPEAT_BEGIN after the begin modifiers), as Behind Bars and
+            //   Dorico order them. The combined barline put the new key's naturals onto its start repeat dots (Couperin,
+            //   Concerts royaux III Muzette m18). Same rule as osmd-dart.
+            if (this.nextMeasureHasKeyInstructionChange()) {
+                return SystemLinesEnum.DotsThinBold;
+            }
             return SystemLinesEnum.DotsBoldBoldDots;
         }
         if (this.thisMeasureEndsLineRepetition()) {
@@ -1261,6 +1270,17 @@ export class MusicSystemBuilder {
         return this.getNextMeasureKeyInstruction() !== undefined;
     }
 
+    /** Whether the current measure begins with a key instruction in a visible staff. */
+    protected thisMeasureHasKeyInstruction(): boolean {
+        const measures: GraphicalMeasure[] = this.measureList[this.measureListIndex];
+        for (let visIndex: number = 0; visIndex < measures.length; visIndex++) {
+            if (measures[visIndex]?.parentSourceMeasure?.getKeyInstruction(this.visibleStaffIndices[visIndex])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     protected getNextMeasureKeyInstruction(): KeyInstruction {
         if (this.measureListIndex < this.measureList.length - 1) {
             for (let visIndex: number = 0; visIndex < this.measureList[this.measureListIndex].length; visIndex++) {
@@ -1341,11 +1361,12 @@ export class MusicSystemBuilder {
                 measure.layoutSymbols();
                 const nextMeasureHasRepStartLine: boolean = measureIndex + 1 < this.currentSystemParams.systemMeasures.length
                     && this.currentSystemParams.systemMeasures[measureIndex + 1].beginLine === SystemLinesEnum.BoldThinDots;
-                if (!nextMeasureHasRepStartLine) {
-                    let endLine: SystemLinesEnum = SystemLinesEnum.SingleThin;
-                    if (measureIndex < this.currentSystemParams.systemMeasures.length) {
-                        endLine = this.currentSystemParams.systemMeasures[measureIndex].endLine;
-                    }
+                let endLine: SystemLinesEnum = SystemLinesEnum.SingleThin;
+                if (measureIndex < this.currentSystemParams.systemMeasures.length) {
+                    endLine = this.currentSystemParams.systemMeasures[measureIndex].endLine;
+                }
+                // an end repeat barline stays before a start repeat barline that follows a key change (getMeasureEndLine())
+                if (!nextMeasureHasRepStartLine || endLine === SystemLinesEnum.DotsThinBold) {
                     const lineWidth: number = measure.getLineWidth(endLine);
                     let xPos: number = measure.PositionAndShape.RelativePosition.x + measure.PositionAndShape.BorderRight - lineWidth;
                     if (endLine === SystemLinesEnum.DotsBoldBoldDots) {

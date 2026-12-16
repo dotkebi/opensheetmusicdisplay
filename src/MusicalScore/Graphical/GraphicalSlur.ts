@@ -1723,9 +1723,18 @@ export class GraphicalSlur extends GraphicalCurve {
             endY = this.outOfInkAtEdge(skyBottomLineCalculator, lastX, endX, endY, staffLine.StaffHeight);
         } else if (!slurStartNote && slurEndNote) {
             const first: GraphicalStaffEntry = this.staffEntries[0];
-            const firstX: number = first.parentMeasure.PositionAndShape.RelativePosition.x + first.PositionAndShape.RelativePosition.x +
-                first.PositionAndShape.BorderRight;
-            startY = this.outOfInkAtEdge(skyBottomLineCalculator, startX, firstX, startY, staffLine.StaffHeight);
+            // A piece to the first note of the line: between the edge and the note there is only the note's own ink, and
+            //   its ornament goes over the slur (liftOverOrnaments()). Out of a wide ornament (reaching left over the key
+            //   signature) the piece came down steeply from high above the staff, with the ornament over it (Couperin,
+            //   Concerts royaux II Air tendre m23, Air contrefugué m15, m31 and m54 on the web). Grace notes before the
+            //   note still count. Same as osmd-dart.
+            const toFirstNote: boolean = slurEndNote.parentVoiceEntry.parentStaffEntry === first &&
+                !first.graphicalVoiceEntries.some(gve => gve.parentVoiceEntry.IsGrace);
+            if (!toFirstNote) {
+                const firstX: number = first.parentMeasure.PositionAndShape.RelativePosition.x + first.PositionAndShape.RelativePosition.x +
+                    first.PositionAndShape.BorderRight;
+                startY = this.outOfInkAtEdge(skyBottomLineCalculator, startX, firstX, startY, staffLine.StaffHeight);
+            }
         }
 
         // if two slurs start/end at the same GraphicalNote, then the second gets an offset

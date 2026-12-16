@@ -1526,6 +1526,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
             for (const gve of staffEntry.graphicalVoiceEntries) {
                 for (const note of gve.notes) {
                     const sourceNote: Note = note.sourceNote;
+                    shortfall = Math.max(shortfall, this.continuedSlurShortfall(note, noteStartX, space));
                     const tie: Tie = sourceNote.NoteTie;
                     const index: number = tie ? tie.Notes.indexOf(sourceNote) : -1;
                     if (index <= 0 || !sourceNote.PrintObject) {
@@ -1558,6 +1559,37 @@ export class VexFlowMeasure extends GraphicalMeasure {
             }
         }
         return shortfall;
+    }
+
+    /** The length, in staff spaces, of the part of a slur continued from the previous system to a note at its start: from
+     *  where the continued part starts to the middle of the note's head. With the note right after the key signature, the
+     *  part was 1.6 spaces long and rose steeply from above the staff to the note, and the ornament over the note went up
+     *  over it (Couperin, Concerts royaux II Air contrefugué m15, m31 and m54, II Air tendre m23 on the web). */
+    public static readonly SystemStartSlurContinuationLength: number = 2.5;
+
+    /** How much (Vexflow pixels) the part of a slur ending at [[note]] and continued from the previous system is shorter than
+     *  SystemStartSlurContinuationLength; 0 for a note that ends no slur from an earlier measure. The part starts after the
+     *  measure's begin instructions (GraphicalSlur.continuedPieceStartX(): beginInstructionsWidth), which the room reserved
+     *  moves the notes away from. Same rule as osmd-dart. */
+    private continuedSlurShortfall(note: GraphicalNote, noteStartX: number, space: number): number {
+        const sourceNote: Note = note.sourceNote;
+        const continued: boolean = sourceNote.PrintObject && (sourceNote.NoteSlurs ?? []).some(slur =>
+            slur.EndNote === sourceNote && slur.StartNote && slur.StartNote.PrintObject &&
+            slur.StartNote.SourceMeasure !== this.parentSourceMeasure);
+        if (!continued) {
+            return 0;
+        }
+        const last: any = (note as VexFlowGraphicalNote).vfnote?.[0];
+        if (!(last instanceof VF.StaveNote) || !last.getStave() || !last.getTickContext()) {
+            return 0;
+        }
+        // the note as formatted on a previous stave of this measure (it has a new stave since resetLayout()), relative to the
+        //   measure's stave
+        const stave: any = this.stave;
+        const offset: number = noteStartX - last.getStave().getNoteStartX();
+        const headCenter: number = (last.getNoteHeadBeginX() + last.getNoteHeadEndX()) / 2 + offset - stave.getX();
+        const length: number = headCenter - this.beginInstructionsWidth * unitInPixels;
+        return Math.max(0, VexFlowMeasure.SystemStartSlurContinuationLength * space - length);
     }
 
     /** How far left of the note's heads the accidentals of its tick reach (all voices of the staff share the tick's modifier context). */
