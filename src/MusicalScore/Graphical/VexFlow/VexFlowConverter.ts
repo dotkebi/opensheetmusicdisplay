@@ -2,6 +2,7 @@ import Vex from "vexflow";
 import VF = Vex.Flow;
 import {ClefEnum} from "../../VoiceData/Instructions/ClefInstruction";
 import {ClefInstruction} from "../../VoiceData/Instructions/ClefInstruction";
+import {Glissando} from "../../VoiceData/Glissando";
 import {Pitch} from "../../../Common/DataObjects/Pitch";
 import {Fraction} from "../../../Common/DataObjects/Fraction";
 import {RhythmInstruction} from "../../VoiceData/Instructions/RhythmInstruction";
@@ -1063,6 +1064,15 @@ export class VexFlowConverter {
                     (vfnote as any).paddingRight = 10 * rules.LyricsXPaddingFactorForLongLyrics * padding;
                 }
             }
+        }
+        // A note that starts a glissando or slide keeps room for its line before the next note (see
+        //   EngravingRules.GlissandoStartNotePaddingRight). Same rule as osmd-dart (VexFlowConverter).
+        const startsGlissando: boolean = gve.notes.some(gn => {
+            const glissando: Glissando = gn.sourceNote.NoteGlissando;
+            return glissando?.StartNote === gn.sourceNote && glissando.EndNote !== undefined;
+        });
+        if (startsGlissando && rules.GlissandoStartNotePaddingRight > 0) {
+            (vfnote as any).paddingRight = Math.max((vfnote as any).paddingRight ?? 0, 10 * rules.GlissandoStartNotePaddingRight);
         }
         const lineShift: number = gve.notes[0].lineShift;
         if (lineShift !== 0) {

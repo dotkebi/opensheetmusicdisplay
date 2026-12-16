@@ -421,7 +421,14 @@ export class StaveNote extends StemmableNote {
           if (lineDiff === 0 && !mergeableUnison(noteU, noteL, stagger_same_whole_notes)) {
             // VexFlowPatch: of two whole notes, the one with the articulations and ornaments stays left
             //   (unisonWholeNoteToMoveRight()). Otherwise the lower voice's note moves right, as before.
-            const moved = unisonWholeNoteToMoveRight(noteU, noteL);
+            //   A dotted upper note, stem up, in unison with a plain stem-down note of another head (a dotted half on a
+            //   quarter or an eighth) moves right instead, so that its dot stays next to its own head, as for a dotted
+            //   upper note a second above (dottedUpper below) and as MuseScore does. The lower note moved right covered
+            //   the dot, which was lifted over it like a staccato (Couperin, Concerts royaux IV Courante m3, Sarabande
+            //   m8). Same rule as osmd-dart (vexflow-dart StaveNote.format, dottedUnisonUpper).
+            const dottedUnisonUpper = noteU.note.dots > 0 && noteL.note.dots === 0 &&
+              noteU.stemDirection === 1 && noteL.stemDirection === -1;
+            const moved = dottedUnisonUpper ? noteU : unisonWholeNoteToMoveRight(noteU, noteL);
             const staying = moved === noteL ? noteU : noteL;
             moved.note.setXShift(xShift);
             if (staying.note.dots > 0) {
