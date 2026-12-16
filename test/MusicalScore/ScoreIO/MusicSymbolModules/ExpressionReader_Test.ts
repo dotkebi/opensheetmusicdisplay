@@ -232,6 +232,50 @@ describe("ExpressionReader", () => {
         expect(generalPause.Placement).to.equal(PlacementEnum.Below);
     });
 
+    it("places words without placement above the staff of a sung part, also before its first lyric, and below a part without lyrics", () => {
+        // m1: "ben portando la voce" before the part's first note (a whole measure rest),
+        // m2: "dolcissimo" and a p at default-y -80 before the first note with a lyric.
+        const note: (lyric: boolean) => string = (lyric: boolean): string =>
+            "<note><pitch><step>B</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type>" +
+            (lyric ? "<lyric number=\"1\"><syllabic>single</syllabic><text>la</text></lyric>" : "") + "</note>";
+        const words: (text: string) => string = (text: string): string =>
+            `<direction><direction-type><words>${text}</words></direction-type></direction>`;
+        const read: (lyrics: boolean) => MusicSheet = (lyrics: boolean): MusicSheet => {
+            const doc: Document = new DOMParser().parseFromString(
+                `<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Canto</part-name></score-part></part-list>
+                <part id="P1"><measure number="1"><attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time>
+                <clef><sign>G</sign><line>2</line></clef></attributes>${words("ben portando la voce")}
+                <note><rest measure="yes"/><duration>16</duration><voice>1</voice></note></measure>
+                <measure number="2">${words("dolcissimo")}
+                <direction><direction-type><dynamics default-x="-36" default-y="-80"><p/></dynamics></direction-type></direction>
+                ${note(lyrics).repeat(4)}</measure></part></score-partwise>`, "text/xml");
+            return new MusicSheetReader(undefined, new EngravingRules()).createMusicSheet(
+                new IXmlElement(doc.getElementsByTagName("score-partwise")[0]), "words-default-placement.musicxml");
+        };
+        const placements: (sheet: MusicSheet) => { [label: string]: PlacementEnum } = (sheet: MusicSheet) => {
+            const result: { [label: string]: PlacementEnum } = {};
+            for (const measure of sheet.SourceMeasures) {
+                for (const expression of measure.StaffLinkedExpressions[0]) {
+                    for (const entry of expression.EntriesList) {
+                        result[entry.label] = (entry.expression as UnknownExpression).Placement;
+                    }
+                }
+            }
+            return result;
+        };
+        const sung: MusicSheet = read(true);
+        expect(sung.Instruments[0].LyricsInPart, "sung part").to.equal(true);
+        const sungPlacements: { [label: string]: PlacementEnum } = placements(sung);
+        // HasLyrics is set at the first lyric read: both were below, on the lyrics' side
+        expect(sungPlacements.dolcissimo, "after the first note (a rest), before the first lyric").to.equal(PlacementEnum.Above);
+        expect(sungPlacements["ben portando la voce"], "before the first note").to.equal(PlacementEnum.Above);
+        const instrumental: MusicSheet = read(false);
+        expect(instrumental.Instruments[0].LyricsInPart, "part without lyrics").to.equal(false);
+        const instrumentalPlacements: { [label: string]: PlacementEnum } = placements(instrumental);
+        expect(instrumentalPlacements.dolcissimo, "no lyrics, after the first note").to.equal(PlacementEnum.Below);
+        expect(instrumentalPlacements["ben portando la voce"], "no lyrics, before the first note").to.equal(PlacementEnum.Below);
+    });
+
     describe("wedges and words with other direction-types in the same direction", () => {
         let sheet: MusicSheet;
         let wedges: ContinuousDynamicExpression[];

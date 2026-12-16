@@ -71,6 +71,10 @@ export class InstrumentReader {
         this.activeClefsHaveBeenInitialized[i] = false;
       }
       this.createExpressionGenerators(instrument.Staves.length);
+      // known before the part is read: the default placement of an expression doesn't depend on whether it comes before or
+      //   after the part's first lyric
+      instrument.LyricsInPart = xmlMeasureList.some((measure: IXmlElement): boolean =>
+        measure.elements("note").some((note: IXmlElement): boolean => note.element("lyric") !== undefined));
       this.slurReader = new SlurReader(this.musicSheet);
       this.voiceLeadingGuideReader = new VoiceLeadingGuideReader(this.musicSheet);
       this.pluginManager = pluginManager;
