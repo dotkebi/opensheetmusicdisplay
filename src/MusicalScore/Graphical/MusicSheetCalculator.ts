@@ -5821,6 +5821,50 @@ export abstract class MusicSheetCalculator {
         return maxLabelLength;
     }
 
+    /** Leading numbering of a subtitle ("5. ", "I. ", "No. 3 ", "12) "), removed before comparing. */
+    private static readonly leadingNumbering: RegExp = /^(?:No\.?\s*\d+[.):]?|(?:\d+|[IVXLC]+)[.)])\s+/;
+    /** What must end the title before a trailing subtitle for the subtitle to count as repeated. */
+    private static readonly titleSeparatorEnd: RegExp = /[—–\-,.:;]$/;
+    /** A subtitle that is only a number ("6", "7a", "IV."). */
+    private static readonly numberingOnly: RegExp = /^(?:\d+[a-z]?|[IVXLC]+)\.?$/;
+
+    /**
+     * Whether the subtitle only repeats the title: the same text (spaces normalized), the title with
+     * a leading number ("Almen se non poss’io" / "13. Almen se non poss’io"), or the end of the title
+     * after a separator (— – - , . : ;), as in "… Op.14 — I. Allegro appassionato" / "Allegro appassionato".
+     * A subtitle that is only a number repeats when the title has it after a separator ("— 6. ").
+     * A title that ends with it only across a word space ("Concert Allegro" / "Allegro") keeps it.
+     * Same rule as osmd-dart MusicSheetCalculator.subtitleRepeatsTitle.
+     */
+    public static subtitleRepeatsTitle(title: string, subtitle: string): boolean {
+        const clean: (value: string) => string = (value: string): string => value.trim().replace(/\s+/g, " ");
+        const t: string = clean(title);
+        const sub: string = clean(subtitle);
+        if (t.length === 0 || sub.length === 0) {
+            return false;
+        }
+        if (MusicSheetCalculator.numberingOnly.test(sub)) {
+            // "Mass in B minor, BWV 232 — 6. Gratias agimus tibi" / "6": the movement number of the title.
+            const numberText: string = sub.endsWith(".") ? sub.substring(0, sub.length - 1) : sub;
+            const escaped: string = numberText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            return new RegExp(`(?:^|[—–\\-,:;]\\s*)${escaped}[.)]\\s`).test(t);
+        }
+        const candidates: string[] = [sub, sub.replace(MusicSheetCalculator.leadingNumbering, "").trim()]
+            .filter((candidate: string): boolean => candidate.length > 0);
+        for (const candidate of candidates) {
+            if (t === candidate) {
+                return true;
+            }
+            if (t.length > candidate.length && t.endsWith(candidate)) {
+                const before: string = t.substring(0, t.length - candidate.length).trimEnd();
+                if (MusicSheetCalculator.titleSeparatorEnd.test(before)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     protected calculateSheetLabelBoundingBoxes(): void {
         const musicSheet: MusicSheet = this.graphicalMusicSheet.ParentMusicSheet;
         const defaultColorTitle: string = this.rules.DefaultColorTitle; // can be undefined => black
@@ -5835,11 +5879,12 @@ export abstract class MusicSheetCalculator {
             this.graphicalMusicSheet.Title = undefined; // clear label if rendering it was disabled after last render
         }
         // A movement-title (or work-number) that only repeats the work-title adds nothing: many
-        // single-movement exports fill both fields with the same string, which would print the
-        // title twice. Draw the subtitle only when it differs from the drawn title.
+        // single-movement exports fill both fields with the same string, and catalog copies put the
+        // movement into the title ("Concerts royaux, Premier Concert — 5. Gigue" / "5. Gigue"), which
+        // would print it twice. Draw the subtitle only when it adds to the drawn title.
         const subtitleRepeatsTitle: boolean = this.rules.RenderTitle && musicSheet.Title !== undefined
             && musicSheet.Subtitle !== undefined
-            && musicSheet.Subtitle.text?.trim() === musicSheet.Title.text?.trim();
+            && MusicSheetCalculator.subtitleRepeatsTitle(musicSheet.Title.text ?? "", musicSheet.Subtitle.text ?? "");
         if (musicSheet.Subtitle !== undefined && this.rules.RenderSubtitle && !subtitleRepeatsTitle) {
             const subtitle: GraphicalLabel = new GraphicalLabel(
                 musicSheet.Subtitle, this.rules.SheetSubtitleHeight, TextAlignmentEnum.CenterCenter, this.rules);
