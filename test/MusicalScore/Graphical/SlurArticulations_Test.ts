@@ -105,7 +105,9 @@ describe("Slur at a note with an articulation", () => {
         if (!each) {
             return [toStaffLine(group, staffLine)];
         }
-        const boxes: Box[] = Array.from(group.children).map((mark: Element) => toStaffLine(mark as SVGGraphicsElement, staffLine));
+        // each shape: a cautionary accidental's parentheses and sign are in a group of their own (vf-accidental)
+        const shapes: Element[] = Array.from(group.querySelectorAll("*")).filter((mark: Element) => mark.tagName !== "g");
+        const boxes: Box[] = shapes.map((mark: Element) => toStaffLine(mark as SVGGraphicsElement, staffLine));
         return boxes.sort((a: Box, b: Box) => slur.placement === PlacementEnum.Above ? b.bottom - a.bottom : a.top - b.top);
     }
 

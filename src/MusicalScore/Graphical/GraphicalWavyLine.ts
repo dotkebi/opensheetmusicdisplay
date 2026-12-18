@@ -10,4 +10,7 @@ export class GraphicalWavyLine extends GraphicalObject {
     }
 
     public getWavyLine: WavyLine;
+    /** The SVG element this line (the part of the wavy line on its staffline) was drawn as (class vf-vibratobracket). Set
+     *  when drawn; undefined before, for a line too short to be drawn, and with the canvas backend. */
+    public SVGElement: Node;
 }

@@ -1705,13 +1705,22 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
                 }
                 VexFlowConverter.setVexFlowTextFontFamily((textBracket as any).font, this.rules);
                 textBracket.setContext(ctx);
+                (textBracket as any).setAttribute("el", undefined);
                 try {
                     textBracket.draw();
                 } catch (ex) {
                     log.warn(ex);
                 }
+                graphicalOctaveShift.SVGElement = this.drawnSVGElement(textBracket);
             }
         }
+    }
+
+    /** The SVG element a VexFlow element was drawn as, which its draw() keeps as its attribute "el" (e.g. PedalMarking,
+     *  TextBracket, VibratoBracket): undefined for one that drew nothing, and with the canvas backend. */
+    private drawnSVGElement(vfElement: any): Node {
+        const element: any = vfElement.getAttribute("el");
+        return element?.nodeType ? element : undefined;
     }
 
     protected drawPedals(staffLine: StaffLine): void {
@@ -1730,7 +1739,9 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
                 const pedalMarking: Vex.Flow.PedalMarking = vexFlowPedal.getPedalMarking();
                 (pedalMarking as any).render_options.color = this.rules.DefaultColorMusic;
                 pedalMarking.setContext(ctx);
+                (pedalMarking as any).setAttribute("el", undefined);
                 pedalMarking.draw();
+                graphicalPedal.SVGElement = this.drawnSVGElement(pedalMarking);
             }
         }
     }
@@ -1746,6 +1757,8 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
                 const ctx: Vex.IRenderContext = this.backend.getContext();
                 const vfVibratoBracket: Vex.Flow.VibratoBracket = vexFlowVibratoBracket.getVibratoBracket();
                 (vfVibratoBracket as any).setContext(ctx);
+                (vfVibratoBracket as any).setAttribute("el", undefined);
+                graphicalWavyLine.SVGElement = undefined;
                 try {
                     vfVibratoBracket.draw();
                 } catch (error) {
@@ -1754,6 +1767,7 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
                     }
                     throw error;
                 }
+                graphicalWavyLine.SVGElement = this.drawnSVGElement(vfVibratoBracket);
             }
         }
     }

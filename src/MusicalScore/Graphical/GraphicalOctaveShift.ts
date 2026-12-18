@@ -32,6 +32,9 @@ export class GraphicalOctaveShift extends GraphicalObject {
     public endMeasure: GraphicalMeasure;
     public isFirstPart: boolean;
     public isSecondPart: boolean;
+    /** The SVG element this bracket (the part of the octave shift on its staffline) was drawn as: the group of its text and
+     *  line (class vf-textbracket). Set when drawn; undefined before and with the canvas backend. */
+    public SVGElement: Node;
 
     private setSymbol(): void {
         switch (this.getOctaveShift.Type) {
