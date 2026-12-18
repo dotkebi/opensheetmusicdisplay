@@ -62,6 +62,16 @@ export interface IVerticalMeasureFormat {
     justifyWidth: number;
 }
 
+/** A fermata a measure drew on its ending barline at its staff (see VexFlowMeasure.drawnBarlineFermatas). */
+export interface DrawnBarlineFermata {
+    /** Which fermata of SourceMeasure.endingBarlineFermatas it is. */
+    fermata: BarlineFermata;
+    /** The SVG element it was drawn as (class osmd-barline-fermata), undefined with the canvas backend. */
+    SVGElement: SVGElement;
+    /** Where it was drawn: the box of its outline in pixels, like a VexFlow articulation's drawnInk. */
+    ink: { left: number, top: number, right: number, bottom: number };
+}
+
 export class VexFlowMeasure extends GraphicalMeasure {
     /** Capability markers used by consumers to avoid reinstalling obsolete runtime patches. */
     public static readonly HasMeasureLocalCorrectNotePositions: boolean = true;
@@ -97,6 +107,9 @@ export class VexFlowMeasure extends GraphicalMeasure {
     public vfTies: VF.StaveTie[] = [];
     /** True while SkyBottomLineCalculator draws this measure to measure its skyline and bottom line (not real ink). */
     public drawingForSkyline: boolean = false;
+    /** The fermatas drawn on this measure's ending barline at this staff (drawBarlineFermatas()) the last time the measure
+     *  was drawn on the page, each with the element and the box it was drawn as. Empty until then. */
+    public drawnBarlineFermatas: DrawnBarlineFermata[] = [];
     /** The repetition instructions given as words or symbols (coda, dal segno..) */
     public vfRepetitionWords: VF.Repetition[] = [];
     /** Whether a metronome mark is drawn on this staff measure (they are drawn on the first visible staff). */
@@ -821,8 +834,12 @@ export class VexFlowMeasure extends GraphicalMeasure {
      * Draws the fermatas on this measure's ending barline at this staff (SourceMeasure.endingBarlineFermatas): the upright
      * one 1.5 spaces over the top line, the inverted one 1.5 spaces under the bottom line, centred on the barline. Drawn with
      * the stave, so the sky/bottom line of the staff takes them in.
+     * Each is drawn in an element of its own, class osmd-barline-fermata, kept with its box in drawnBarlineFermatas.
      */
     private drawBarlineFermatas(ctx: Vex.IRenderContext): void {
+        if (!this.drawingForSkyline) {
+            this.drawnBarlineFermatas = [];
+        }
         const fermatas: BarlineFermata[] = this.parentSourceMeasure?.endingBarlineFermatas;
         if (!fermatas?.length) {
             return;
@@ -837,7 +854,24 @@ export class VexFlowMeasure extends GraphicalMeasure {
             const y: number = fermata.inverted ?
                 this.stave.getYForLine(this.stave.getNumLines() - 1) + 1.5 * spacing :
                 this.stave.getYForLine(0) - 1.5 * spacing;
-            (VF.Glyph as any).renderGlyph(ctx, x, y, (VF as any).DEFAULT_NOTATION_FONT_SCALE, fermata.inverted ? "v5b" : "v43");
+            const code: string = fermata.inverted ? "v5b" : "v43";
+            const scale: number = (VF as any).DEFAULT_NOTATION_FONT_SCALE;
+            // (a group without an element of its own with EngravingRules.SVGMergeSingleChildGroups: the glyph's path gets the class)
+            (ctx as any).openGroup(undefined, undefined, { mergeIntoChild: true });
+            (VF.Glyph as any).renderGlyph(ctx, x, y, scale, code);
+            const element: SVGElement = (ctx as any).closeGroup();
+            element?.classList?.add("osmd-barline-fermata");
+            if (!this.drawingForSkyline) {
+                const box: VF.BoundingBox = (VF.Glyph as any).outlineBox(code, scale);
+                this.drawnBarlineFermatas.push({
+                    SVGElement: element,
+                    fermata,
+                    ink: {
+                        bottom: y + box.getY() + box.getH(), left: x + box.getX(),
+                        right: x + box.getX() + box.getW(), top: y + box.getY(),
+                    },
+                });
+            }
         }
     }
 
