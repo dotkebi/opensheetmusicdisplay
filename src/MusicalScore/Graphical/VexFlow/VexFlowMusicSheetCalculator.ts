@@ -6244,6 +6244,8 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     const to: number = slur.EndNote.getAbsoluteTimestamp().RealValue;
     let onStartStaff: number = 0;
     let onEndStaff: number = 0;
+    // the last measure with a note of the voice on the start staff (the start note's at least)
+    let lastOnStartStaff: number = startIndex;
     for (const voiceEntry of slur.StartNote.ParentVoiceEntry.ParentVoice.VoiceEntries) {
       const note: Note = voiceEntry.Notes.find(n => !n.isRest());
       const time: number = note?.getAbsoluteTimestamp().RealValue;
@@ -6252,12 +6254,17 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       }
       if (note.ParentStaff === slur.StartNote.ParentStaff) {
         onStartStaff++;
+        lastOnStartStaff = Math.max(lastOnStartStaff, note.SourceMeasure.measureListIndex);
       } else if (note.ParentStaff === slur.EndNote.ParentStaff) {
         onEndStaff++;
       }
     }
     const before: number = this.endPieceNeedsMeasureBefore(slur) ? 2 : 1;
-    return onStartStaff > onEndStaff ? Math.max(startIndex, endIndex - before) : startIndex;
+    // not past the voice's last note on the start staff: from there it is on the end staff, and the start piece would
+    //   run over measures where the start staff has none of its notes (Chausson, La derniere feuille m13-18: the right
+    //   hand voice is on the left hand staff from m16; the start piece ended after m16, alone at a system start on the
+    //   web at 720 px, with no staff entry to draw along)
+    return onStartStaff > onEndStaff ? Math.max(startIndex, Math.min(endIndex - before, lastOnStartStaff)) : startIndex;
   }
 
   /**
@@ -6564,7 +6571,9 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
           // a slur carried over into this staffline that got no staff entry has nothing on this staff in this system to
           //   draw a curve along (e.g. a measure of only grace notes on another staff, split off to break the system):
           //   it is only drawn in the other systems, and stays open for the next one.
-          for (const gSlur of openGraphicalSlurs) {
+          //   The same for a piece closed on this staff line without one (the start piece of a slur between staves,
+          //   closed where it changes staff in a measure with none of its voice's notes on this staff).
+          for (const gSlur of staffLine.GraphicalSlurs.slice()) {
             if (gSlur.staffEntries.length === 0) {
               staffLine.GraphicalSlurs.splice(staffLine.GraphicalSlurs.indexOf(gSlur), 1);
             }
