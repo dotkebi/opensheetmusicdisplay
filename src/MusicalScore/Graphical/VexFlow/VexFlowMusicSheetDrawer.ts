@@ -1229,6 +1229,7 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
     /** Draws the strokes between the two notes of a TremoloBetweenNotes (see drawTremolosBetweenNotes). */
     private drawTremoloBetweenTwoNotes(tremolo: TremoloBetweenNotes, stopGNote: VexFlowGraphicalNote,
                                        measure: VexFlowMeasure, strokeId: number): number {
+        stopGNote.tremoloBetweenNotesSVGElements = [];
         // in units on the page: the notes are drawn at their final positions
         let strokes: ITremoloStrokes;
         const block: ICrossStaffTremoloBlock = VexFlowMusicSheetDrawer.crossStaffTremoloBlock(tremolo, this.rules,
@@ -1265,6 +1266,9 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
             const node: Node = this.DrawPath(strokePoints, stopGNote.ParentMusicPage, true, undefined, color);
             this.setSVGId(node, this.getMeasureElementSVGId("trem", measure, strokeId));
             this.addSVGClass(node, "osmd-tremolo");
+            if (node) {
+                stopGNote.tremoloBetweenNotesSVGElements.push(node);
+            }
             strokeId++;
         }
 

@@ -6,6 +6,7 @@ import { GraphicalPedal } from "../../../src/MusicalScore/Graphical/GraphicalPed
 import { GraphicalOctaveShift } from "../../../src/MusicalScore/Graphical/GraphicalOctaveShift";
 import { GraphicalWavyLine } from "../../../src/MusicalScore/Graphical/GraphicalWavyLine";
 import { VexFlowVoiceEntry } from "../../../src/MusicalScore/Graphical/VexFlow/VexFlowVoiceEntry";
+import { VexFlowGraphicalNote } from "../../../src/MusicalScore/Graphical/VexFlow/VexFlowGraphicalNote";
 
 /**
  * Where a symbol was drawn can be read after drawing, for symbols without an own SVG element or reference before:
@@ -166,5 +167,107 @@ describe("References to the drawn elements of accidentals, tremolos, pedals, oct
             "accidentals' ink boxes").to.equal(true);
         expect(staffLines().flatMap(line => [...line.Pedals, ...line.OctaveShifts, ...line.WavyLines])
             .map(object => (object as any).SVGElement), "pedals, octave shifts, wavy lines").to.deep.equal(new Array(9).fill(undefined));
+    });
+});
+
+/**
+ * The same for an arpeggio (VexFlow Stroke: its shapes in a group of class vf-stroke, kept as the attribute "el"), a tuplet
+ * (its group of class vf-tuplet, kept as "el") and a tremolo between two notes (the elements of its strokes, kept in the
+ * graphical note of its second note).
+ */
+describe("References to the drawn elements of arpeggios, tuplets and tremolos between notes", () => {
+    let container: HTMLElement;
+    let osmd: OpenSheetMusicDisplay;
+
+    afterEach(() => {
+        osmd?.clear();
+        container?.remove();
+    });
+
+    function note(step: string, octave: number, duration: number, type: string, extra: string = "", notations: string = ""): string {
+        return `<note>${extra.startsWith("<chord/>") ? "<chord/>" : ""}<pitch><step>${step}</step><octave>${octave}</octave></pitch>` +
+            `<duration>${duration}</duration><type>${type}</type>${extra.replace("<chord/>", "")}` +
+            `${notations ? `<notations>${notations}</notations>` : ""}</note>`;
+    }
+    const triplet: string = "<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>";
+    const twoNoteTime: string = "<time-modification><actual-notes>2</actual-notes><normal-notes>1</normal-notes></time-modification>";
+
+    /** One measure: an arpeggiated chord C4 E4 G4, an unbeamed eighth triplet with a bracket, a tremolo of 2 strokes between
+     *  C5 and E5. */
+    const score: string = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><score-partwise version=\"4.0\"><part-list>" +
+        "<score-part id=\"P1\"><part-name></part-name></score-part></part-list><part id=\"P1\"><measure number=\"1\">" +
+        "<attributes><divisions>6</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time>" +
+        "<clef><sign>G</sign><line>2</line></clef></attributes>" +
+        note("C", 4, 6, "quarter", "", "<arpeggiate/>") +
+        note("E", 4, 6, "quarter", "<chord/>", "<arpeggiate/>") +
+        note("G", 4, 6, "quarter", "<chord/>", "<arpeggiate/>") +
+        note("A", 4, 2, "eighth", triplet, "<tuplet type=\"start\" bracket=\"yes\"/>") +
+        note("B", 4, 2, "eighth", triplet) +
+        note("C", 5, 2, "eighth", triplet, "<tuplet type=\"stop\"/>") +
+        note("C", 5, 6, "half", twoNoteTime, "<ornaments><tremolo type=\"start\">2</tremolo></ornaments>") +
+        note("E", 5, 6, "half", twoNoteTime, "<ornaments><tremolo type=\"stop\">2</tremolo></ornaments>") +
+        "</measure></part></score-partwise>";
+
+    async function render(backend: string = "svg"): Promise<void> {
+        container = TestUtils.getDivElement(document);
+        osmd = new OpenSheetMusicDisplay(container, { autoResize: false, backend });
+        await osmd.load(score);
+        osmd.render();
+    }
+
+    function measure(): any {
+        return osmd.GraphicSheet.MeasureList[0][0];
+    }
+    function strokes(): any[] {
+        return measure().staffEntries.flatMap((staffEntry: any) => staffEntry.graphicalVoiceEntries)
+            .flatMap((voiceEntry: VexFlowVoiceEntry) => (voiceEntry.vfStaveNote as any).getModifiers())
+            .filter((modifier: any) => modifier.getCategory() === "strokes");
+    }
+    function tuplets(): any[] {
+        const byVoice: { [voiceId: number]: any[] } = measure().vftuplets;
+        return Object.values(byVoice).flat().filter(tuplet => tuplet);
+    }
+    function notes(): VexFlowGraphicalNote[] {
+        return measure().staffEntries.flatMap((staffEntry: any) => staffEntry.graphicalVoiceEntries)
+            .flatMap((voiceEntry: any) => voiceEntry.notes) as VexFlowGraphicalNote[];
+    }
+
+    it("keeps an arpeggio's element (class vf-stroke) around its wavy line", async () => {
+        await render();
+        const [stroke] = strokes();
+        expect(strokes().length, "one arpeggio").to.equal(1);
+        const element: Element = stroke.getAttribute("el");
+        expect(element?.isConnected, "the arpeggio's element is in the drawing").to.equal(true);
+        expect(Array.from(container.querySelectorAll(".vf-stroke")), "the drawing's vf-stroke elements").to.deep.equal([element]);
+        const bbox: DOMRect = (element as SVGGraphicsElement).getBBox();
+        expect(bbox.y, "reaches the top note").to.be.at.most(stroke.drawn_top_y);
+        expect(bbox.y + bbox.height, "and the bottom note").to.be.at.least(stroke.drawn_bot_y);
+        expect(Math.abs(bbox.x - (stroke.drawn_x - 4)), "at the stroke's x").to.be.lessThan(3);
+    });
+
+    it("keeps a tuplet's element (class vf-tuplet)", async () => {
+        await render();
+        expect(tuplets().length, "one tuplet").to.equal(1);
+        const element: Element = tuplets()[0].getAttribute("el");
+        expect(element?.isConnected, "the tuplet's element is in the drawing").to.equal(true);
+        expect(Array.from(container.querySelectorAll(".vf-tuplet")), "the drawing's vf-tuplet elements").to.deep.equal([element]);
+        expect(element.querySelectorAll("*").length, "its bracket (rectangles) and number").to.be.greaterThan(1);
+    });
+
+    it("keeps the elements of a tremolo's strokes between two notes with its second note", async () => {
+        await render();
+        const withStrokes: VexFlowGraphicalNote[] = notes().filter(gNote => gNote.tremoloBetweenNotesSVGElements.length > 0);
+        expect(withStrokes.length, "one note keeps them").to.equal(1);
+        expect(withStrokes[0].sourceNote.TremoloInfo.tremoloBetweenNotesStop, "the second note").to.equal(true);
+        const elements: Node[] = withStrokes[0].tremoloBetweenNotesSVGElements;
+        expect(elements.length, "2 strokes").to.equal(2);
+        expect(Array.from(container.querySelectorAll(".osmd-tremolo")), "the drawing's tremolo strokes").to.deep.equal(elements);
+    });
+
+    it("draws with the canvas backend, without elements", async () => {
+        await render("canvas");
+        expect(strokes().map(stroke => stroke.getAttribute("el")), "arpeggio").to.deep.equal([undefined]);
+        expect(tuplets().map(tuplet => tuplet.getAttribute("el")), "tuplet").to.deep.equal([undefined]);
+        expect(notes().every(gNote => gNote.tremoloBetweenNotesSVGElements.length === 0), "tremolo strokes").to.equal(true);
     });
 });

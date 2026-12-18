@@ -36,6 +36,9 @@ export class VexFlowGraphicalNote extends GraphicalNote {
     // The corresponding VexFlow StaveNote (plus its index in the chord)
     public vfnote: [VF.StemmableNote, number];
     public vfnoteIndex: number;
+    /** For the second note of a tremolo between two notes: the SVG elements of its strokes, as drawn with this note's
+     *  measure (VexFlowMusicSheetDrawer.drawTremoloBetweenTwoNotes()). Empty before and with the canvas backend. */
+    public tremoloBetweenNotesSVGElements: Node[] = [];
     // The current clef
     private clef: ClefInstruction;
 
