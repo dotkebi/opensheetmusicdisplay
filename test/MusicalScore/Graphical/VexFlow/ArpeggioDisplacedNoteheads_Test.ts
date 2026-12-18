@@ -48,8 +48,9 @@ describe("Arpeggio next to displaced noteheads", (): void => {
         expect(stavenotes.length, "chords").to.equal(accidentalCounts.length);
         return stavenotes.map((stavenote: Element, index: number) => {
             // The modifiers group has the accidentals' glyphs, then the stroke's (in the order StaveNote.addModifier() got them,
-            //   the stroke last, see VexFlowMeasure.createArpeggio()).
-            const paths: SVGGraphicsElement[] = Array.from(stavenote.querySelectorAll(":scope > .vf-modifiers > path"));
+            //   the stroke last, see VexFlowMeasure.createArpeggio()), the stroke's in their group (class vf-stroke).
+            const paths: SVGGraphicsElement[] = Array.from(stavenote.querySelectorAll(
+                ":scope > .vf-modifiers > path, :scope > .vf-modifiers > .vf-stroke > path"));
             const accidentalPaths: SVGGraphicsElement[] = paths.slice(0, accidentalCounts[index]);
             const strokePaths: SVGGraphicsElement[] = paths.slice(accidentalCounts[index]);
             const noteheads: SVGGraphicsElement[] = Array.from(stavenote.querySelectorAll(".vf-notehead"));

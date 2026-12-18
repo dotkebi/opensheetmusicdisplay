@@ -128,8 +128,9 @@ export class TextBracket extends Element {
 
     ctx.save();
     this.applyStyle(ctx);
-    // VexFlowPatch: the text, the superscript and the bracket in a group (class vf-textbracket)
-    ctx.openGroup('textbracket');
+    // VexFlowPatch: the text, the superscript and the bracket in a group (class vf-textbracket), kept as the attribute 'el'
+    //   like a note's or a tie's (undefined for a canvas)
+    this.setAttribute('el', ctx.openGroup('textbracket'));
 
     // Draw text
     ctx.fillText(this.text, start.x, start.y);

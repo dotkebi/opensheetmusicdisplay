@@ -150,6 +150,8 @@ export class VibratoBracket extends Element {
     //   (<path class="vf-vibratobracket">, see SVGContext.openGroup() with attrs.mergeIntoChild)
     ctx.openGroup('vibratobracket', undefined, { mergeIntoChild: true });
     Vibrato.renderVibrato(ctx, start_x, y, this.render_options);
-    ctx.closeGroup();
+    // VexFlowPatch: the element the line was drawn as (the group, or its only shape), kept as the attribute 'el' like a
+    //   note's or a tie's; undefined for a canvas (see SVGContext.closeGroup())
+    this.setAttribute('el', ctx.closeGroup());
   }
 }

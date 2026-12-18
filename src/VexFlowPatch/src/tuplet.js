@@ -584,7 +584,8 @@
          x_offset += glyph.getMetrics().width;
        });
      }
-     this.context.closeGroup();
+     // VexFlowPatch: keep the drawn group (or the lone shape, or undefined: nothing drawn, canvas backend) as 'el'
+     this.setAttribute('el', this.context.closeGroup());
    }
  }
  

@@ -521,7 +521,9 @@ export class PedalMarking extends Element {
     } else if (this.style === PedalMarking.Styles.TEXT) {
       this.drawText();
     }
-    ctx.closeGroup();
+    // VexFlowPatch: the element the pedal marking was drawn as (the group, or its only shape), kept as the attribute 'el'
+    //   like a note's or a tie's; undefined for one without shapes and for a canvas (see SVGContext.closeGroup())
+    this.setAttribute('el', ctx.closeGroup());
 
     ctx.restore();
   }

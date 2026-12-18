@@ -519,19 +519,37 @@ export class Accidental extends Modifier {
     const accY = start.y + y_shift;
     L('Rendering: ', type, accX, accY);
 
+    // VexFlowPatch: the accidental in a group (class vf-accidental), a cautionary one with its parentheses. An accidental
+    //   of one shape gets the group's class instead (<path class="vf-accidental">, see SVGContext.openGroup() with
+    //   attrs.mergeIntoChild). The element is kept as the attribute 'el' (undefined for a canvas), and where the
+    //   accidental was drawn as drawnInk ({left, top, right, bottom} in px, like Articulation.drawnInk): the outline
+    //   boxes of its glyphs.
+    const ink = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+    const render = (shape, x) => {
+      shape.render(context, x, accY);
+      const left = x + shape.originShift.x + shape.bbox.getX();
+      const top = accY + shape.originShift.y + shape.bbox.getY();
+      ink.left = Math.min(ink.left, left);
+      ink.top = Math.min(ink.top, top);
+      ink.right = Math.max(ink.right, left + shape.bbox.getW());
+      ink.bottom = Math.max(ink.bottom, top + shape.bbox.getH());
+    };
+    context.openGroup('accidental', undefined, { mergeIntoChild: true });
     if (!cautionary) {
-      glyph.render(context, accX, accY);
+      render(glyph, accX);
     } else {
       // Render the accidental in parentheses.
-      parenRight.render(context, accX, accY);
+      render(parenRight, accX);
       accX -= getGlyphWidth(parenRight);
       accX -= parenRightPadding;
       accX -= this.accidental.parenRightPaddingAdjustment;
-      glyph.render(context, accX, accY);
+      render(glyph, accX);
       accX -= getGlyphWidth(glyph);
       accX -= parenLeftPadding;
-      parenLeft.render(context, accX, accY);
+      render(parenLeft, accX);
     }
+    this.setAttribute('el', context.closeGroup());
+    this.drawnInk = ink;
 
     this.setRendered();
   }

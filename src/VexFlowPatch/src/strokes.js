@@ -126,8 +126,19 @@ export class Stroke extends Modifier {
     return x;
   }
 
+  // VexFlowPatch: the stroke's shapes in a group (class vf-stroke; a stroke of one shape gets the class itself), kept as
+  //   the element attribute 'el' (undefined with the canvas backend), so that where it was drawn can be found.
   draw() {
     this.checkContext();
+    this.context.openGroup('stroke', undefined, { mergeIntoChild: true });
+    try {
+      this.drawStroke();
+    } finally {
+      this.setAttribute('el', this.context.closeGroup());
+    }
+  }
+
+  drawStroke() {
     this.setRendered();
 
     if (!(this.note && (this.index != null))) {

@@ -196,6 +196,33 @@ export class Glyph extends Element {
   }
 
   /**
+   * VexFlowPatch: the outline box of the glyph `code` at `point` with its origin at 0,0 (a BoundingBox, px), as a Glyph's
+   * bbox, without constructing a Glyph: a Glyph is an Element, whose constructor takes the next automatic id (vf-auto<n>),
+   * so measuring one would change the ids of the elements drawn after it. Shares the bounding box cache of Glyph.reset().
+   *
+   * @param {string} code The glyph's code, e.g. 'v74' (a tremolo stroke).
+   * @param {number} point The point size.
+   * @returns {BoundingBox} A new box (callers may change it).
+   */
+  static outlineBox(code, point) {
+    const font = Font;
+    const scale = point * 72 / (font.resolution * 100);
+    const key = code + '/' + scale;
+    let cache = font.cached_bboxes;
+    if (!cache) {
+      cache = Object.create(null);
+      font.cached_bboxes = cache;
+    }
+    let box = cache[key];
+    if (!box) {
+      const computed = Glyph.getOutlineBoundingBox(Glyph.loadMetrics(font, code, true).outline, scale, 0, 0);
+      box = [computed.getX(), computed.getY(), computed.getW(), computed.getH()];
+      cache[key] = box;
+    }
+    return new BoundingBox(box[0], box[1], box[2], box[3]);
+  }
+
+  /**
    * @constructor
    */
   constructor(code, point, options) {

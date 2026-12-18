@@ -72,9 +72,24 @@ export class Tremolo extends Modifier {
     };
 
     x += stemDirection < 0 ? Tremolo.XOFFSETSTEMDOWN : Tremolo.XOFFSETSTEMUP;
+    // VexFlowPatch: the strokes in a group (class vf-tremolo). A tremolo of one stroke gets the group's class instead
+    //   (<path class="vf-tremolo">, see SVGContext.openGroup() with attrs.mergeIntoChild). The element is kept as the
+    //   attribute 'el' (undefined for a canvas), and where the strokes were drawn as drawnInk ({left, top, right, bottom}
+    //   in px, like Articulation.drawnInk): the outline boxes of the strokes.
+    const stroke = Glyph.outlineBox(this.code, this.render_options.font_scale);
+    const firstY = y;
+    this.context.openGroup('tremolo', undefined, { mergeIntoChild: true });
     for (let i = 0; i < this.num; ++i) {
       Glyph.renderGlyph(this.context, x, y, this.render_options.font_scale, this.code);
       y += this.y_spacing;
     }
+    this.setAttribute('el', this.context.closeGroup());
+    const lastY = y - this.y_spacing;
+    this.drawnInk = this.num > 0 ? {
+      left: x + stroke.getX(),
+      top: Math.min(firstY, lastY) + stroke.getY(),
+      right: x + stroke.getX() + stroke.getW(),
+      bottom: Math.max(firstY, lastY) + stroke.getY() + stroke.getH(),
+    } : undefined;
   }
 }

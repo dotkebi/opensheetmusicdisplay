@@ -245,6 +245,14 @@ export class SVGContext {
     }
   }
 
+  /**
+   * Closes the innermost open group.
+   * VexFlowPatch: returns the element that has the group's class: the group, or for a group without an element of its own
+   * (see openGroup() with attrs.omitIfEmpty and mergeIntoChild) its only element, or undefined if nothing was drawn into it.
+   * So what drew the group can keep the element it was drawn as, e.g. as its attribute 'el' (see PedalMarking.draw()).
+   *
+   * @returns {SVGElement} The element with the group's class, undefined for a group that was left out.
+   */
   closeGroup() {
     const pending = this.pendingGroup;
     if (pending) {
@@ -268,12 +276,13 @@ export class SVGContext {
           child.setAttribute('pointer-events', 'bounding-box'); // unless inherited, e.g. from the note's group
         }
       }
-      return;
+      return child;
     }
-    this.groups.pop();
+    const group = this.groups.pop();
     this.groupsPointerBBox.pop();
     this.groupsStyle.pop();
     this.parent = this.groups[this.groups.length - 1];
+    return group;
   }
 
   add(elem) {
