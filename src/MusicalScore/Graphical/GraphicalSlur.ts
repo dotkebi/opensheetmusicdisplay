@@ -1498,13 +1498,14 @@ export class GraphicalSlur extends GraphicalCurve {
         return {startX: start.x, startY: start.y, endX: end.x, endY: end.y};
     }
 
-    /** Whether the note's voice entry has an articulation other than a fermata or a breath mark on `side`: as the XML
+    /** Whether the note's voice entry has an articulation other than a fermata, a breath mark or a caesura on `side`: as the XML
      *  places it, else as VexFlow positioned it (the modifiers of the note). */
     private static hasArticulationOnSide(note: GraphicalNote, side: PlacementEnum): boolean {
         // (accents and marcatos go outside the slur instead, see goesOutsideSlurs())
         const ownPlace: (a: Articulation) => boolean = (a: Articulation): boolean =>
             a.articulationEnum === ArticulationEnum.fermata || a.articulationEnum === ArticulationEnum.invertedfermata ||
-            a.articulationEnum === ArticulationEnum.breathmark || GraphicalSlur.goesOutsideSlurs(a.articulationEnum);
+            a.articulationEnum === ArticulationEnum.breathmark || a.articulationEnum === ArticulationEnum.caesura ||
+            GraphicalSlur.goesOutsideSlurs(a.articulationEnum);
         const articulations: Articulation[] =
             note.parentVoiceEntry?.parentVoiceEntry?.Articulations?.filter(a => !ownPlace(a) && a.printObject !== false) ?? [];
         if (articulations.length === 0) {

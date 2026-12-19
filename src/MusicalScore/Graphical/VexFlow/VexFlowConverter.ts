@@ -1412,6 +1412,15 @@ export class VexFlowConverter {
                     (vfArt as any).breathMarkDistance = rules.BreathMarkDistance; // default 0.8 = 80% towards next note or staff end
                     break;
                 }
+                case ArticulationEnum.caesura: {
+                    // "acs": the caesura (VexFlowPatch articulation.js), the two strokes across the staff's top line,
+                    // between its note and the next one like a breath mark, whatever its note's height and its placement.
+                    // The plain caesura is the only shape (the <caesura> value isn't read, the corpus has none).
+                    vfArt = new VF.Articulation("acs");
+                    vfArtPosition = VF.Modifier.Position.ABOVE;
+                    (vfArt as any).breathMarkDistance = rules.BreathMarkDistance;
+                    break;
+                }
                 case ArticulationEnum.downbow: {
                     vfArt = new VF.Articulation("am");
                     if (articulation.placement === undefined) { // downbow/upbow should be above by default

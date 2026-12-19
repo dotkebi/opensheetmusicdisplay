@@ -6,7 +6,8 @@ import { TestUtils } from "../../Util/TestUtils";
  * The SVG groups of OSMD's labels, slurs, wedges, lyric extender lines and tremolo strokes get a class naming what they show,
  * next to the one naming their shape, e.g. g.vf-text.osmd-title or g.vf-curve.osmd-slur (GraphicalLabel.SVGClass,
  * MusicSheetDrawer.addSVGClass()). OSMD's own classes are prefixed osmd-, so that a page's classes (e.g. a heading's .title)
- * don't reach them: also the staff lines' groups (osmd-staffline) and multiple rest measures (osmd-multi).
+ * don't reach them: also the staff lines' groups (osmd-staffline), multiple rest measures (osmd-multi) and the element of a
+ * fermata on a barline (osmd-barline-fermata).
  */
 describe("SVG classes naming what labels and lines show", (): void => {
     let div: HTMLElement;
@@ -38,7 +39,8 @@ describe("SVG classes naming what labels and lines show", (): void => {
 
     /**
      * A violin and a viola in a group, over two systems, with credits, a tempo, a dynamic, a chord symbol, a fingering, a slur, a
-     * wedge, lyrics with a dash and an extender line, a verbal crescendo, words, a two-note tremolo and a buzz roll.
+     * wedge, lyrics with a dash and an extender line, a verbal crescendo, words, a two-note tremolo, a buzz roll and a fermata
+     * on the last barline.
      */
     function score(): string {
         const credit: (type: string, text: string) => string = (type: string, text: string): string =>
@@ -65,7 +67,7 @@ describe("SVG classes naming what labels and lines show", (): void => {
             note("B", 4, 2, "quarter", lyric("single", "la", true)) + note("C", 5, 2, "quarter") + note("D", 5, 2, "quarter") +
             `</measure><measure number="2">${newSystem}` + direction("<words>dolce</words>", "above") +
             note("G", 4, 4, "half", lyric("single", "da") + "<notations><ornaments><tremolo type=\"unmeasured\">0</tremolo></ornaments></notations>") +
-            note("A", 4, 4, "half") + "</measure>";
+            note("A", 4, 4, "half") + "<barline location=\"right\"><fermata type=\"upright\"/></barline></measure>";
         return "<?xml version=\"1.0\" encoding=\"UTF-8\"?><score-partwise version=\"4.0\">" +
             credit("title", "Title") + credit("subtitle", "Subtitle") + credit("composer", "Composer") +
             credit("lyricist", "Lyricist") + credit("rights", "Copyright") + credit("", "Arranged") +
@@ -80,7 +82,8 @@ describe("SVG classes naming what labels and lines show", (): void => {
     /** OSMD's classes without their prefix: none of them may be in the SVG, a page's CSS for them would reach OSMD's elements. */
     const plainClasses: string[] = ["title", "subtitle", "composer", "lyricist", "copyright", "credit", "part-name",
         "part-abbreviation", "part-group-name", "part-group-abbreviation", "measure-number", "chord-symbol", "fingering", "lyrics",
-        "dash", "dynamic", "tempo", "words", "slur", "wedge", "extender", "tremolo", "staffline", "multi"];
+        "dash", "dynamic", "tempo", "words", "slur", "wedge", "extender", "tremolo", "staffline", "multi",
+        "barline-fermata"];
 
     /** The texts of the groups with the class, in the order they were drawn. */
     function texts(cls: string): string[] {
@@ -114,6 +117,7 @@ describe("SVG classes naming what labels and lines show", (): void => {
         expect(div.querySelectorAll("g.vf-line.osmd-extender").length, "lyric extender lines").to.equal(1);
         expect(div.querySelectorAll("g.vf-path.osmd-tremolo").length, "the 3 strokes of the two-note tremolo and the buzz roll").to.equal(4);
         expect(div.querySelectorAll("g.osmd-staffline").length, "the staff lines' groups, 2 parts in 2 systems").to.equal(4);
+        expect(div.querySelectorAll(".osmd-barline-fermata").length, "the fermata on the viola's last barline").to.equal(1);
         expect(div.querySelectorAll(plainClasses.map((cls: string): string => `.${cls}`).join(", ")).length, "classes without osmd-")
             .to.equal(0);
 
