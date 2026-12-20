@@ -901,11 +901,19 @@ export class Beam extends Element {
   }
 
   // Render the stems for each notes
-  drawStems() {
-    this.notes.forEach(note => {
+  drawStems(outer) {
+    this.notes.forEach((note, i) => {
       if (note.getStem()) {
         this.context.openGroup('stem', note.getAttribute('id') + '-stem', { mergeIntoChild: true }); // VexFlowPatch: mergeIntoChild, see SVGContext.openGroup()
-        note.getStem().setContext(this.context).draw();
+        const stem = note.getStem();
+        const saved = stem.getExtension();
+        try {
+          // The inner stem only bridges the two heads, even more than an octave apart.
+          if (outer) stem.setExtension(Math.abs(note.getYs()[0] - outer.notes[i].getYs()[0]) - Stem.HEIGHT);
+          stem.setContext(this.context).draw();
+        } finally {
+          stem.setExtension(saved);
+        }
         this.context.closeGroup();
       }
     }, this);
@@ -1003,9 +1011,13 @@ export class Beam extends Element {
       this.postFormat();
     }
 
-    this.drawStems();
+    const outer = this.notes[0].sharedStemOuter?.beam;
+    const shared = outer && outer !== this && outer.notes.length === this.notes.length &&
+      this.notes.every((n, i) => n.sharedStemOuter === outer.notes[i] &&
+        Math.abs(n.getStemX() - outer.notes[i].getStemX()) < 0.1);
+    this.drawStems(shared ? outer : undefined);
     this.applyStyle();
-    this.drawBeamLines();
+    if (!shared) this.drawBeamLines();
     this.restoreStyle();
   }
 }

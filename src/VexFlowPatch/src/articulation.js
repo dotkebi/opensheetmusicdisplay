@@ -315,7 +315,7 @@ export class Articulation extends Modifier {
     this.setRendered();
     const above = this.position === ABOVE;
     this.glyph.setOrigin(0.5, above ? 1 : 0);
-    this.glyph.render(ctx, x, edge);
+    this.glyph.render(ctx, x, edge, this.type === 'av' && !above);
     const { width, height } = this.glyph.getMetrics();
     this.drawnInk = {
       left: x - width / 2,
@@ -506,7 +506,8 @@ export class Articulation extends Modifier {
 
     L(`Rendering articulation at (x: ${x}, y: ${y})`);
 
-    glyph.render(ctx, x, y);
+    // The font contains only the above-staff staccatissimo. Its point faces the note.
+    glyph.render(ctx, x, y, this.type === 'av' && position === BELOW);
     // VexFlowPatch: where it was drawn (as drawAt() returns it)
     const { width, height } = glyph.getMetrics();
     const top = this.renderCentred ? y - height / 2 : position === ABOVE ? y - height : y;

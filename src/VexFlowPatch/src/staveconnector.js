@@ -37,6 +37,7 @@ export class StaveConnector extends Element {
   static get type() {
     return {
       SINGLE_RIGHT: 0,
+      HEAVY_RIGHT: 10,
       SINGLE_LEFT: 1,
       SINGLE: 1,
       DOUBLE: 2,
@@ -53,6 +54,7 @@ export class StaveConnector extends Element {
   static get typeString() {
     return {
       singleRight: StaveConnector.type.SINGLE_RIGHT,
+      heavyRight: StaveConnector.type.HEAVY_RIGHT,
       singleLeft: StaveConnector.type.SINGLE_LEFT,
       single: StaveConnector.type.SINGLE,
       double: StaveConnector.type.DOUBLE,
@@ -92,7 +94,7 @@ export class StaveConnector extends Element {
       : type;
 
     if ((type >= StaveConnector.type.SINGLE_RIGHT && type <= StaveConnector.type.NONE) ||
-      type === StaveConnector.type.DOUBLE_HEAVY_RIGHT) { // VexFlowPatch
+      type === StaveConnector.type.HEAVY_RIGHT || type === StaveConnector.type.DOUBLE_HEAVY_RIGHT) { // VexFlowPatch
       this.type = type;
     }
     return this;
@@ -131,6 +133,7 @@ export class StaveConnector extends Element {
 
     const isRightSidedConnector = (
       this.type === StaveConnector.type.SINGLE_RIGHT ||
+      this.type === StaveConnector.type.HEAVY_RIGHT ||
       this.type === StaveConnector.type.BOLD_DOUBLE_RIGHT ||
       this.type === StaveConnector.type.THIN_DOUBLE ||
       this.type === StaveConnector.type.DOUBLE_HEAVY_RIGHT // VexFlowPatch
@@ -147,6 +150,10 @@ export class StaveConnector extends Element {
         break;
       case StaveConnector.type.SINGLE_LEFT:
         width = 1;
+        break;
+      case StaveConnector.type.HEAVY_RIGHT:
+        topX -= 1;
+        width = 3;
         break;
       case StaveConnector.type.SINGLE_RIGHT:
         width = 1;

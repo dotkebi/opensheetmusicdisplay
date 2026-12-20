@@ -1136,6 +1136,7 @@ export abstract class MusicSheetCalculator {
      */
     protected calculateSingleStaffLineLyricsPosition(staffLine: StaffLine, lyricVersesNumber: string[]): GraphicalStaffEntry[] {
         let numberOfVerses: number = 0;
+        const aboveVerses: Set<string> = new Set<string>();
         let lyricsStartYPosition: number = this.rules.StaffHeight; // Add offset to prevent collision
         const relevantVerseNumbers: Map<string, boolean> = new Map<string, boolean>();
         const lyricsStaffEntriesList: GraphicalStaffEntry[] = [];
@@ -1156,7 +1157,11 @@ export abstract class MusicSheetCalculator {
                 const len3: number = staffEntry.LyricsEntries.length;
                 for (let idx3: number = 0; idx3 < len3; ++idx3) {
                     const lyricsEntry: LyricsEntry = staffEntry.LyricsEntries[idx3].LyricsEntry;
-                    relevantVerseNumbers[lyricsEntry.VerseNumber] = lyricsEntry.IsChorus;
+                    if (lyricsEntry.placementAbove) {
+                        aboveVerses.add(lyricsEntry.VerseNumber);
+                    } else {
+                        relevantVerseNumbers[lyricsEntry.VerseNumber] = lyricsEntry.IsChorus;
+                    }
                 }
 
                 if (len3 > 0) {
@@ -1197,6 +1202,12 @@ export abstract class MusicSheetCalculator {
         }
 
         let maxPosition: number = 0;
+        // Reserve separate rows above the staff, clear of stems and of the preceding staff's lyrics.
+        const aboveRows: string[] = lyricVersesNumber.filter((verse: string) => aboveVerses.has(verse));
+        const rowHeight: number = this.rules.VerticalBetweenLyricsDistance + this.rules.LyricsHeight;
+        const aboveBottom: number = aboveVerses.size ? Math.min(0, skyBottomLineCalculator.getSkyLineMin())
+            - this.rules.LyricsYMarginToBottomLine - this.rules.VerticalBetweenLyricsDistance : 0;
+        let aboveTop: number = 0;
         // iterate again through the Staffentries with LyricEntries
         len = lyricsStaffEntriesList.length;
         for (const staffEntry of lyricsStaffEntriesList) {
@@ -1227,7 +1238,13 @@ export abstract class MusicSheetCalculator {
                     this.rules.LyricsYOffsetToStaffHeight;
 
                 // Y-position calculated according to aforementioned mapping
-                const position: number = firstPosition + (this.rules.VerticalBetweenLyricsDistance + this.rules.LyricsHeight) * sortedLyricVerseNumberIndex;
+                const above: boolean = lyricEntry.LyricsEntry.placementAbove;
+                const position: number = above
+                    ? aboveBottom - (aboveRows.length - 1 - aboveRows.indexOf(verseNumber)) * rowHeight - lyricEntry.HeightBelowVerseLine
+                    : firstPosition + rowHeight * sortedLyricVerseNumberIndex;
+                if (above) {
+                    aboveTop = Math.min(aboveTop, position - rowHeight);
+                }
                 // TODO not sure what this leadsheet lyrics positioning was supposed to be, but it seems to ALWAYS put the lyrics inside the stafflines now.
                 // if (this.leadSheet) {
                 //     position = 3.4 + (this.rules.VerticalBetweenLyricsDistance + this.rules.LyricsHeight) * (sortedLyricVerseNumberIndex);
@@ -1252,7 +1269,12 @@ export abstract class MusicSheetCalculator {
                 lyricsStaffEntriesList[0].PositionAndShape.BorderMarginLeft +
                 lyricsStaffEntriesList[0].parentMeasure.PositionAndShape.RelativePosition.x;
             startX = startX > endX ? endX : startX;
-            skyBottomLineCalculator.updateBottomLineInRange(startX, endX, maxPosition);
+            if (maxPosition > 0) {
+                skyBottomLineCalculator.updateBottomLineInRange(startX, endX, maxPosition);
+            }
+            if (aboveTop < 0) {
+                skyBottomLineCalculator.updateSkyLineInRange(0, endX, aboveTop);
+            }
         }
         return lyricsStaffEntriesList;
     }
@@ -8076,7 +8098,11 @@ export abstract class MusicSheetCalculator {
                 this.extendEndRightInStaffEntry(endStaffEntry, endGraceEntry);
             // + endStaffLine.PositionAndShape.AbsolutePosition.x; // doesn't work, done in drawer
             endX = this.extendLyricLineToMinimumLength(startX, endX, nextLyricStaffEntry, startStaffLine);
-            endX = Math.min(endX, this.lyricLineLimitBeforeNextSyllable(nextLyricStaffEntry, startStaffLine));
+            const limit: number = this.lyricLineLimitBeforeNextSyllable(nextLyricStaffEntry, startStaffLine);
+            // A word-internal melisma also has a hyphen centred in this gap.
+            const syllabic: string = lyricEntry.LyricsEntry.syllabic;
+            const hasDash: boolean = syllabic === "begin" || syllabic === "middle";
+            endX = Math.min(endX, hasDash ? startX + (limit - startX) / 3 : limit);
             if (endX <= startX) {
                 return; // no room at all: a zero-length line would only draw a dot
             }

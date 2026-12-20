@@ -254,6 +254,32 @@ export class StaveNote extends StemmableNote {
     return formatted;
   }
 
+  // A pair of parallel, explicitly stemmed single-note voices can share the
+  // outer beam only if the entire groups match, including onset and rhythm.
+  static shareParallelBeam(first, second) {
+    const a = first.beam;
+    const b = second.beam;
+    if (!a || !b || a === b || a.notes.length !== b.notes.length || !first.explicitStemEntry) return false;
+    const direction = first.getStemDirection();
+    let side = 0;
+    for (let i = 0; i < a.notes.length; i++) {
+      const p = a.notes[i];
+      const q = b.notes[i];
+      if (!p.explicitStemEntry || p.explicitStemEntry !== q.explicitStemEntry ||
+          p.isRest() || q.isRest() || p.duration !== q.duration || p.dots !== q.dots ||
+          p.getStemDirection() !== direction || q.getStemDirection() !== direction) return false;
+      const gap = p.getKeyProps()[0].line - q.getKeyProps()[0].line;
+      if (Math.abs(gap) < 1 || gap * side < 0) return false;
+      side = gap;
+    }
+    // The layout pass may rebuild Beam objects before drawing. Keep the
+    // pairing on the notes, and validate it again at draw time.
+    const inner = direction * side > 0 ? b : a;
+    const outer = inner === b ? a : b;
+    inner.notes.forEach((note, i) => { note.sharedStemOuter = outer.notes[i]; });
+    return true;
+  }
+
   static formatCollisions(notes, state) {
     if (!notes || notes.length < 2) return false;
 
@@ -378,6 +404,7 @@ export class StaveNote extends StemmableNote {
 
     // Test for two voice note intersection
     if (voices === 2) {
+      if (StaveNote.shareParallelBeam(noteU.note, noteL.note)) return true;
       const lineSpacing = noteU.stemDirection === noteL.stemDirection ? 0.0 : 0.5;
       // if top voice is a middle voice, check stem intersection with lower voice
       // VexFlowPatch: not a beamed note: its beam sets its stem, and from the shortened stem it ran through the lower

@@ -334,7 +334,7 @@ export class Glyph extends Element {
     this.setOriginY(y);
   }
 
-  render(ctx, x, y) {
+  render(ctx, x, y, rotate180 = false) {
     if (!this.metrics) {
       throw new Vex.RuntimeError('BadGlyph', `Glyph ${this.code} is not initialized.`);
     }
@@ -344,7 +344,14 @@ export class Glyph extends Element {
 
     this.setRendered();
     this.applyStyle(ctx);
-    Glyph.renderOutline(ctx, outline, scale, x + this.originShift.x, y + this.originShift.y);
+    // Rotate about the ink centre, preserving the placement and cached outline.
+    if (rotate180) {
+      Glyph.renderOutline(ctx, outline, -scale,
+        x + this.originShift.x + 2 * this.bbox.getX() + this.bbox.getW(),
+        y + this.originShift.y + 2 * this.bbox.getY() + this.bbox.getH());
+    } else {
+      Glyph.renderOutline(ctx, outline, scale, x + this.originShift.x, y + this.originShift.y);
+    }
     this.restoreStyle(ctx);
   }
 

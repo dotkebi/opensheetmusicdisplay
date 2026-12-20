@@ -10,6 +10,7 @@ export class Barline extends StaveModifier {
   static get type() {
     return {
       SINGLE: 1,
+      HEAVY: 9,
       DOUBLE: 2,
       END: 3,
       REPEAT_BEGIN: 4,
@@ -23,6 +24,7 @@ export class Barline extends StaveModifier {
   static get typeString() {
     return {
       single: Barline.type.SINGLE,
+      heavy: Barline.type.HEAVY,
       double: Barline.type.DOUBLE,
       doubleheavy: Barline.type.DOUBLE_HEAVY,
       end: Barline.type.END,
@@ -112,6 +114,9 @@ export class Barline extends StaveModifier {
       paddingRight: 5,
     };
     this.setPosition(StaveModifier.Position.BEGIN);
+    this.widths[TYPE.HEAVY] = this.widths[TYPE.SINGLE];
+    this.paddings[TYPE.HEAVY] = this.paddings[TYPE.SINGLE];
+    this.layoutMetricsMap[TYPE.HEAVY] = this.layoutMetricsMap[TYPE.SINGLE];
     this.setType(type);
   }
   getCategory() { return Barline.CATEGORY; }
@@ -137,6 +142,9 @@ export class Barline extends StaveModifier {
     //   gets no group (see SVGContext.openGroup() with attrs.mergeIntoChild and omitIfEmpty).
     stave.context.openGroup('stavebarline', undefined, { mergeIntoChild: true, omitIfEmpty: true });
     switch (this.type) {
+      case Barline.type.HEAVY:
+        this.drawVerticalBar(stave, this.x - 1, false, true);
+        break;
       case Barline.type.SINGLE:
         this.drawVerticalBar(stave, this.x, false);
         break;

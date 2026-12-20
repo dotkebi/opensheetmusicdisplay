@@ -1113,11 +1113,12 @@ export class MusicSystemBuilder {
         }*/
         // a key change gets a double barline, unless the file gives another barline style there that we can draw:
         //   light-heavy (e.g. at the end of a movement), heavy-heavy, or none (e.g. an invisible barline splitting a measure at the key change).
-        //   Styles we can't draw at a measure end yet (see VexFlowMeasure.addMeasureLine(), e.g. dashed, dotted, heavy) would be drawn
+        //   Styles we can't draw at a measure end yet (see VexFlowMeasure.addMeasureLine(), e.g. dashed, dotted) would be drawn
         //   as a regular barline, which is too inconspicuous before a key change, so they get the double barline too,
         //   like no barline or a "regular" one in the file (SingleThin).
         const endingBarStyle: SystemLinesEnum = sourceMeasure?.endingBarStyleEnum;
         const keepEndingBarStyle: boolean = endingBarStyle === SystemLinesEnum.ThinBold ||
+            endingBarStyle === SystemLinesEnum.Bold ||
             endingBarStyle === SystemLinesEnum.DoubleBold ||
             endingBarStyle === SystemLinesEnum.None;
         if (this.nextMeasureHasKeyInstructionChange() && !keepEndingBarStyle) {
