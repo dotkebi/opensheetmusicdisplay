@@ -22,6 +22,7 @@ export class LyricsEntry {
     /** The syllabic value read from the XML (single/begin/middle/end).
      *  Kept to allow re-linking word chains across voices after reading. */
     public syllabic: string = "single";
+    public placementAbove: boolean = false;
     /** Whether the syllable is joined to the next one of its verse by an elision across the two notes (<elision/> followed by
      *  an empty <text/>, Se tu m'ami m21 "te‿a"): the elision curve is drawn from this syllable to the next
      *  (MusicSheetCalculator.calculateLyricElisionToNext()). */

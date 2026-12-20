@@ -109,7 +109,6 @@ export class LyricsReader {
                                 } else { // single syllable given or end given while no word has been started
                                     lyricsEntry = new LyricsEntry(text, currentLyricVerseNumber, undefined, currentVoiceEntry);
                                 }
-                                lyricsEntry.extend = lyricNode.element("extend") !== undefined;
                             } else if (syllabic === "begin") { // first finishing, if a word already is open (can only happen, when wrongly given)
                                 if (this.openLyricWords[currentLyricVerseNumber]) {
                                     delete this.openLyricWords[currentLyricVerseNumber];
@@ -147,7 +146,9 @@ export class LyricsReader {
                             }
                             // add each LyricEntry to currentVoiceEntry
                             if (lyricsEntry) {
+                                lyricsEntry.extend = lyricNode.element("extend") !== undefined;
                                 lyricsEntry.syllabic = syllabic;
+                                lyricsEntry.placementAbove = lyricNode.attribute("placement")?.value === "above";
                                 lyricsEntry.elisionToNext = elisionToNext;
                                 lyricsEntry.language = this.readLanguage(lyricNode, currentLyricVerseNumber);
                                 // only add the lyric entry if not another entry has already been given:
