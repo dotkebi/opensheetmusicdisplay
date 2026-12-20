@@ -317,6 +317,17 @@ describe("ExpressionReader", () => {
         });
     });
 
+    it("interpolates up to a written wedge stop past the final note anchor", () => {
+        const sheet: MusicSheet = readSheet("test/data/test_dynamics_wedge_display_sound_offset.musicxml");
+        const wedge: ContinuousDynamicExpression = sheet.SourceMeasures[0].StaffLinkedExpressions[0]
+            .find(expression => expression.StartingContinuousDynamic !== undefined).StartingContinuousDynamic;
+        wedge.StartVolume = 0.2;
+        wedge.EndVolume = 0.8;
+        wedge.StopTimestamp = new Fraction(1, 1);
+        expect(wedge.getInterpolatedDynamic(new Fraction(3, 4))).to.be.closeTo(0.5, 1e-8);
+        expect(wedge.EndMultiExpression.Timestamp.RealValue).to.equal(0.75);
+    });
+
     it("places dynamics and wedge starts using divisions offsets without moving explicit sound changes", () => {
         const sheet: MusicSheet = readSheet("test/data/test_dynamics_wedge_display_sound_offset.musicxml");
         const dynamics: InstantaneousDynamicExpression[] = collectDynamics(sheet);
@@ -334,7 +345,7 @@ describe("ExpressionReader", () => {
         for (const [index, wedge] of wedges.entries()) {
             wedge.StartVolume = 0.2;
             wedge.EndVolume = 0.8;
-            const midpoint: Fraction = new Fraction([0.625, 1.5, 2.5625][index], 1);
+            const midpoint: Fraction = new Fraction([0.75, 1.625, 2.6875][index], 1);
             expect(wedge.getInterpolatedDynamic(midpoint), "interpolation uses the independent sound start in m" + (index + 1))
                 .to.be.closeTo(0.5, 1e-8);
         }

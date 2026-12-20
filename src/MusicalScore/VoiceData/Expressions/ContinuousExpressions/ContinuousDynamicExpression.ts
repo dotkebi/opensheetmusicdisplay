@@ -108,11 +108,20 @@ export class ContinuousDynamicExpression extends AbstractExpression {
             || ContinuousDynamicExpression.isStringInStringList(ContinuousDynamicExpression.listContinuousDynamicDecreasing, inputString)
         );
     }
+    /** Layout anchors a hairpin to the last note it covers. Sound continues to the written stop. */
+    public get PlaybackEndTimestamp(): Fraction {
+        const measure = this.EndMultiExpression.SourceMeasureParent;
+        if (this.StopTimestamp || this.StopWrittenAtNextMeasureStart) {
+            return Fraction.plus(measure.AbsoluteTimestamp, this.StopTimestamp ?? measure.Duration);
+        }
+        return this.EndMultiExpression.AbsolutePlaybackTimestamp;
+    }
+
     public getInterpolatedDynamic(currentAbsoluteTimestamp: Fraction): number {
         const continuousAbsoluteStartTimestamp: Fraction = this.StartMultiExpression.AbsolutePlaybackTimestamp;
         let continuousAbsoluteEndTimestamp: Fraction;
         if (this.EndMultiExpression) {
-            continuousAbsoluteEndTimestamp = this.EndMultiExpression.AbsolutePlaybackTimestamp;
+            continuousAbsoluteEndTimestamp = this.PlaybackEndTimestamp;
         } else {
             continuousAbsoluteEndTimestamp = Fraction.plus(
                 this.startMultiExpression.SourceMeasureParent.AbsoluteTimestamp, this.startMultiExpression.SourceMeasureParent.Duration

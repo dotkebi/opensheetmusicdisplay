@@ -1355,8 +1355,8 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
 
       if (lastEntryDict[currentContainerIndex] !== undefined) {
         if (lastEntryDict[currentContainerIndex].extend) {
-          // TODO handle extend of last entry (extend is stored in lyrics entry of preceding syllable)
-          // only necessary for center alignment
+          minSpacing = Math.max(minSpacing, this.rules.LyricExtendMinimumLength +
+            this.rules.LyricExtendEndGap + (lastEntryDict[currentContainerIndex].needsDashSpaceAtEnd ? 1.2 : 0));
         }
       }
 
@@ -1603,6 +1603,14 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
           previousChordOverflows,
         );
       elongationFactorForMeasureWidth = result.factor;
+      const style: SystemLinesEnum = MusicSheetCalculator.endingBarline(measure.parentSourceMeasure);
+      if (MusicSheetCalculator.isStrongBarline(style) && oldMinimumStaffEntriesWidth > 0) {
+        for (const lyric of Object.values(result.lastLyricEntryDict)) {
+          if (!lyric || !Number.isFinite(lyric.xPosition) || !Number.isFinite(lyric.labelWidth)) { continue; }
+          const required: number = lyric.xPosition + lyric.labelWidth + MusicSheetCalculator.wordsBarlineMargin(style);
+          elongationFactorForMeasureWidth = Math.max(elongationFactorForMeasureWidth, required / oldMinimumStaffEntriesWidth);
+        }
+      }
       perStaffResults.push({
         staff,
         lastLyricEntryDict: result.lastLyricEntryDict,

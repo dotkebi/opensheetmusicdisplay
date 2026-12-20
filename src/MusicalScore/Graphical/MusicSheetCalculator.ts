@@ -7941,7 +7941,18 @@ export abstract class MusicSheetCalculator {
             this.staffLinesWithLyricWords.push(staffLine);
         }
         dash.PositionAndShape.Parent = staffLine.PositionAndShape;
-        const relative: PointF2D = new PointF2D(startX + (endX - startX) / 2, y);
+        const half: number = Math.max(0.2, dash.PositionAndShape.Size.width / 2);
+        let center: number = (startX + endX) / 2;
+        for (const measure of staffLine.Measures) {
+            const bar: number = measure.PositionAndShape.RelativePosition.x + measure.PositionAndShape.Size.width;
+            const gap: number = MusicSheetCalculator.wordsBarlineMargin(
+                MusicSheetCalculator.endingBarline(measure.parentSourceMeasure)) - 0.55;
+            if (center - half < bar + 0.4 && center + half > bar - gap && bar > startX && bar < endX) {
+                center = bar - gap - startX >= endX - bar - 0.4 ?
+                    Math.max(startX + half, bar - gap - half) : Math.min(endX - half, bar + 0.4 + half);
+            }
+        }
+        const relative: PointF2D = new PointF2D(center, y);
         dash.PositionAndShape.RelativePosition = relative;
     }
 
@@ -8102,7 +8113,7 @@ export abstract class MusicSheetCalculator {
             // A word-internal melisma also has a hyphen centred in this gap.
             const syllabic: string = lyricEntry.LyricsEntry.syllabic;
             const hasDash: boolean = syllabic === "begin" || syllabic === "middle";
-            endX = Math.min(endX, hasDash ? startX + (limit - startX) / 3 : limit);
+            endX = Math.min(endX, hasDash ? startX + (limit - startX) * 0.43 : limit);
             if (endX <= startX) {
                 return; // no room at all: a zero-length line would only draw a dot
             }
@@ -8359,6 +8370,14 @@ export abstract class MusicSheetCalculator {
     }
 
     private calculateSingleLyricWordWithUnderscore(staffLine: StaffLine, startX: number, endX: number, y: number): void {
+        for (const measure of staffLine.Measures) {
+            const bar: number = measure.PositionAndShape.RelativePosition.x + measure.PositionAndShape.Size.width;
+            const gap: number = MusicSheetCalculator.wordsBarlineMargin(
+                MusicSheetCalculator.endingBarline(measure.parentSourceMeasure)) - 0.45;
+            if (endX >= bar - gap && endX <= bar + Math.max(1.3, gap) && bar - gap > startX + 0.5) {
+                endX = bar - gap;
+            }
+        }
         const lineStart: PointF2D = new PointF2D(startX, y);
         const lineEnd: PointF2D = new PointF2D(endX, y);
         const graphicalLine: GraphicalLine = new GraphicalLine(lineStart, lineEnd, this.rules.LyricUnderscoreLineWidth);

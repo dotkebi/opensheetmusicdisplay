@@ -1010,7 +1010,7 @@ export class EngravingRules {
         this.PercussionOneLineXMLDisplayStepOctaveOffset = 0;
         this.PercussionUseCajon2NoteSystem = false;
         this.RhythmRightMargin = 1.25;
-        this.ShowRhythmAgainAfterPartEndOrFinalBarline = true;
+        this.ShowRhythmAgainAfterPartEndOrFinalBarline = false;
         this.NewPartAndSystemAfterFinalBarline = false;
 
         // Beam Sizing Variables
@@ -1249,7 +1249,7 @@ export class EngravingRules {
         this.LedgerLineStrokeStyle = undefined; // if not undefined, the vexflow default will be overwritten
         this.LedgerLineColorDefault = "#000000"; // black, previously grey by default
         this.WedgeLineWidth = 0.12;
-        this.LyricUnderscoreLineWidth = 0.12;
+        this.LyricUnderscoreLineWidth = 0.16;
         this.LyricExtendMinimumLength = 1.5;
         this.LyricExtendEndGap = 1.0;
         this.SystemThinLineWidth = 0.12;

@@ -282,6 +282,23 @@ export class GraphicalSlur extends GraphicalCurve {
         let endX: number = startEndPoints.endX;
         let startY: number = startEndPoints.startY + outsideShift;
         let endY: number = startEndPoints.endY + outsideShift;
+        // In close polyphony an adjacent sustained whole head may occupy
+        // the space under the endpoint. Begin just past its right edge.
+        if (slurStartNote && this.placement === PlacementEnum.Below && !headToHead) {
+            const owner: GraphicalVoiceEntry = slurStartNote.parentVoiceEntry;
+            for (const entry of owner.parentStaffEntry.graphicalVoiceEntries) {
+                if (entry === owner) { continue; }
+                for (const other of entry.notes) {
+                    if (!other.sourceNote.PrintObject || other.sourceNote.isRest() || other.sourceNote.Length.RealValue < 1) { continue; }
+                    const dy: number = GraphicalSlur.noteYInStaffLine(other) - startY;
+                    const right: number = GraphicalSlur.noteheadLeftInStaffLine(other) +
+                        ((other as VexFlowGraphicalNote).vfnote?.[0] as any)?.getGlyphWidth?.() / unitInPixels;
+                    if (Math.abs(dy) < 0.85 && right > startX && right + 1 < endX) {
+                        startX = right + 0.5;
+                    }
+                }
+            }
+        }
         const pastAccidentals: EndPastAccidentals = this.endPastAccidentals;
         if (pastAccidentals) { // further out, see retryPastEndAccidentals()
             const outward: number = this.placement === PlacementEnum.Above ? -1 : 1;
