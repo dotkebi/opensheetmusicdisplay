@@ -1411,7 +1411,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
      *  time signature, else its start. A dynamic between the staves does not go over them (81sabo Sibelius, Violin Concerto
      *  III piano m261 at the start of a system on the web, 1024 wide: "mp" stayed on the stem, its way left blocked by the
      *  key signature of the lower staff). Same as osmd-dart. */
-    private beginGlyphsEnd(): number {
+    public beginGlyphsEnd(): number {
         const stave: any = this.stave;
         let end: number = stave.getX();
         stave.getNoteStartX(); // formats the begin modifiers

@@ -1183,9 +1183,18 @@ export class GraphicalSlur extends GraphicalCurve {
      */
     private calculateInnerChordCurve(slurStartNote: GraphicalNote, slurEndNote: GraphicalNote): boolean {
         this.innerChordCurveOutside = false;
-        if (!slurStartNote || !slurEndNote || this.graceStart || this.graceEnd || this.isCrossStaffPiece ||
-            this.isVoltaPiece || this.staffEntries.length !== 2 || this.slur.isCrossed() ||
-            !this.hasOuterCurveInChord(slurStartNote, slurEndNote)) {
+        if (this.graceStart || this.graceEnd || this.isCrossStaffPiece || this.isVoltaPiece || this.slur.isCrossed()) {
+            return false;
+        }
+        const split: boolean = this.staffEntries.length === 1 && Boolean(slurStartNote) !== Boolean(slurEndNote);
+        const outgoing: boolean = Boolean(slurStartNote);
+        if (split) {
+            slurStartNote ??= this.otherChordNote(this.slur.StartNote);
+            slurEndNote ??= this.otherChordNote(this.slur.EndNote);
+        } else if (this.staffEntries.length !== 2) {
+            return false;
+        }
+        if (!slurStartNote || !slurEndNote || !this.hasOuterCurveInChord(slurStartNote, slurEndNote)) {
             return false;
         }
         const startVf: any = (slurStartNote as VexFlowGraphicalNote).vfnote?.[0];
@@ -1201,10 +1210,37 @@ export class GraphicalSlur extends GraphicalCurve {
         //   a width of at least 1 before) lay on the outer ones (Parisotti, P04-X3b). Same as osmd-dart.
         const inkRight: number = startHeadLeft + width + startVf.getMetrics().modRightPx / unitInPixels;
         const inkLeft: number = endHeadLeft - endVf.getMetrics().modLeftPx / unitInPixels;
-        const gap: number = Math.max(GraphicalSlur.innerSlurMinGap,
-                                     Math.min(GraphicalSlur.innerSlurGap, (inkLeft - inkRight - GraphicalSlur.innerSlurMinWidth) / 2));
-        const startX: number = inkRight + gap;
-        const endX: number = inkLeft - gap;
+        // At a break each piece needs a gap only at its own note. Check both spans so that both pieces
+        // use the same fallback. Allow the incoming arc to use the padding after the clef and key.
+        let left: number = inkRight;
+        let right: number = inkLeft;
+        if (split) {
+            const line: StaffLine = slurStartNote.parentVoiceEntry.parentStaffEntry.parentMeasure.ParentStaffLine;
+            const measure: GraphicalMeasure = slurEndNote.parentVoiceEntry.parentStaffEntry.parentMeasure;
+            if (!(measure instanceof VexFlowMeasure)) {
+                return false;
+            }
+            const x: number = measure.PositionAndShape.RelativePosition.x;
+            const glyphsEnd: number = x + (measure.beginGlyphsEnd() - measure.getVFStave().getX()) / unitInPixels;
+            // Aim for a 1.8-space arc, leaving 0.2 after the last glyph and the usual gap at the head.
+            const targetX: number = inkLeft - GraphicalSlur.innerSlurGap - 1.8;
+            const incomingX: number = Math.max(glyphsEnd + 0.2, Math.min(x + measure.beginInstructionsWidth, targetX));
+            const outgoingX: number = line.PositionAndShape.Size.width;
+            const minimum: number = GraphicalSlur.innerSlurMinWidth + GraphicalSlur.innerSlurMinGap;
+            if (Math.min(outgoingX - inkRight, inkLeft - incomingX) < minimum - 1e-9) {
+                this.innerChordCurveOutside = true;
+                return false;
+            }
+            if (outgoing) {
+                right = outgoingX;
+            } else {
+                left = incomingX;
+            }
+        }
+        const room: number = (right - left - GraphicalSlur.innerSlurMinWidth) / (split ? 1 : 2);
+        const gap: number = Math.max(GraphicalSlur.innerSlurMinGap, Math.min(GraphicalSlur.innerSlurGap, room));
+        const startX: number = split && !outgoing ? left : left + gap;
+        const endX: number = split && outgoing ? right : right - gap;
         const curveWidth: number = endX - startX;
         if (curveWidth < GraphicalSlur.innerSlurMinWidth - 1e-9) {
             // no room between the chords: beyond the chord's outer curve, not on it
@@ -1212,9 +1248,11 @@ export class GraphicalSlur extends GraphicalCurve {
             return false;
         }
         const side: number = this.placement === PlacementEnum.Below ? 1 : -1;
-        const startY: number = GraphicalSlur.noteYInStaffLine(slurStartNote) + side * GraphicalSlur.innerSlurYOffset;
-        const endY: number = GraphicalSlur.noteYInStaffLine(slurEndNote) + side * GraphicalSlur.innerSlurYOffset;
-        const height: number = Math.min(GraphicalSlur.innerSlurMaxHeight,
+        // Use only local staff coordinates for a split arc, even when the next system changes clef.
+        const offset: number = side * GraphicalSlur.innerSlurYOffset;
+        const startY: number = GraphicalSlur.noteYInStaffLine(outgoing ? slurStartNote : slurEndNote) + offset;
+        const endY: number = split ? startY : GraphicalSlur.noteYInStaffLine(slurEndNote) + offset;
+        const height: number = Math.min(GraphicalSlur.innerSlurMaxHeight, split ? 0.16 * curveWidth :
                                         Math.max(Math.min(GraphicalSlur.innerSlurMinHeight, 0.5 * curveWidth), 0.12 * curveWidth));
         // a cubic curve with both control points d beyond the chord reaches 0.75·d beyond it in the middle
         const controlOffset: number = side * height / 0.75;
@@ -1223,6 +1261,26 @@ export class GraphicalSlur extends GraphicalCurve {
         this.bezierEndControlPt = new PointF2D(endX - curveWidth / 4, endY - (endY - startY) / 4 + controlOffset);
         this.bezierEndPt = new PointF2D(endX, endY);
         return true;
+    }
+
+    /** Recover the other note only for two single-entry pieces of the same slur on adjacent measures.
+     * A longer phrase can also have a single entry at one end. It must keep its ordinary continuation. */
+    private otherChordNote(note: Note): GraphicalNote {
+        const from: Note = this.slur.StartNote;
+        const to: Note = this.slur.EndNote;
+        if (!from || !to || from.ParentVoiceEntry.Notes.length < 3 ||
+            to.SourceMeasure.measureListIndex !== from.SourceMeasure.measureListIndex + 1) {
+            return undefined;
+        }
+        const other: GraphicalNote = this.rules.GNote(note);
+        const entry: GraphicalStaffEntry = other?.parentVoiceEntry.parentStaffEntry;
+        const line: StaffLine = entry?.parentMeasure.ParentStaffLine;
+        if (!line || line === this.staffEntries[0].parentMeasure.ParentStaffLine ||
+            !line.GraphicalSlurs.some(s => s.slur === this.slur && s.staffEntries.length === 1 && s.staffEntries[0] === entry &&
+                !s.graceStart && !s.graceEnd && !s.isCrossStaffPiece && !s.isVoltaPiece)) {
+            return undefined;
+        }
+        return other;
     }
 
     /** Whether the slur starts at an inner note of its chord and the chord's outer note on the slur's side starts a slur
