@@ -914,13 +914,21 @@ export class MusicSheetReader /*implements IMusicSheetReader*/ {
             if (!languages.has(creditType)) {
                 languages.set(creditType, creditLanguage);
             }
+            const words: IXmlElement = credit.element("credit-words");
+            const alignment: string = words?.attribute("halign")?.value ?? words?.attribute("justify")?.value;
             switch (creditType) {
                 case "title":
                     titles.push(text);
                     continue;
                 case "subtitle":
-                    subtitles.push(text);
-                    continue;
+                    // A subtitle credit aligned left or right is drawn there as its own line above the first system, not
+                    //   centered under the title: a hymn's tune name and meter ("EVENTIDE 10s.") stand at the left above the
+                    //   staff in the hymnal (The Methodist Hymnal 1905).
+                    if (alignment !== "left" && alignment !== "right") {
+                        subtitles.push(text);
+                        continue;
+                    }
+                    break;
                 case "composer":
                     composers.push(text);
                     continue;
@@ -930,8 +938,6 @@ export class MusicSheetReader /*implements IMusicSheetReader*/ {
                 default:
                     break;
             }
-            const words: IXmlElement = credit.element("credit-words");
-            const alignment: string = words?.attribute("halign")?.value ?? words?.attribute("justify")?.value;
             const labelAlignment: TextAlignmentEnum = alignment === "right" ? TextAlignmentEnum.RightTop :
                 alignment === "center" ? TextAlignmentEnum.CenterTop : TextAlignmentEnum.LeftTop;
             const label: Label = new Label(text, labelAlignment);

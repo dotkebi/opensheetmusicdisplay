@@ -58,6 +58,23 @@ describe("First-page credits, arrangers and rights (Opusis)", (): void => {
         expect(osmd.Sheet.Subtitle.text).to.equal("I.  Allegretto moderato");
     });
 
+    it("draws a subtitle credit aligned left as its own line at the left, above the composer line", async (): Promise<void> => {
+        // a hymn's tune name and meter stand at the left above the staff, the hymn's number and title stay centered
+        await osmd.load(score("", credit("EVENTIDE 10s.", "subtitle", "left")));
+        expect(osmd.Sheet.Subtitle.text).to.equal("I. Allegretto moderato");
+        expect(osmd.Sheet.FirstPageCreditWords.map((label: Label): string => label.text)).to.deep.equal(["EVENTIDE 10s."]);
+        osmd.render();
+        const credits: GraphicalLabel[] = osmd.GraphicSheet.FirstPageCreditWords;
+        expect(credits).to.have.length(1);
+        expect(credits[0].PositionAndShape.RelativePosition.x).to.equal(osmd.EngravingRules.PageLeftMargin);
+        const subtitle: GraphicalLabel = osmd.GraphicSheet.Subtitle;
+        expect(credits[0].PositionAndShape.RelativePosition.y + credits[0].PositionAndShape.BorderTop)
+            .to.be.greaterThan(subtitle.PositionAndShape.RelativePosition.y + subtitle.PositionAndShape.BorderBottom);
+        const composer: GraphicalLabel = osmd.GraphicSheet.Composer;
+        expect(composer.PositionAndShape.RelativePosition.y + composer.PositionAndShape.BorderTop)
+            .to.be.greaterThan(credits[0].PositionAndShape.RelativePosition.y + credits[0].PositionAndShape.BorderBottom);
+    });
+
     it("draws an untyped first-page credit under the subtitle", async (): Promise<void> => {
         await osmd.load(score("", credit("À Monsieur Léon Letellier", undefined, "left")));
         expect(osmd.Sheet.FirstPageCreditWords.map((label: Label): string => label.text)).to.deep.equal(["À Monsieur Léon Letellier"]);
