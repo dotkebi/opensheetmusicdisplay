@@ -905,6 +905,30 @@ export class VexFlowMeasure extends GraphicalMeasure {
      * What the last call did is taken back first, so drawing again doesn't add it up.
      */
     private clearRestsOfHeldNotes(): void {
+        // A timed cue chord is a GraceNote in VexFlow, outside the
+        // StaveNote collision pass. Separate it from a simultaneous stem.
+        for (const entry of this.staffEntries) {
+            for (const voice of entry.graphicalVoiceEntries) {
+                if (voice.notes.length < 2 || !voice.notes[0].sourceNote.IsCueNote || voice.parentVoiceEntry.IsGrace) { continue; }
+                const cue: any = (voice as VexFlowVoiceEntry).vfStaveNote;
+                if (!cue || cue.isRest()) { continue; }
+                const main: any[] = entry.graphicalVoiceEntries.filter(v => v !== voice &&
+                    v.notes.some(n => !n.sourceNote.IsCueNote && n.sourceNote.PrintObject && !n.sourceNote.isRest()))
+                    .map(v => (v as VexFlowVoiceEntry).vfStaveNote).filter(Boolean);
+                if (!main.length) { continue; }
+                const left: number = Math.min(...main.map(n => n.getNoteHeadBeginX()));
+                const right: number = Math.max(...main.map(n => n.getNoteHeadEndX()));
+                const target: number = cue.getStemDirection() === VF.Stem.UP ? right + 2 : left - cue.getGlyphWidth() -
+                    (voice.notes.some(n => n.sourceNote.DotsXml > 0) ? 8 : 3);
+                // At the first tick reserve the left bearing for the
+                // down-stem and its dots, moving both columns together.
+                const inset: number = Math.max(0, this.stave.getX() + 4 - target);
+                if (inset) {
+                    for (const note of main) { note.setXShift(note.getXShift() + inset); }
+                }
+                cue.setXShift(target + inset - cue.getAbsoluteX());
+            }
+        }
         const gap: number = 2;
         for (let i: number = 1; i < this.staffEntries.length; i++) {
             for (const gve of this.staffEntries[i].graphicalVoiceEntries) {

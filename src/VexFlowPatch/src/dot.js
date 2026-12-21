@@ -89,6 +89,17 @@ export class Dot extends Modifier {
       last_note = note;
     }
 
+    // Opposite stems can put just one of two matching dots beyond a flag.
+    // Use the same horizontal origin, retaining each dot of a double dot.
+    for (const { dot, note, line } of dot_list) {
+      dot.sharedOrigin = undefined;
+      if (note.isRest()) continue;
+      const peers = dot_list.filter(d => d.line === line && !d.note.isRest() &&
+        d.note.duration === note.duration && d.note.dots === note.dots &&
+        d.note.getXShift() === note.getXShift());
+      if (peers.some(d => d.note !== note)) dot.sharedOrigin = peers.map(d => d.dot);
+    }
+
     // Update state.
     state.right_shift += x_width;
     return true;
@@ -141,6 +152,13 @@ export class Dot extends Modifier {
       start.y = this.note.getStemExtents().baseY;
     }
 
+    if (this.sharedOrigin) {
+      for (const peer of this.sharedOrigin) {
+        const other = peer.getNote();
+        if (other.getStave() !== this.note.getStave() || !other.ys.length) continue;
+        start.x = Math.max(start.x, other.getModifierStartXY(this.position, peer.getIndex(), { forceFlagRight: true }).x);
+      }
+    }
     const x = (start.x + this.x_shift) + this.width - this.radius;
     const y = start.y + this.y_shift + (this.dot_shiftY * lineSpace);
     const ctx = this.context;

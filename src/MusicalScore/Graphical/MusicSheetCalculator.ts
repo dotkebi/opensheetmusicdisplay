@@ -7837,7 +7837,8 @@ export abstract class MusicSheetCalculator {
             // check distance and create the adequate number of Dashes
             if (numberOfDashes === 1) {
                 // distance between the two GraphicalLyricEntries is big for only one Dash, position in the middle
-                this.calculateSingleDashForLyricWord(startStaffLine, startX, endX, y);
+                this.calculateSingleDashForLyricWord(startStaffLine, startX, endX, y,
+                    !lyricEntry.GraceXShift && !nextLyricEntry.GraceXShift);
             } else {
                 // distance is big enough for more Dashes
                 // calculate the adequate number of Dashes from the distance between the two LyricEntries
@@ -7918,7 +7919,8 @@ export abstract class MusicSheetCalculator {
      * @param {number} endX
      * @param {number} y
      */
-    private calculateSingleDashForLyricWord(staffLine: StaffLine, startX: number, endX: number, y: number): void {
+    private calculateSingleDashForLyricWord(staffLine: StaffLine, startX: number, endX: number, y: number,
+        avoidBar: boolean = true): void {
         const label: Label = new Label("-");
         label.colorDefault = this.rules.DefaultColorLyrics; // if undefined, no change. saves an if check
         let textHeight: number = this.rules.LyricsHeight;
@@ -7941,7 +7943,19 @@ export abstract class MusicSheetCalculator {
             this.staffLinesWithLyricWords.push(staffLine);
         }
         dash.PositionAndShape.Parent = staffLine.PositionAndShape;
-        const relative: PointF2D = new PointF2D(startX + (endX - startX) / 2, y);
+        const half: number = Math.max(0.2, dash.PositionAndShape.Size.width / 2);
+        let center: number = (startX + endX) / 2;
+        for (const measure of avoidBar ? staffLine.Measures : []) {
+            const bar: number = measure.PositionAndShape.RelativePosition.x + measure.PositionAndShape.Size.width;
+            const gap: number = MusicSheetCalculator.wordsBarlineMargin(
+                MusicSheetCalculator.endingBarline(measure.parentSourceMeasure)) - 0.55;
+            if (center - half < bar + 0.4 && center + half > bar - gap && bar > startX && bar < endX &&
+                Math.max(bar - gap - startX, endX - bar - 0.4) > 2 * half) {
+                center = bar - gap - startX >= endX - bar - 0.4 ?
+                    Math.max(startX + half, bar - gap - half) : Math.min(endX - half, bar + 0.4 + half);
+            }
+        }
+        const relative: PointF2D = new PointF2D(center, y);
         dash.PositionAndShape.RelativePosition = relative;
     }
 
@@ -8102,14 +8116,14 @@ export abstract class MusicSheetCalculator {
             // A word-internal melisma also has a hyphen centred in this gap.
             const syllabic: string = lyricEntry.LyricsEntry.syllabic;
             const hasDash: boolean = syllabic === "begin" || syllabic === "middle";
-            endX = Math.min(endX, hasDash ? startX + (limit - startX) / 3 : limit);
+            endX = Math.min(endX, hasDash ? startX + (limit - startX) * 0.43 : limit);
             if (endX <= startX) {
                 return; // no room at all: a zero-length line would only draw a dot
             }
             // needed in order to line up with the Label's text bottom line (is the y position of the underscore)
             startY -= lyricEntry.GraphicalLabel.Label.fontHeight / 4; // the height of a line
             // create a Line (as underscore after the LyricLabel's End)
-            this.calculateSingleLyricWordWithUnderscore(startStaffLine, startX, endX, startY);
+            this.calculateSingleLyricWordWithUnderscore(startStaffLine, startX, endX, startY, !endGraceEntry);
         } else { // start and end on different StaffLines
             // start margin from the text Label until the End of StaffLine
             const lastMeasureBb: BoundingBox = startStaffLine.Measures[startStaffLine.Measures.length - 1].PositionAndShape;
@@ -8358,7 +8372,17 @@ export abstract class MusicSheetCalculator {
         return Math.max(endX, Math.min(startX + minimumLength, limitX));
     }
 
-    private calculateSingleLyricWordWithUnderscore(staffLine: StaffLine, startX: number, endX: number, y: number): void {
+    private calculateSingleLyricWordWithUnderscore(staffLine: StaffLine, startX: number, endX: number, y: number,
+        trimAtBar: boolean = false): void {
+        // Grace-note anchors and lines continuing across systems have exact endpoints.
+        for (const measure of trimAtBar ? staffLine.Measures : []) {
+            const bar: number = measure.PositionAndShape.RelativePosition.x + measure.PositionAndShape.Size.width;
+            const gap: number = MusicSheetCalculator.wordsBarlineMargin(
+                MusicSheetCalculator.endingBarline(measure.parentSourceMeasure)) - 0.45;
+            if (endX >= bar - gap && endX <= bar + Math.max(1.3, gap) && bar - gap > startX + 0.5) {
+                endX = bar - gap;
+            }
+        }
         const lineStart: PointF2D = new PointF2D(startX, y);
         const lineEnd: PointF2D = new PointF2D(endX, y);
         const graphicalLine: GraphicalLine = new GraphicalLine(lineStart, lineEnd, this.rules.LyricUnderscoreLineWidth);

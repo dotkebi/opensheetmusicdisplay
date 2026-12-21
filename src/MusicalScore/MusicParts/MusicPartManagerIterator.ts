@@ -610,7 +610,7 @@ export class MusicPartManagerIterator {
                 if (this.activeDynamicExpressions[staffIndex] instanceof ContinuousDynamicExpression) {
                     const continuousDynamic: ContinuousDynamicExpression = <ContinuousDynamicExpression>this.activeDynamicExpressions[staffIndex];
                     startTime = continuousDynamic.StartMultiExpression.AbsolutePlaybackTimestamp;
-                    endTime = continuousDynamic.EndMultiExpression.AbsolutePlaybackTimestamp;
+                    endTime = continuousDynamic.PlaybackEndTimestamp;
                     if (this.CurrentSourceTimestamp.gte(startTime) && this.CurrentSourceTimestamp.lte(endTime)) {
                         this.currentDynamicChangingExpressions.push(new DynamicsContainer(continuousDynamic, staffIndex));
                     }
