@@ -4227,14 +4227,15 @@ export class VexFlowMeasure extends GraphicalMeasure {
         return this.ornamentInkAt(VF.Modifier.Position.BELOW);
     }
 
-    /** The fermatas above the notes, drawn by the notes (not stacked beyond an ornament). */
-    private fermatasAbove(): any[] {
+    /** The fermatas above the notes and the inverted fermatas below them, drawn by the notes (not stacked beyond an ornament). */
+    private fermatasAtNotes(): any[] {
         const fermatas: any[] = [];
         for (const staffEntry of this.staffEntries) {
             for (const gve of staffEntry.graphicalVoiceEntries) {
                 for (const modifier of ((gve as VexFlowVoiceEntry).vfStaveNote as any)?.getModifiers?.() ?? []) {
-                    if (modifier instanceof VF.Articulation && (modifier as any).type === "a@a" &&
-                        modifier.getPosition() === VF.Modifier.Position.ABOVE && modifier.getCategory() === "articulations") {
+                    if (modifier instanceof VF.Articulation && modifier.getCategory() === "articulations" &&
+                        ((modifier as any).type === "a@a" && modifier.getPosition() === VF.Modifier.Position.ABOVE ||
+                         (modifier as any).type === "a@u" && modifier.getPosition() === VF.Modifier.Position.BELOW)) {
                         fermatas.push(modifier);
                     }
                 }
@@ -4243,11 +4244,13 @@ export class VexFlowMeasure extends GraphicalMeasure {
         return fermatas;
     }
 
-    /** Where the fermatas above the notes were drawn, without a raise over a slur, like [[OrnamentInk]]. */
-    public get FermataInk(): { fermata: any, left: number, right: number, top: number, bottom: number }[] {
+    /** Where the fermatas above the notes (`above`) and the inverted fermatas below them were drawn, without a move beyond a
+     *  slur, like [[OrnamentInk]]. */
+    public get FermataInk(): { fermata: any, above: boolean, left: number, right: number, top: number, bottom: number }[] {
         const x: number = this.PositionAndShape.RelativePosition.x;
-        return this.fermatasAbove().filter(fermata => fermata.layoutInk).map(fermata => ({
+        return this.fermatasAtNotes().filter(fermata => fermata.layoutInk).map(fermata => ({
             fermata,
+            above: fermata.getPosition() === VF.Modifier.Position.ABOVE,
             left: x + fermata.layoutInk.left / unitInPixels,
             right: x + fermata.layoutInk.right / unitInPixels,
             top: fermata.layoutInk.top / unitInPixels + VexFlowMeasure.movedSinceLayout(fermata),
@@ -4289,7 +4292,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
         for (const ornament of [...this.ornamentsAt(VF.Modifier.Position.ABOVE), ...this.ornamentsAt(VF.Modifier.Position.BELOW)]) {
             ornament.slurClearanceYShift = 0;
         }
-        for (const fermata of this.fermatasAbove()) {
+        for (const fermata of this.fermatasAtNotes()) {
             fermata.slurClearanceYShift = 0;
         }
         for (const accent of this.accentsOutsideSlurs()) {

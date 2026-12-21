@@ -280,6 +280,30 @@ export class StaveNote extends StemmableNote {
     return true;
   }
 
+  // VexFlowPatch: two explicitly stemmed single notes of two voices, their stems the same way, of the same unbeamed flagged
+  //   duration, too far apart for their stems to meet (a tenth or more in hymns: Methodist Hymnal 19 m2, 330 m5, 107 m20):
+  //   VexFlow drew two stems in one line, each with its flag, which read as two notes one after the other. Homophonic voices
+  //   with the same stems read as a chord: the inner note's stem reaches the outer note's head and only the outer flag stays,
+  //   as for notes whose stems meet (formatCollisions() below). Same as vexflow-dart (StaveNote._joinParallelStems).
+  static joinParallelStems(noteU, noteL) {
+    const upper = noteU.note;
+    const lower = noteL.note;
+    if (noteU.isrest || noteL.isrest || !upper.explicitStemEntry || upper.explicitStemEntry !== lower.explicitStemEntry ||
+        noteU.stemDirection !== noteL.stemDirection || upper.beam || lower.beam || !upper.hasStem() || !lower.hasStem() ||
+        upper.getKeyProps().length !== 1 || lower.getKeyProps().length !== 1 ||
+        upper.duration !== lower.duration || upper.dots !== lower.dots || !upper.glyph?.flag || !lower.glyph?.flag) {
+      return false;
+    }
+    const gap = noteU.line - noteL.line;
+    // stems that meet are left to formatCollisions()
+    if (gap < 1 || noteU.minLine <= noteL.maxLine) return false;
+    const inner = noteU.stemDirection === Stem.UP ? lower : upper;
+    inner.osmdJoinedStem = { extension: inner.stemExtensionOverride, flag: inner.renderFlag };
+    inner.setStemLength(gap * 10);
+    inner.renderFlag = false;
+    return true;
+  }
+
   static formatCollisions(notes, state) {
     if (!notes || notes.length < 2) return false;
 
@@ -307,6 +331,12 @@ export class StaveNote extends StemmableNote {
     //   controlled by EngravingRules.StaggerSameWholeNotes
 
     for (let i = 0; i < notes.length; i++) {
+      // VexFlowPatch: a stem joined on an earlier pass (joinParallelStems()) gets its own length and flag back
+      if (notes[i].osmdJoinedStem) {
+        notes[i].stemExtensionOverride = notes[i].osmdJoinedStem.extension;
+        notes[i].renderFlag = notes[i].osmdJoinedStem.flag;
+        delete notes[i].osmdJoinedStem;
+      }
       const props = notes[i].getKeyProps();
       const line = props[0].line;
       let minL = props[props.length - 1].line;
@@ -405,6 +435,7 @@ export class StaveNote extends StemmableNote {
     // Test for two voice note intersection
     if (voices === 2) {
       if (StaveNote.shareParallelBeam(noteU.note, noteL.note)) return true;
+      if (StaveNote.joinParallelStems(noteU, noteL)) return true;
       const lineSpacing = noteU.stemDirection === noteL.stemDirection ? 0.0 : 0.5;
       // if top voice is a middle voice, check stem intersection with lower voice
       // VexFlowPatch: not a beamed note: its beam sets its stem, and from the shortened stem it ran through the lower
@@ -458,7 +489,18 @@ export class StaveNote extends StemmableNote {
             const moved = dottedUnisonUpper ? noteU : unisonWholeNoteToMoveRight(noteU, noteL);
             const staying = moved === noteL ? noteU : noteL;
             moved.note.setXShift(xShift);
-            if (staying.note.dots > 0) {
+            if (staying.note.dots > 0 && staying.note.dots === moved.note.dots &&
+              staying.note.duration === "w" && moved.note.duration === "w") {
+              // VexFlowPatch: of two dotted whole notes in unison, side by side, the dots after the right head count for
+              //   both, as engraved (Methodist Hymnal 151, Passion Chorale m18: one dot after two A3 heads). The left
+              //   note's dots were lifted over the right head, where they read as a staccato or a second dot. Same as
+              //   osmd-dart (vexflow-dart StaveNote.format).
+              for (const modifier of staying.note.modifiers) {
+                if (modifier instanceof Dot) {
+                  modifier.osmdHidden = true;
+                }
+              }
+            } else if (staying.note.dots > 0) {
               let foundDots = 0;
               for (const modifier of staying.note.modifiers) {
                 if (modifier instanceof Dot) {

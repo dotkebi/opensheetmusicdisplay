@@ -5638,7 +5638,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       if (!(measure instanceof VexFlowMeasure)) {
         continue;
       }
-      for (const ink of measure.FermataInk) {
+      for (const ink of measure.FermataInk.filter(fermata => fermata.above)) {
         const shift: number = (ink.fermata.slurClearanceYShift ?? 0) / unitInPixels;
         marks.push({ staffLine, left: ink.left, right: ink.right, top: ink.top + shift, bottom: ink.bottom + shift });
       }
@@ -5656,6 +5656,18 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       return;
     }
     for (const ink of measure.FermataInk) {
+      if (!ink.above) {
+        // An inverted fermata below goes under a slur below that would touch it, as an accent below: the slur ends at its
+        //   note's stem, where the fermata is (Methodist Hymnal 460, Lead, Kindly Light m18: the slur's end ran into the
+        //   fermata under the last chord). As in osmd-dart.
+        const drop: number = VexFlowMusicSheetCalculator.dropUnderSlursBelow(ink, staffLine);
+        if (drop > 0) {
+          ink.fermata.slurClearanceYShift = drop * unitInPixels;
+          staffLine.SkyBottomLineCalculator.updateBottomLineInRange(ink.left, ink.right, ink.bottom + drop);
+          this.moveFingeringsWithMark(measure, staffLine, ink.fermata.getNote?.(), ink, drop, false);
+        }
+        continue;
+      }
       const raise: number = VexFlowMusicSheetCalculator.raiseOverSlursAbove(ink, staffLine);
       if (raise > 0) {
         ink.fermata.slurClearanceYShift = -raise * unitInPixels;
