@@ -513,11 +513,11 @@ export class Articulation extends Modifier {
     const top = this.renderCentred ? y - height / 2 : position === ABOVE ? y - height : y;
     this.drawnInk = { left: x - width / 2, top, right: x + width / 2, bottom: top + height };
     this.drawParentheses(ctx);
-    // VexFlowPatch: a fermata's ink without its raise over a slur, relative to the stave's left and top line (see
+    // VexFlowPatch: a fermata's (an inverted fermata's below) ink without its raise over (drop under) a slur, relative to the stave's left and top line (see
     //   VexFlowMeasure.FermataInk)
     //   An accent or a marcato (goesOutsideSlurs, VexFlowConverter) records it above or below its note, to go beyond a
     //   slur on its side (VexFlowMeasure.AccentInk).
-    if ((this.type === 'a@a' && position === ABOVE) || this.goesOutsideSlurs) {
+    if ((this.type === 'a@a' && position === ABOVE) || (this.type === 'a@u' && position === BELOW) || this.goesOutsideSlurs) {
       this.layoutInk = {
         left: this.drawnInk.left - stave.getX(),
         right: this.drawnInk.right - stave.getX(),

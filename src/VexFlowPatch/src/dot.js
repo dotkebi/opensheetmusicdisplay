@@ -137,6 +137,10 @@ export class Dot extends Modifier {
   draw() {
     this.checkContext();
     this.setRendered();
+    // VexFlowPatch: the dot of a whole note that the dot of the other voice's unison stands for (StaveNote.formatCollisions())
+    if (this.osmdHidden) {
+      return;
+    }
 
     if (!this.note || this.index === null) {
       throw new Vex.RERR('NoAttachedNote', "Can't draw dot without a note and index.");
