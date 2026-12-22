@@ -20,6 +20,7 @@ import { GraphicalLabel } from "../../../src/MusicalScore/Graphical/GraphicalLab
  *   Hob. VIIb:2 I, cadenza): a whole rest, not a dotted half rest.
  * - test_marcato_thumb_double_stem: a thumb position over a fingering, and notes with <stem>double</stem>.
  * - test_thumb_positions_in_double_stops: thumb positions above and below double stops (Popper, Op. 73 No. 13).
+ * - test_fingerings_stacked_from_top_down: fingerings and thumb positions at one note, in the XML from the top down (Popper).
  * - test_beam_across_barline: sixteenths beamed from m1 into m2 (Saint-Saëns, Bassoon Sonata Op. 168 II m46-47).
  * - test_lyric_extend_over_rests: a melisma carried over rests by <extend type="continue"/> (Handel, Care selve).
  */
@@ -107,6 +108,15 @@ describe("Small symbols", () => {
         const sides: string[][][] = measure.staffEntries.map(entry => [true, false].map(above => entry.FingeringEntries
             .filter(label => label.PositionAndShape.RelativePosition.y < 2 === above).map(label => label.Label.text)));
         expect(sides).to.deep.equal([[["3"], [thumb]], [[thumb], [thumb]], [[thumb], []], [[thumb], []]]);
+    });
+
+    it("fingerings and thumb positions at one note are stacked in the XML's order, from the top down", async () => {
+        await render("test_fingerings_stacked_from_top_down.musicxml");
+        const texts: string[] = osmd.GraphicSheet.MeasureList.flatMap(measures => measures[0].staffEntries).map(entry =>
+            [...entry.FingeringEntries].sort((a, b) => a.PositionAndShape.RelativePosition.y - b.PositionAndShape.RelativePosition.y)
+                .map(label => label.Label.text === VexFlowThumbPositionGlyph.LabelText ? "T" : label.Label.text).join(" "));
+        // (before: "T" always outside, and the first of two fingerings below outside)
+        expect(texts).to.deep.equal(["T 0", "0 T", "0 T", "T 0", "3 0", "0 4", "0 T", "0 T T 0"]);
     });
 
     it("a note with <stem>double</stem> has stems up and down", async () => {

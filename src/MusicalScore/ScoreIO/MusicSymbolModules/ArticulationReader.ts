@@ -246,18 +246,29 @@ export class ArticulationReader {
       }
     }
 
-    const nodeFingerings: IXmlElement[] = technicalNode.elements("fingering");
+    // The fingerings and the thumb position sign (thumb-position: kept as the other-technical of its SMuFL glyph and drawn like a
+    //   fingering, VexFlowThumbPositionGlyph), from the top down (see getFingeringMarks()). As osmd_dart.
     let lastFingering: TechnicalInstruction;
-    for (const nodeFingering of nodeFingerings) {
-      // <fingering substitution="yes">: the finger the fingering before it changes to on the held note. One fingering
-      //   ("1 2" under an arc), not a second one stacked on the first.
-      if (lastFingering && !lastFingering.substitution && nodeFingering.attribute("substitution")?.value === "yes" &&
-          nodeFingering.value?.trim()) {
-        lastFingering.substitution = nodeFingering.value.trim();
+    let hasThumb: boolean = false;
+    for (const node of this.getFingeringMarks(technicalNode)) {
+      if (node.name === "thumb-position") {
+        if (!hasThumb) {
+          hasThumb = true;
+          const thumb: OtherTechnical = new OtherTechnical(OtherTechnical.ThumbPosition, "", this.getPlacement(node.attribute("placement")));
+          thumb.FingeringsAbove = currentVoiceEntry.TechnicalInstructions.filter((instruction: TechnicalInstruction) =>
+            instruction.type === TechnicalInstructionType.Fingering && instruction.sourceNote === currentNote).length;
+          currentNote.OtherTechnicals.push(thumb);
+        }
         continue;
       }
-      // if nodeFingerings.length > 1: isBulkFingering = true in MusicSheetCalculator
-      const currentTechnicalInstruction: TechnicalInstruction = this.createTechnicalInstruction(nodeFingering, currentNote);
+      // <fingering substitution="yes">: the finger the fingering before it changes to on the held note. One fingering
+      //   ("1 2" under an arc), not a second one stacked on the first.
+      if (lastFingering && !lastFingering.substitution && node.attribute("substitution")?.value === "yes" && node.value?.trim()) {
+        lastFingering.substitution = node.value.trim();
+        continue;
+      }
+      // if there is more than one fingering: isBulkFingering = true in MusicSheetCalculator
+      const currentTechnicalInstruction: TechnicalInstruction = this.createTechnicalInstruction(node, currentNote);
       lastFingering = currentTechnicalInstruction;
       currentTechnicalInstruction.type = TechnicalInstructionType.Fingering;
       if (!currentNote.Fingering) {
@@ -272,13 +283,6 @@ export class ArticulationReader {
       currentNote.StringInstruction = currentTechnicalInstruction;
       currentVoiceEntry.TechnicalInstructions.push(currentTechnicalInstruction);
     }
-    // thumb-position: the thumb sign, kept as the other-technical of its SMuFL glyph and drawn like a fingering, outside the
-    //   note's fingerings (MusicSheetCalculator.calculateFingerings(), VexFlowThumbPositionGlyph). It was not read
-    //   (Goltermann, Cello Concerto No. 1 Op. 14, m167: only the "2" under the sign was drawn). As osmd_dart.
-    const nodeThumb: IXmlElement = technicalNode.element("thumb-position");
-    if (nodeThumb) {
-      currentNote.OtherTechnicals.push(new OtherTechnical(OtherTechnical.ThumbPosition, "", this.getPlacement(nodeThumb.attribute("placement"))));
-    }
     // other-technical: kept on the note by its SMuFL name and text. Only keyboard hand brackets and the thumb position are
     //   drawn (see OtherTechnical).
     for (const nodeOther of technicalNode.elements("other-technical")) {
@@ -289,6 +293,19 @@ export class ArticulationReader {
       }
       currentNote.OtherTechnicals.push(new OtherTechnical(smufl, text, this.getPlacement(nodeOther.attribute("placement"))));
     }
+  }
+
+  /** The `<fingering>`s and `<thumb-position>`s of a `<technical>` from the top down: in document order, unless their relative-y
+   *  (without a default-y) puts a later one higher. */
+  private getFingeringMarks(technicalNode: IXmlElement): IXmlElement[] {
+    const marks: IXmlElement[] = technicalNode.elements().filter((node: IXmlElement) =>
+      node.name === "fingering" || node.name === "thumb-position");
+    const relativeY: (node: IXmlElement) => number = (node: IXmlElement) => Number.parseFloat(node.attribute("relative-y")?.value);
+    if (marks.length < 2 || marks.every((node: IXmlElement) => Number.isNaN(relativeY(node))) ||
+        marks.some((node: IXmlElement) => node.attribute("default-y") || node.attribute("substitution")?.value === "yes")) {
+      return marks;
+    }
+    return marks.sort((a: IXmlElement, b: IXmlElement) => (relativeY(b) || 0) - (relativeY(a) || 0)); // (stable)
   }
 
   private createTechnicalInstruction(stringOrFingeringNode: IXmlElement, note: Note): TechnicalInstruction {

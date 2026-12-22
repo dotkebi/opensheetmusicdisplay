@@ -26,6 +26,9 @@ export class OtherTechnical {
     /** Text content of the element, "" if there is none. */
     public Text: string;
     public Placement: PlacementEnum;
+    /** For a thumb position sign: how many of its note's fingerings are above it (its place among them from the top down, as in
+     *  the XML). Undefined: not known, the sign is outside them. */
+    public FingeringsAbove: number;
 
     /** The SMuFL name of the thumb position sign: a <thumb-position/> is read as this other-technical, and drawn. */
     public static readonly ThumbPosition: string = "stringsThumbPosition";
