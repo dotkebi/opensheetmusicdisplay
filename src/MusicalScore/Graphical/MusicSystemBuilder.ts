@@ -175,10 +175,12 @@ export class MusicSystemBuilder {
             const doXmlPageBreak: boolean = this.rules.NewPageAtXMLNewPageAttribute && sourceMeasure.printNewPageXml;
             const impliedSystemBreak: boolean = doXmlPageBreak || // also create new system if doing page break
                 (this.rules.NewSystemAtXMLNewPageAttribute && sourceMeasure.printNewPageXml);
-            const doXmlLineBreak: boolean = impliedSystemBreak ||
-                (this.rules.NewSystemAtXMLNewSystemAttribute && sourceMeasure.printNewSystemXml) ||
+            const doExplicitLineBreak: boolean = impliedSystemBreak ||
+                (this.rules.NewSystemAtXMLNewSystemAttribute && sourceMeasure.printNewSystemXml);
+            const doXmlLineBreak: boolean = doExplicitLineBreak ||
                 currentMeasureNumberInSystem === this.rules.RenderXMeasuresPerLineAkaSystem && currentMeasureNumberInSystem > 0;
             if (isSystemStartMeasure || (measureFitsInSystem && !doXmlLineBreak)) {
+                this.rememberStateBeforeMeasure(graphicalMeasures, totalMeasureWidth, prevMeasureEndsPart);
                 this.addMeasureToSystem(
                     graphicalMeasures, measureStartLine, measureEndLine, totalMeasureWidth,
                     currentMeasureBeginInstructionsWidth, currentMeasureVarWidth, currentMeasureEndInstructionsWidth,
@@ -199,6 +201,12 @@ export class MusicSystemBuilder {
                     this.finalizeCurrentSystem(graphicalMeasures, false, true, doXmlPageBreak);
                     return this.musicSystems;
                 }
+                if (!doExplicitLineBreak && this.takeBackMeasureForLastSystem(sourceMeasure, totalMeasureWidth, systemMaxWidth)) {
+                    // the measure before starts the last system instead
+                    prevMeasureEndsPart = this.currentSystemParams.beforeLastMeasure.prevMeasureEndsPart;
+                    this.finalizeCurrentAndCreateNewSystem(this.measureList[this.measureListIndex], false, true);
+                    continue;
+                }
                 // finalize current system and prepare a new one
                 this.finalizeCurrentAndCreateNewSystem(graphicalMeasures, false, true, doXmlPageBreak);
                 // don't increase measure index to check this measure now again
@@ -214,6 +222,68 @@ export class MusicSystemBuilder {
             this.finalizeCurrentAndCreateNewSystem(this.measureList[this.measureList.length - 1], !this.rules.StretchLastSystemLine, false);
         }
         return this.musicSystems;
+    }
+
+    /** Remembers the state before the measures are added to the current system (see takeBackMeasureForLastSystem()). */
+    protected rememberStateBeforeMeasure(measures: GraphicalMeasure[], totalMeasureWidth: number, prevMeasureEndsPart: boolean): void {
+        const params: SystemBuildParameters = this.currentSystemParams;
+        params.beforeLastMeasure = {
+            activeClefs: this.activeClefs.slice(),
+            activeKeys: this.activeKeys.slice(),
+            activeRhythm: this.activeRhythm.slice(),
+            currentSystemFixWidth: params.currentSystemFixWidth,
+            currentSystemVarWidth: params.currentSystemVarWidth,
+            currentWidth: params.currentWidth,
+            measureListIndex: this.measureListIndex,
+            measures: measures,
+            prevMeasureEndsPart: prevMeasureEndsPart,
+            totalMeasureWidth: totalMeasureWidth,
+        };
+    }
+
+    /**
+     * Takes the last measure of the current system back out of it, so that it starts the last system, when the piece's
+     * last measure doesn't fit in the current system (its width, or RenderXMeasuresPerLineAkaSystem) and would be alone
+     * in the last one (EngravingRules.AvoidSingleMeasureLastSystem).
+     * Not when less than two measures would stay in the current system, or the two measures wouldn't fit in one system.
+     * Same as osmd-dart (_takeBackMeasureForLastSystem).
+     * @param sourceMeasure the measure that doesn't fit in the current system
+     * @param totalMeasureWidth its width
+     * @param systemMaxWidth the width of a system
+     * @returns whether the measure was taken back. The measureListIndex is then its index.
+     */
+    protected takeBackMeasureForLastSystem(sourceMeasure: SourceMeasure, totalMeasureWidth: number, systemMaxWidth: number): boolean {
+        const params: SystemBuildParameters = this.currentSystemParams;
+        const before: StateBeforeMeasure = params.beforeLastMeasure;
+        const sourceMeasures: SourceMeasure[] = this.graphicalMusicSheet.ParentMusicSheet.SourceMeasures;
+        if (!this.rules.AvoidSingleMeasureLastSystem || params.systemMeasures.length < 3 ||
+            this.getLastMeasureOfMultiRest(sourceMeasure) !== sourceMeasures[sourceMeasures.length - 1]) {
+            return false;
+        }
+        const system: MusicSystem = params.currentSystem;
+        const labelWidth: number = params.maxLabelLength > 0 ? params.maxLabelLength + this.rules.SystemLabelsRightMargin : 0;
+        // at the start of a system, the measure also gets the clefs and keys, like the current system's first measure
+        const beginInstructionsWidth: number = system.StaffLines[0].Measures[0].beginInstructionsWidth;
+        if (beginInstructionsWidth + before.totalMeasureWidth + totalMeasureWidth + this.rules.MeasureLeftMargin + labelWidth >= systemMaxWidth) {
+            return false;
+        }
+        for (const staffLine of system.StaffLines) {
+            staffLine.Measures.pop();
+        }
+        for (const measure of before.measures) {
+            measure.ParentStaffLine = undefined;
+        }
+        system.GraphicalMeasures.pop();
+        params.systemMeasures.pop();
+        params.systemMeasureIndex--;
+        params.currentWidth = before.currentWidth;
+        params.currentSystemFixWidth = before.currentSystemFixWidth;
+        params.currentSystemVarWidth = before.currentSystemVarWidth;
+        this.activeClefs = before.activeClefs;
+        this.activeKeys = before.activeKeys;
+        this.activeRhythm = before.activeRhythm;
+        this.measureListIndex = before.measureListIndex;
+        return true;
     }
 
     /**
@@ -1737,6 +1807,8 @@ export class SystemBuildParameters {
     public currentSystemFixWidth: number = 0;
     public currentSystemVarWidth: number = 0;
     public maxLabelLength: number = 0;
+    /** The state before the last measure was added to the system. */
+    public beforeLastMeasure: StateBeforeMeasure;
 
     public IsSystemStartMeasure(): boolean {
         return this.systemMeasureIndex === 0;
@@ -1746,4 +1818,18 @@ export class SystemBuildParameters {
 export class MeasureBuildParameters {
     public beginLine: SystemLinesEnum;
     public endLine: SystemLinesEnum;
+}
+
+/** The state of the MusicSystemBuilder before a measure was added to the current system. */
+export interface StateBeforeMeasure {
+    activeClefs: ClefInstruction[];
+    activeKeys: KeyInstruction[];
+    activeRhythm: RhythmInstruction[];
+    currentSystemFixWidth: number;
+    currentSystemVarWidth: number;
+    currentWidth: number;
+    measureListIndex: number;
+    measures: GraphicalMeasure[];
+    prevMeasureEndsPart: boolean;
+    totalMeasureWidth: number;
 }
