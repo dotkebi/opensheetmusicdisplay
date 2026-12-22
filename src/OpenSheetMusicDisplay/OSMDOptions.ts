@@ -311,6 +311,11 @@ export interface IOSMDOptions {
      */
     stretchLastSystemLine?: boolean;
     /**
+     * Whether the piece's last measure takes the measure before it along to the last system, where it would be alone there
+     * (explicit system breaks are kept). Default is false.
+     */
+    avoidSingleMeasureLastSystem?: boolean;
+    /**
      * Set to true if subsequent measures full of rests should be auto-converted to multi-rest measure. Default is true
      * This works across instruments- If all instruments have subsequent measures with nothing but rests, multirest measures are generated
      */

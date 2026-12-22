@@ -832,6 +832,10 @@ export class EngravingRules {
     public RenderSingleHorizontalStaffline: boolean;
     public RestoreCursorAfterRerender: boolean;
     public StretchLastSystemLine: boolean;
+    /** Whether the piece's last measure takes the measure before it along to the last system, where it would be alone there,
+     *  e.g. the "men." of a hymn's Amen. The system before keeps at least two measures, and explicit system breaks are kept.
+     *  Default false. See MusicSystemBuilder.takeBackMeasureForLastSystem(). */
+    public AvoidSingleMeasureLastSystem: boolean;
     /** Ignore brackets - e.g. `( )` - that were supposed to be around a note,
      * but were inserted as a words element in the MusicXML, which can't be matched to the note anymore,
      * and would otherwise just be placed somewhere else. See OSMD Issue 1251. */
@@ -1381,6 +1385,7 @@ export class EngravingRules {
         this.RenderXMeasuresPerLineAkaSystem = 0;
         this.RestoreCursorAfterRerender = true;
         this.StretchLastSystemLine = false;
+        this.AvoidSingleMeasureLastSystem = false;
         this.IgnoreBracketsWords = true;
         this.RenderCautionaryAccidentalsInParentheses = false;
         this.PlaceWordsInsideStafflineFromXml = false;

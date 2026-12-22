@@ -2343,6 +2343,9 @@ export class OpenSheetMusicDisplay {
         if (options.stretchLastSystemLine !== undefined) {
             this.rules.StretchLastSystemLine = options.stretchLastSystemLine;
         }
+        if (options.avoidSingleMeasureLastSystem !== undefined) {
+            this.rules.AvoidSingleMeasureLastSystem = options.avoidSingleMeasureLastSystem;
+        }
         if (options.autoGenerateMultipleRestMeasuresFromRestMeasures !== undefined) {
             this.rules.AutoGenerateMultipleRestMeasuresFromRestMeasures = options.autoGenerateMultipleRestMeasuresFromRestMeasures;
         }
