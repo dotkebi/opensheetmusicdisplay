@@ -1,4 +1,5 @@
 import Vex, { IRenderContext } from "vexflow";
+import { VexFlowHarmonicGlyph } from "./VexFlowHarmonicGlyph";
 import { VexFlowThumbPositionGlyph } from "./VexFlowThumbPositionGlyph";
 import { TextAlignmentEnum } from "../../../Common/Enums/TextAlignment";
 import { DashedCurve } from "./DashedCurve";
@@ -1611,20 +1612,23 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
         }
     }
 
-    /** The thumb position sign placed as a fingering label (VexFlowThumbPositionGlyph), drawn as its glyph at the label's place. */
-    private drawThumbPosition(label: GraphicalLabel): void {
+    /** The thumb position or harmonic sign placed as a fingering label (VexFlowThumbPositionGlyph, VexFlowHarmonicGlyph), drawn as
+     *  its glyph at the label's place. */
+    private drawFingeringSign(label: GraphicalLabel, sign: typeof VexFlowThumbPositionGlyph | typeof VexFlowHarmonicGlyph): void {
         const position: PointF2D = this.applyScreenTransformation(label.PositionAndShape.AbsolutePosition);
         // the label's anchor: the middle of its bottom above the notes (CenterBottom), of its top below them (CenterTop)
         const bottom: number = label.Label.textAlignment === TextAlignmentEnum.CenterTop ?
-            position.y + this.calculatePixelDistance(VexFlowThumbPositionGlyph.Height) : position.y;
-        VexFlowThumbPositionGlyph.draw(this.backend.getContext(), position.x, bottom);
+            position.y + this.calculatePixelDistance(sign.Height) : position.y;
+        sign.draw(this.backend.getContext(), position.x, bottom);
     }
 
     private drawStaffEntry(staffEntry: GraphicalStaffEntry): void {
         if (staffEntry.FingeringEntries.length > 0) {
             for (const fingeringEntry of staffEntry.FingeringEntries) {
-                if (fingeringEntry.Label.text === VexFlowThumbPositionGlyph.LabelText) {
-                    this.drawThumbPosition(fingeringEntry);
+                const sign: typeof VexFlowThumbPositionGlyph | typeof VexFlowHarmonicGlyph =
+                    [VexFlowThumbPositionGlyph, VexFlowHarmonicGlyph].find(glyph => glyph.LabelText === fingeringEntry.Label.text);
+                if (sign) {
+                    this.drawFingeringSign(fingeringEntry, sign);
                     continue;
                 }
                 fingeringEntry.SVGNode = this.drawLabel(fingeringEntry, GraphicalLayers.Notes);

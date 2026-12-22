@@ -247,17 +247,23 @@ export class ArticulationReader {
     }
 
     // The fingerings and the thumb position sign (thumb-position: kept as the other-technical of its SMuFL glyph and drawn like a
-    //   fingering, VexFlowThumbPositionGlyph), from the top down (see getFingeringMarks()). As osmd_dart.
+    //   fingering, VexFlowThumbPositionGlyph), from the top down (see getFingeringMarks()), with the place of a harmonic sign
+    //   (an articulation, see above) among them. As osmd_dart.
     let lastFingering: TechnicalInstruction;
-    let hasThumb: boolean = false;
-    for (const node of this.getFingeringMarks(technicalNode)) {
-      if (node.name === "thumb-position") {
-        if (!hasThumb) {
-          hasThumb = true;
-          const thumb: OtherTechnical = new OtherTechnical(OtherTechnical.ThumbPosition, "", this.getPlacement(node.attribute("placement")));
-          thumb.FingeringsAbove = currentVoiceEntry.TechnicalInstructions.filter((instruction: TechnicalInstruction) =>
+    const signs: Set<string> = new Set<string>();
+    const marks: IXmlElement[] = this.getFingeringMarks(technicalNode);
+    for (const node of marks) {
+      const isThumb: boolean = node.name === "thumb-position";
+      if (isThumb || this.isHarmonicMark(node)) {
+        // (one thumb sign, and as many harmonic signs as articulations)
+        const placement: PlacementEnum = this.getPlacement(node.attribute("placement"));
+        const key: string = isThumb ? "thumb" : `${placement}`;
+        if (!signs.has(key) && (isThumb || marks.length > 1)) {
+          signs.add(key);
+          const sign: OtherTechnical = new OtherTechnical(isThumb ? OtherTechnical.ThumbPosition : OtherTechnical.Harmonic, "", placement);
+          sign.FingeringsAbove = currentVoiceEntry.TechnicalInstructions.filter((instruction: TechnicalInstruction) =>
             instruction.type === TechnicalInstructionType.Fingering && instruction.sourceNote === currentNote).length;
-          currentNote.OtherTechnicals.push(thumb);
+          currentNote.OtherTechnicals.push(sign);
         }
         continue;
       }
@@ -295,11 +301,24 @@ export class ArticulationReader {
     }
   }
 
-  /** The `<fingering>`s and `<thumb-position>`s of a `<technical>` from the top down: in document order, unless their relative-y
+  private isHarmonicMark(node: IXmlElement): boolean {
+    return node.name === "harmonic" || node.name === "open-string";
+  }
+
+  /** The `<fingering>`s, `<thumb-position>`s and printed harmonic signs of a `<technical>` from the top down: in document order, unless their relative-y
    *  (without a default-y) puts a later one higher. */
   private getFingeringMarks(technicalNode: IXmlElement): IXmlElement[] {
-    const marks: IXmlElement[] = technicalNode.elements().filter((node: IXmlElement) =>
-      node.name === "fingering" || node.name === "thumb-position");
+    const seen: Set<string> = new Set<string>(); // (the first harmonic of its name is the articulation, see addTechnicalArticulations())
+    const marks: IXmlElement[] = technicalNode.elements().filter((node: IXmlElement) => {
+      if (!this.isHarmonicMark(node)) {
+        return node.name === "fingering" || node.name === "thumb-position";
+      }
+      const isFirst: boolean = node.attribute("print-object")?.value !== "no" && !seen.has(node.name);
+      if (isFirst) {
+        seen.add(node.name);
+      }
+      return isFirst;
+    });
     const relativeY: (node: IXmlElement) => number = (node: IXmlElement) => Number.parseFloat(node.attribute("relative-y")?.value);
     if (marks.length < 2 || marks.every((node: IXmlElement) => Number.isNaN(relativeY(node))) ||
         marks.some((node: IXmlElement) => node.attribute("default-y") || node.attribute("substitution")?.value === "yes")) {
