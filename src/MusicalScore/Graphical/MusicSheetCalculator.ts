@@ -1,6 +1,5 @@
 import { CrossStaffBeam } from "./VexFlow/CrossStaffBeam";
 import { VexFlowThumbPositionGlyph } from "./VexFlow/VexFlowThumbPositionGlyph";
-import { OtherTechnical } from "../VoiceData/OtherTechnical";
 import { CrossStaffExpressionClearance } from "./VexFlow/CrossStaffExpressionClearance";
 import { GraphicalStaffEntry } from "./GraphicalStaffEntry";
 import { StaffLine } from "./StaffLine";
@@ -7419,18 +7418,29 @@ export abstract class MusicSheetCalculator {
                             if (isGrace) {
                                 continue;
                             }
-                            // a thumb position sign of a note of the voice entry: one in its column, outside its fingerings
-                            //   (placed after them), as osmd_dart
-                            const thumbNote: GraphicalNote = voiceEntry.notes.find((note: GraphicalNote): boolean =>
-                                note.sourceNote.OtherTechnicals.some((technical: OtherTechnical): boolean => technical.IsThumbPosition));
-                            if (thumbNote) {
-                                const thumb: TechnicalInstruction = new TechnicalInstruction();
-                                thumb.type = TechnicalInstructionType.Fingering;
-                                thumb.value = VexFlowThumbPositionGlyph.LabelText;
-                                thumb.placement = this.getFingeringPlacement(measure, thumb); // the side the rules give (no XML placement)
-                                thumb.sourceNote = thumbNote.sourceNote;
-                                thumbPositions.push(thumb);
-                                fingeringPositionsX.set(thumb, positionX);
+                            // the thumb position signs of the voice entry's notes, in its column, outside its fingerings (placed
+                            //   after them): one on each side the XML places them on (a double stop's lower note has its thumb
+                            //   below: it was drawn above, or not at all next to the upper note's), on the rules' side without a
+                            //   placement. As osmd_dart.
+                            const thumbSides: Set<PlacementEnum> = new Set<PlacementEnum>();
+                            for (const note of voiceEntry.notes) {
+                                for (const technical of note.sourceNote.OtherTechnicals) {
+                                    if (!technical.IsThumbPosition) {
+                                        continue;
+                                    }
+                                    const thumb: TechnicalInstruction = new TechnicalInstruction();
+                                    thumb.type = TechnicalInstructionType.Fingering;
+                                    thumb.value = VexFlowThumbPositionGlyph.LabelText;
+                                    thumb.placement = technical.Placement === PlacementEnum.Above || technical.Placement === PlacementEnum.Below ?
+                                        technical.Placement : this.getFingeringPlacement(measure, thumb);
+                                    if (thumbSides.has(thumb.placement)) {
+                                        continue;
+                                    }
+                                    thumbSides.add(thumb.placement);
+                                    thumb.sourceNote = note.sourceNote;
+                                    thumbPositions.push(thumb);
+                                    fingeringPositionsX.set(thumb, positionX);
+                                }
                             }
                             // the other-technicals given as text (a string or position: "II", "A", "2ª"), in the note's column
                             //   like a fingering, outside its fingerings and thumb sign, on the side the XML gives. They were not
@@ -7606,6 +7616,9 @@ export abstract class MusicSheetCalculator {
                 }
             } else {
                 yShift += this.rules.FingeringPaddingY;
+            }
+            if (fingering.value === VexFlowThumbPositionGlyph.LabelText) {
+                yShift += VexFlowThumbPositionGlyph.Gap;
             }
             if (placement === PlacementEnum.Above) {
                 yShift *= -1;

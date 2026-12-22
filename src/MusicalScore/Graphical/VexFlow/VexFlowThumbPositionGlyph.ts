@@ -34,6 +34,9 @@ export class VexFlowThumbPositionGlyph {
     /** Width and height of the sign in staff spaces (10 px each). */
     public static readonly Width: number = 248 * VexFlowThumbPositionGlyph.Scale / 10;
     public static readonly Height: number = 426 * VexFlowThumbPositionGlyph.Scale / 10;
+    /** The space (in staff spaces) between the sign and what it stands on or under: a digit has it inside its text box, the
+     *  sign's box is its outline, so it touched the note head, beam or digit next to it. */
+    public static readonly Gap: number = 0.3;
 
     /** Draws the sign centred at centerX, its stem's foot at bottomY (pixels; zoomed by the context). */
     public static draw(ctx: any, centerX: number, bottomY: number): void {

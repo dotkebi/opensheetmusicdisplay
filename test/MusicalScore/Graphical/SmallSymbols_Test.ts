@@ -19,6 +19,7 @@ import { GraphicalLabel } from "../../../src/MusicalScore/Graphical/GraphicalLab
  * - test_measure_rest_senza_misura: <rest measure="yes"> in a measure without a time signature (Haydn, Cello Concerto
  *   Hob. VIIb:2 I, cadenza): a whole rest, not a dotted half rest.
  * - test_marcato_thumb_double_stem: a thumb position over a fingering, and notes with <stem>double</stem>.
+ * - test_thumb_positions_in_double_stops: thumb positions above and below double stops (Popper, Op. 73 No. 13).
  * - test_beam_across_barline: sixteenths beamed from m1 into m2 (Saint-Saëns, Bassoon Sonata Op. 168 II m46-47).
  * - test_lyric_extend_over_rests: a melisma carried over rests by <extend type="continue"/> (Handel, Care selve).
  */
@@ -91,11 +92,21 @@ describe("Small symbols", () => {
         expect(labels.map(l => l.Label.text)).to.deep.equal(["2", VexFlowThumbPositionGlyph.LabelText]);
         const fingeringTop: number = labels[0].PositionAndShape.RelativePosition.y + labels[0].PositionAndShape.BorderTop;
         const thumb: any = labels[1].PositionAndShape;
-        // stacked on the fingering like a second fingering (at the stacking distance from its top)
-        expect(thumb.RelativePosition.y).to.be.closeTo(fingeringTop - osmd.EngravingRules.FingeringPaddingY, 1e-9);
+        // stacked on the fingering like a second fingering (at the stacking distance from its top, and the sign's gap)
+        expect(thumb.RelativePosition.y).to.be.closeTo(fingeringTop - osmd.EngravingRules.FingeringPaddingY - VexFlowThumbPositionGlyph.Gap, 1e-9);
         expect(thumb.BorderBottom - thumb.BorderTop).to.be.closeTo(VexFlowThumbPositionGlyph.Height, 1e-9);
         // drawn as the glyph, not as text
         expect(container.innerHTML.includes(VexFlowThumbPositionGlyph.LabelText), "no text of the sign").to.equal(false);
+    });
+
+    it("thumb positions are drawn on the side they are placed on, one on each side of a double stop", async () => {
+        await render("test_thumb_positions_in_double_stops.musicxml");
+        const measure: VexFlowMeasure = osmd.GraphicSheet.MeasureList[0][0] as VexFlowMeasure;
+        const thumb: string = VexFlowThumbPositionGlyph.LabelText;
+        // the labels above the staff and those below it (before, one thumb per double stop, always above)
+        const sides: string[][][] = measure.staffEntries.map(entry => [true, false].map(above => entry.FingeringEntries
+            .filter(label => label.PositionAndShape.RelativePosition.y < 2 === above).map(label => label.Label.text)));
+        expect(sides).to.deep.equal([[["3"], [thumb]], [[thumb], [thumb]], [[thumb], []], [[thumb], []]]);
     });
 
     it("a note with <stem>double</stem> has stems up and down", async () => {

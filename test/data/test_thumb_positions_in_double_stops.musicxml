@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Violoncello</part-name></score-part></part-list>
+  <part id="P1">
+    <!-- Thumb positions in double stops (as Popper, High School of Cello Playing Op. 73 No. 13 m1): the thumb of the
+         lower note below; thumbs of both notes, one above and one below; a thumb without a placement; two above. -->
+    <measure number="1">
+      <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>C</sign><line>4</line></clef></attributes>
+      <note><pitch><step>E</step><octave>3</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><stem>down</stem><notations><technical><thumb-position placement="below"/></technical></notations></note>
+      <note><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><stem>down</stem><notations><slur type="start" number="1" placement="above"/><technical><fingering placement="above">3</fingering></technical></notations></note>
+      <note><pitch><step>F</step><octave>3</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><stem>down</stem><notations><technical><thumb-position placement="below"/></technical></notations></note>
+      <note><chord/><pitch><step>F</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><stem>down</stem><notations><slur type="stop" number="1"/><technical><thumb-position placement="above"/></technical></notations></note>
+      <note><pitch><step>G</step><octave>3</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><stem>down</stem><notations><technical><thumb-position/></technical></notations></note>
+      <note><pitch><step>G</step><octave>3</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><stem>down</stem><notations><technical><thumb-position placement="above"/></technical></notations></note>
+      <note><chord/><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><stem>down</stem><notations><technical><thumb-position placement="above"/></technical></notations></note>
+    </measure>
+  </part>
+</score-partwise>
