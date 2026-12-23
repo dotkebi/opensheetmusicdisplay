@@ -20,7 +20,8 @@ describe("Short tie from a dotted note", () => {
         });
         const voice: VF.Voice = new VF.Voice({ num_beats: 4, beat_value: 4, resolution: VF.RESOLUTION } as any);
         voice.setMode(VF.Voice.Mode.SOFT).addTickables(notes);
-        new VF.Formatter().joinVoices([voice]).format([voice], 30);
+        // (narrow, but not overfull: there the last note is moved left, off the barline)
+        new VF.Formatter().joinVoices([voice]).format([voice], 36);
         const tie: any = new VF.StaveTie({
             first_note: notes[0], last_note: notes[1], first_indices: [index], last_indices: [index] } as any);
         tie.setDirection(direction);
