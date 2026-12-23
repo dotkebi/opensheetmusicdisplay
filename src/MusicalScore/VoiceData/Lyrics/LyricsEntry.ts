@@ -29,6 +29,9 @@ export class LyricsEntry {
     public elisionToNext: boolean = false;
     /** The language of the text: its xml:lang or the sheet's default for the lyric (MusicSheet.LyricLanguages), see Label.language. */
     public language: string;
+    /** The style the lyric's first <text> gives with font-style, undefined if it gives none: a title in italics within an upright
+     *  verse (Sullivan, Major-General's Song "Pin-a-fore"), a translation in italics as verse 2 (Strauss, Die Nacht). */
+    public textFontStyle: FontStyles;
 
     public get Text(): string {
         return this.text;
@@ -84,6 +87,6 @@ export class LyricsEntry {
     }
 
     public get FontStyle(): FontStyles {
-        return this.IsRefrainLine || this.IsTranslation ? FontStyles.Italic : FontStyles.Regular;
+        return this.textFontStyle ?? (this.IsRefrainLine || this.IsTranslation ? FontStyles.Italic : FontStyles.Regular);
     }
 }
