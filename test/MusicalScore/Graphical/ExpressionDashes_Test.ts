@@ -128,6 +128,31 @@ describe("Expression dashes", () => {
         expect(line.ExpressionDashes[0].Start.x).to.be.greaterThan(labelRight(unknown));
     });
 
+    /** A word in measure 2, its dashes in the measure given, stopping at the end of that measure. */
+    function dashesInLaterMeasure(startMeasure: number, word: string = "cresc."): string {
+        const dashes: (type: string) => string = (type: string): string =>
+            `<direction placement="below"><direction-type><dashes type="${type}" number="1"/></direction-type></direction>`;
+        const words: string = "<direction placement=\"below\"><direction-type><words font-style=\"italic\">" + word +
+            "</words></direction-type></direction>";
+        const measures: string = [3, 4].map(number =>
+            `<measure number="${number}">${number === startMeasure ? dashes("start") + filler + dashes("stop") : filler}</measure>`).join("");
+        return singleStaffScore(m17Notes.replace("__WORDS__", words), "", measures);
+    }
+
+    it("draws dashes that start in the measure after the words (Reger, Suite Op.131d No.1 I m7-8)", async () => {
+        const osmd: OpenSheetMusicDisplay = await render(dashesInLaterMeasure(3));
+        const line: StaffLine = staffLines(osmd)[0];
+        expect(line.ExpressionDashes.length).to.equal(1);
+        const measure3: GraphicalMeasure = line.Measures.find(m => m.MeasureNumber === 3);
+        expect(line.ExpressionDashes[0].Start.x, "from the word in m2").to.be.lessThan(measure3.PositionAndShape.RelativePosition.x);
+        expect(line.ExpressionDashes[0].End.x, "into m3").to.be.greaterThan(staffEntryX(line, 3, 0));
+    });
+
+    it("draws dashes two measures after words only for a gradual change (Reger, Suite Op.131d No.1 II m96-100)", async () => {
+        expect(staffLines(await render(dashesInLaterMeasure(4)))[0].ExpressionDashes.length, "cresc.").to.equal(1);
+        expect(staffLines(await render(dashesInLaterMeasure(4, "dolce")))[0].ExpressionDashes.length, "dolce").to.equal(0);
+    });
+
     it("continues the dashes over a system break", async () => {
         const words: string = "<direction placement=\"above\"><direction-type><words>rit.</words></direction-type>" +
             "<direction-type><dashes type=\"start\" number=\"1\"/></direction-type></direction>";
