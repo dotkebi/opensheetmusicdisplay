@@ -93,9 +93,9 @@ export class VexFlowVoiceEntry extends GraphicalVoiceEntry {
     public set vfStaveNote(value: VF.StemmableNote) {
         this.mVexFlowStaveNote = value;
         const entry: VoiceEntry = this.parentVoiceEntry;
-        if (value && entry && !entry.IsGrace && entry.Notes.length === 1 && entry.Notes[0].PrintObject &&
+        if (value && entry && !entry.IsGrace && entry.Notes.length > 0 && entry.Notes.every((note: Note): boolean => note.PrintObject) &&
             (entry.StemDirectionXml === StemDirectionType.Up || entry.StemDirectionXml === StemDirectionType.Down) &&
-            entry.ParentSourceStaffEntry?.VoiceEntries.length === 2) {
+            entry.ParentSourceStaffEntry?.VoiceEntries.length > 1) {
             (value as any).explicitStemEntry = entry.ParentSourceStaffEntry;
         }
     }
