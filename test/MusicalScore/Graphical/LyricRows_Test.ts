@@ -132,4 +132,13 @@ describe("Lyric rows", () => {
         const syllables: Map<string, Syllable> = await answered(note("D", 3)); // under the row of "Sun"
         expect(syllables.get("in").y - syllables.get("Sun").y).to.be.greaterThan(rowHeight + 1);
     });
+
+    it("have a refrain line sorted before the verses in italics", async () => {
+        const [{ syllables }]: TestSystem[] = await systems(score([
+            note("G", 4, lyric("0-chorus", "Tis") + lyric("1", "It") + lyric("2", "Makes")),
+        ]));
+        expect(syllables.get("Tis").style).to.equal(FontStyles.Italic);
+        expect(syllables.get("It").style).to.equal(FontStyles.Regular);
+        expect(syllables.get("It").y - syllables.get("Tis").y).to.be.closeTo(rowHeight, 0.01);
+    });
 });
