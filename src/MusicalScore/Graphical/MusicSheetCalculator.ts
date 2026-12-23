@@ -5381,7 +5381,8 @@ export abstract class MusicSheetCalculator {
             //   (the interpolation from the staff's entry in the measure before put the piano's "a tempo" in the middle of the
             //   measure: Fauré, Élégie Op. 24 m30, the first 32nd of the upper staff's voice written on the lower one;
             //   in the full score at the piano's own staff, in the piano part above the system)
-            const otherStaffX: number = measures[verticalIndex]?.ParentStaffLine === staffLine ? this.otherStaffSameTimeX(measures, verticalIndex, absoluteTimestamp) : undefined;
+            const otherStaffX: number = measures[verticalIndex]?.ParentStaffLine === staffLine ?
+                this.otherStaffSameTimeX(measures, verticalIndex, absoluteTimestamp) : undefined;
             if (otherStaffX !== undefined) {
                 relative = new PointF2D(otherStaffX, relative.y);
             }
