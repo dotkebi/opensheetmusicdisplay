@@ -331,7 +331,8 @@ export class StaveNote extends StemmableNote {
   //   VexFlow drew two stems in one line with a gap between them, each with its flag, which read as two notes one after the
   //   other. Homophonic voices with the same stems read as a chord: the inner note's stem reaches the outer note's head
   //   (quarters and halves too: Make His Praise Glorious 146 m3) and only the outer flag stays, as for notes whose stems
-  //   meet (formatCollisions() below). Not where the inner stem has tremolo strokes, which are drawn at its end.
+  //   meet (formatCollisions() below). Not where the inner stem has tremolo strokes: those of one note are drawn at its
+  //   end, those between two notes (osmdTremoloBetweenNotes, set by VexFlowConverter) from the end of one stem to the other.
   //   Same as vexflow-dart (StaveNote._joinParallelStems).
   static joinParallelStems(noteU, noteL) {
     const upper = noteU.note;
@@ -346,7 +347,7 @@ export class StaveNote extends StemmableNote {
     // stems that meet are left to formatCollisions()
     if (gap < 1 || noteU.minLine <= noteL.maxLine) return false;
     const inner = noteU.stemDirection === Stem.UP ? lower : upper;
-    if (inner.modifiers.some(modifier => modifier.getCategory() === 'tremolo')) return false;
+    if (inner.osmdTremoloBetweenNotes || inner.modifiers.some(modifier => modifier.getCategory() === 'tremolo')) return false;
     inner.osmdJoinedStem = { extension: inner.stemExtensionOverride, flag: inner.renderFlag };
     inner.setStemLength(gap * 10);
     inner.stem.setExtension(inner.getStemExtension()); // the stem is built already

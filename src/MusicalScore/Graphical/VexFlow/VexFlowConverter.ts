@@ -1243,6 +1243,7 @@ export class VexFlowConverter {
             }
         }
         if (tremoloBetweenNotes?.strokes > 0 && !gve.parentVoiceEntry.IsGrace && vfnote.hasStem()) {
+            (vfnote as any).osmdTremoloBetweenNotes = true; // see VexFlowPatch/src/stavenote.js joinParallelStems()
             const strokesHeight: number = tremoloBetweenNotes.strokes * rules.TremoloBetweenNotesStrokeThickness +
                 (tremoloBetweenNotes.strokes - 1) * rules.TremoloBetweenNotesStrokeGap;
             // strokes + padding towards notehead and stem tip + half notehead height (the strokes region starts at the notehead's edge):

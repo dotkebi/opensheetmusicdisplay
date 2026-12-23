@@ -56,7 +56,7 @@ describe("Choral voices: joined stems, unison dots, inverted fermata under a slu
     });
 
     it("keeps the stem of a note with tremolo strokes, which are drawn at its end", async () => {
-        const score: Document = TestUtils.getScore("test_choral_voices_stems_dots_fermata.musicxml");
+        const score: Document = TestUtils.getScore("test_choral_voices_stems_dots_fermata.musicxml").cloneNode(true) as Document;
         const quarter: Element = Array.from(score.getElementsByTagName("note")).find(note => note.querySelector("type").textContent === "quarter");
         const notations: Element = score.createElement("notations");
         const tremolo: Element = score.createElement("tremolo");
@@ -69,6 +69,28 @@ describe("Choral voices: joined stems, unison dots, inverted fermata under a slu
         const [upper] = pairAt(0, 2);
         expect(upper.getStemLength()).to.equal(35);
         expect(upper.osmdJoinedStem).to.equal(undefined);
+    });
+
+    it("keeps the stems of two notes with tremolo strokes between them, which go from stem end to stem end", async () => {
+        const score: Document = TestUtils.getScore("test_choral_voices_stems_dots_fermata.musicxml").cloneNode(true) as Document;
+        const eighths: Element[] = Array.from(score.getElementsByTagName("note"))
+            .filter(note => note.querySelector("type").textContent === "eighth").slice(0, 2);
+        for (const [index, type] of ["start", "stop"].entries()) {
+            const notations: Element = score.createElement("notations");
+            const tremolo: Element = score.createElement("tremolo");
+            tremolo.setAttribute("type", type);
+            tremolo.textContent = "1";
+            notations.appendChild(score.createElement("ornaments")).appendChild(tremolo);
+            eighths[index].appendChild(notations);
+        }
+        await osmd.load(score);
+        osmd.render();
+        for (const entry of [0, 1]) {
+            const [upper] = pairAt(0, entry);
+            expect(upper.osmdTremoloBetweenNotes, `note ${entry}`).to.equal(true);
+            expect(upper.getStemLength(), `note ${entry}`).to.equal(35);
+        }
+        expect(pairAt(0, 2)[0].osmdJoinedStem, "the quarters are still joined").to.not.equal(undefined);
     });
 
     it("draws one dot after two dotted whole notes in unison", () => {
