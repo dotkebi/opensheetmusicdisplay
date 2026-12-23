@@ -1680,12 +1680,12 @@ export class VexFlowConverter {
         }
         const art: any = vfArt;
         const draw: () => void = art.draw;
-        // the shift added by the last draw: a y shift set by others is kept, and the clearance isn't added twice
-        let appliedShift: number = 0;
+        // otherVoicesYShift: the shift added by the last draw: a y shift set by others is kept, and the clearance isn't added
+        //   twice. Unset where a re-render restores the y shift (VexFlowMusicSheetCalculator.calculateMeasureXLayout()).
         art.draw = function (): void {
-            const baseShift: number = (this.y_shift ?? 0) - appliedShift;
-            appliedShift = VexFlowConverter.otherVoicesArticulationShift(this, ownEntry, staffEntry, baseShift);
-            this.y_shift = baseShift + appliedShift;
+            const baseShift: number = (this.y_shift ?? 0) - (this.otherVoicesYShift ?? 0);
+            this.otherVoicesYShift = VexFlowConverter.otherVoicesArticulationShift(this, ownEntry, staffEntry, baseShift);
+            this.y_shift = baseShift + this.otherVoicesYShift;
             draw.call(this);
         };
     }

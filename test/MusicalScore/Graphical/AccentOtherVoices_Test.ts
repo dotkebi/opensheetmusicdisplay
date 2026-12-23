@@ -69,6 +69,27 @@ describe("Accent clear of the other voices", () => {
         expect(y, `accent at ${y}, chord stem tip at ${stem.topY}`).to.be.lessThan(stem.topY);
     });
 
+    // A re-render took the first render's shift off the restored y shift once more: the accent of the middle one of three
+    //   voices with one stem (Glière, Horn Concerto III m305, left hand) went down below their heads.
+    it("puts the accent at the same place on every render", async () => {
+        const osmd: OpenSheetMusicDisplay = await render(score(lower, chord));
+        const first: number = drawnY;
+        for (const n of [2, 3]) {
+            osmd.render();
+            expect(drawnY, `render ${n}`).to.be.closeTo(first, 0.01);
+        }
+        const voice: (pitch: string, id: number, accented?: boolean) => string = (pitch, id, accented) =>
+            `<note><pitch><step>${pitch[0]}</step><octave>${pitch[1]}</octave></pitch><duration>4</duration><voice>${id}</voice>` +
+            `<type>half</type><stem>up</stem>${accented ? "<notations><articulations><accent/></articulations></notations>" : ""}</note>`;
+        const back: string = "<backup><duration>4</duration></backup>";
+        const osmd3: OpenSheetMusicDisplay = await render(score(voice("E3", 6) + back + voice("B3", 7) + back + voice("G3", 5, true), ""));
+        const middle: number = drawnY;
+        expect(middle).to.be.lessThan(Math.min(...osmd3.GraphicSheet.MeasureList[0][0].staffEntries[0].graphicalVoiceEntries
+            .map(entry => (entry as any).vfStaveNote.getStemExtents().topY)));
+        osmd3.render();
+        expect(drawnY, "middle voice, render 2").to.be.closeTo(middle, 0.01);
+    });
+
     it("keeps the accent next to its note without another voice, also at a slur below", async () => {
         const osmd: OpenSheetMusicDisplay = await render(score(lower, ""));
         const { y, accented } = accent(osmd);
