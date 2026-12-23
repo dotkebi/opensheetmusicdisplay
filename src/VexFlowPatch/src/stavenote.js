@@ -110,6 +110,14 @@ function openAndFilledHeads(a, b) {
     !a.note.getKeyProps().some(keyA => b.note.getKeyProps().some(keyB => keyA.line === keyB.line));
 }
 
+// VexFlowPatch (OSMD): whether two notes of a different length have no key on one line in both. With the keys of one among the
+//   other's, their one column read as one chord (Glazunov, Elegie Op. 44, piano m51, m63: a quarter D4, stem down, between the
+//   B3 and the A flat 4 of a dotted quarter chord, stem up).
+function rhythmsApart(a, b) {
+  return (a.note.duration !== b.note.duration || a.note.dots !== b.note.dots) &&
+    !a.note.getKeyProps().some(keyA => b.note.getKeyProps().some(keyB => keyA.line === keyB.line));
+}
+
 // VexFlowPatch (OSMD): whether a note carries an articulation or an ornament (a fermata, a trill, an accent, ...), drawn
 //   above or below its head. A fermata or an aspiration stacked beyond an ornament (articulation.js) counts too.
 function carriesSymbols(note) {
@@ -429,8 +437,13 @@ export class StaveNote extends StemmableNote {
     return false;
   }
 
-  static formatCollisions(notes, state) {
-    if (!notes || notes.length < 2) return false;
+  static formatCollisions(allNotes, state) {
+    if (!allNotes || allNotes.length < 2) return false;
+    // VexFlowPatch: a hidden rest (print-object="no") takes no room and is no voice to place the others by: with one, two
+    //   voices went through the three-voice code, which moved a plain half note right, onto the dot of the dotted quarter
+    //   in unison with it. Same as vexflow-dart (StaveNote._formatCollisions, visibleNotes).
+    const notes = allNotes.filter(note => !(note.isRest() && note.osmdInvisible));
+    if (notes.length < 2) return true;
 
     // FIXME: VexFlow will soon require that a stave be set before formatting.
     // Which, according to the below condition, means that following branch will
@@ -688,7 +701,8 @@ export class StaveNote extends StemmableNote {
               //   second, would overlap.
               noteU.note.setXShift(4);
             } else if (gap <= 0 && !noteU.note.osmdInvisible && !noteL.note.osmdInvisible &&
-              (headsASecondApart(noteU, noteL) || openAndFilledHeads(noteU, noteL))) {
+              (headsASecondApart(noteU, noteL) || openAndFilledHeads(noteU, noteL) ||
+                (noteU.note.hasStem() && noteL.note.hasStem() && rhythmsApart(noteU, noteL)))) {
               // VexFlowPatch: the keys of the two chords interleave, with a head of the one a second from a head of the
               //   other, e.g. a stem-up G3+E4 around a stem-down D4: in one column, those heads covered each other. The
               //   stem-down notes stay left (Behind Bars p. 54, as for a second between crossed voices above), and the
@@ -716,7 +730,12 @@ export class StaveNote extends StemmableNote {
     if (StaveNote.placeParallelVoices(notes)) return true;
 
     // Check middle voice stem intersection with lower voice
-    if (noteM !== null && noteM.minLine < noteL.maxLine + 0.5) {
+    // VexFlowPatch: not of a filled head over an open one (or the other way round) with their stems the same way: on one
+    //   stem line, a quarter F4 over a half A3 read as a chord. The middle note keeps its stem and moves right below, as in
+    //   vexflow-dart (StaveNote._formatCollisions).
+    const sharedStemLine = !noteM.isrest && !noteL.isrest && noteM.note.hasStem() && noteL.note.hasStem() &&
+      noteM.stemDirection === -1 && noteL.stemDirection === -1 && (noteM.note.duration === "h") !== (noteL.note.duration === "h");
+    if (noteM !== null && noteM.minLine < noteL.maxLine + 0.5 && !sharedStemLine) {
       if (!noteM.isrest) {
         stemDelta = Math.abs(noteM.line - (noteL.maxLine + 0.5));
         stemDelta = Math.max(stemDelta, noteM.stemMin);

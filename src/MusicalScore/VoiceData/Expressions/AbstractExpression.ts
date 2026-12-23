@@ -9,6 +9,9 @@ export class AbstractExpression {
     public DashesEndMeasure: SourceMeasure;
     /** Timestamp within DashesEndMeasure where the dashed line ends. */
     public DashesEndTimestamp: Fraction;
+    /** Whether the dashed line starts in a measure after the text's ("cresc." at the end of a measure, its dashes from the next
+     *  one). For playback, the line then doesn't end the change of a verbal dynamic, which goes on to the next dynamic. */
+    public DashesStartInLaterMeasure: boolean;
     /** A <bracket> line after the text instead of <dashes> (e.g. "8" with a dashed bracket in a piano part, Nielsen, Clarinet
      *  Concerto Op.57 m265-284): its line-type "solid" or "dotted" (undefined: dashed) and the hooks of its line-end at the
      *  start and at the stop, "up" or "down" (undefined: none). */

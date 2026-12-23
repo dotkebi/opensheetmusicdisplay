@@ -2120,7 +2120,12 @@ export class GraphicalSlur extends GraphicalCurve {
         //   half of the staff it hung well below (above) them (Tchaikovsky, Violin Concerto Op.35 II m27, the solo violin's
         //   two grace notes after the last note of the measure, the slur below them at the staff's bottom line). osmd-dart
         //   has no clamp.
-        if (this.onHeadSideAmongVoices(slurStartNote, slurEndNote) || GraphicalSlur.betweenGraceNotes(slurStartNote, slurEndNote)) {
+        // Nor a slur with an end that would go more than a space off its note, or that stays at a note beyond the staff on the
+        //   other side while the other end is pulled: the ends hung up to two and a half spaces off the notes, or one of them
+        //   only (Reger, Suites Op.131d, alto clef: No.2 II m51, E3-F#3 above, IV m17, No.3 III m5 and m27).
+        if (this.onHeadSideAmongVoices(slurStartNote, slurEndNote) || GraphicalSlur.betweenGraceNotes(slurStartNote, slurEndNote) ||
+            slurStartNote && slurEndNote && [startY, endY].some(y => this.placement === PlacementEnum.Above ?
+                y > 1.5 + GraphicalSlur.endPointMaxPull : y < staffLine.StaffHeight - 1.5 - GraphicalSlur.endPointMaxPull)) {
             // (stays at its notes)
         } else if (this.placement === PlacementEnum.Above) {
             startY = GraphicalSlur.clampEndPointAbove(startY, staffLine.StaffHeight);
@@ -2210,36 +2215,16 @@ export class GraphicalSlur extends GraphicalCurve {
         if (!graphicalNote?.sourceNote?.ParentVoiceEntry?.IsGrace) {
             return 0;
         }
-        const graceNote: any = (graphicalNote.parentVoiceEntry as VexFlowVoiceEntry).vfStaveNote;
-        const staffEntry: GraphicalStaffEntry = graphicalNote.parentVoiceEntry.parentStaffEntry;
-        if (!graceNote || !staffEntry) {
-            return 0;
-        }
-        for (const gve of staffEntry.graphicalVoiceEntries as VexFlowVoiceEntry[]) {
-            const mainNote: any = gve.vfStaveNote;
-            const group: any = mainNote?.getModifiers?.().find((modifier: any) =>
-                modifier.getCategory() === "gracenotegroups" && modifier.getGraceNotes().includes(graceNote));
-            if (!group) {
-                continue;
-            }
-            // The group positions its notes only while drawing. Its alignment is idempotent (it sets the tick contexts'
-            //   x offset), so apply it early.
-            group.alignSubNotesWithNote(group.getGraceNotes(), mainNote);
-            return (graceNote.getNoteHeadBeginX() - mainNote.getNoteHeadBeginX()) / unitInPixels;
-        }
-        // A grace note after its main note (a Nachschlag) is no group member but a stand-alone tickable right of its main
-        //   note, already formatted (see VexFlowMeasure). A slur to it ended at the main note (Couperin, Concerts royaux IV
-        //   Forlane m25: from the note before the main note; IV Rigaudon m22: from the main note itself, a dash).
-        const voiceEntry: VoiceEntry = graphicalNote.parentVoiceEntry.parentVoiceEntry;
-        if (voiceEntry.GraceAfterMainNote && graceNote.getTickContext?.()) {
-            const main: any = (staffEntry.graphicalVoiceEntries as VexFlowVoiceEntry[]).find(gve =>
-                !gve.parentVoiceEntry.IsGrace && gve.parentVoiceEntry.ParentVoice === voiceEntry.ParentVoice)?.vfStaveNote;
-            if (main?.getTickContext?.()) {
-                return (graceNote.getNoteHeadBeginX() - main.getNoteHeadBeginX()) / unitInPixels;
-            }
-        }
-        return 0;
+        // Its voice entry is where the grace note is drawn, left of its main note or (a Nachschlag) right of it, relative to
+        //   the staff entry, and the note's x is its head's centre (see VexFlowStaffEntry.positionGraceEntries() and
+        //   positionNotesAtNoteHeads()). Measured from the main note's head, the slur ended the half of a flag's width right
+        //   of a grace note before an unbeamed eighth note with its stem up, as if to that note: the staff entry is in the
+        //   middle of the head and flag (Bruch, Romanze Op.85 viola part m11).
+        return graphicalNote.parentVoiceEntry.PositionAndShape.RelativePosition.x;
     }
+
+    /** How far (in units) an end point goes off its note at most to keep out of the middle of the staff. */
+    private static readonly endPointMaxPull: number = 1;
 
     /** Y of a slur-above end point: no lower than 1.5 while the point is within the staff. A point on the bottom line
      *  is at a note below the staff, as one under it. */

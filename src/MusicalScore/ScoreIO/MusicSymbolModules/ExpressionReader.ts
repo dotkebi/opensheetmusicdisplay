@@ -32,6 +32,8 @@ interface OpenDashes {
     /** Whether expression is a word read after the dashes at their timestamp: a later word of that time takes them over,
      *  as for words read before the dashes (the last one wins). */
     expressionReadAfter?: boolean;
+    /** Whether expression is a word of a measure before the dashes' (see wordExpressionBeforeDashesMeasure()). */
+    expressionInEarlierMeasure?: boolean;
     /** A <bracket> line (not <dashes>): it follows a word of its own time only, and has its line type and the hooks of its ends. */
     bracket?: boolean;
     lineType?: string;
@@ -137,6 +139,11 @@ export class ExpressionReader {
     /** Word expressions of dashesMeasure, the last measure a direction was read in. */
     private wordExpressionsOfMeasure: WordExpressionPosition[] = [];
     private dashesMeasure: SourceMeasure;
+    /** The last word expression of each placement in the measures before dashesMeasure, with the index of its measure, for dashes
+     *  that start in dashesMeasure before any word of it. */
+    private lastWordExpressions: Map<PlacementEnum, {word: WordExpressionPosition, measureIndex: number}> = new Map();
+    private dashesMeasureIndex: number;
+    private static readonly gradualWords: RegExp = /\b(cresc|decresc|dim|rit\b|ritard|riten|rall|accel|string|smorz|morendo|calando)/i;
     /** Unicode text for SMuFL note symbols between words, e.g. metNote8thUp in "Fast (Straight ♪)".
      *  Notes use the text's font or a fallback font. Stem-down variants use the same note value's stem-up character.
      *  Unsupported names are omitted without removing the surrounding words. */
@@ -1925,7 +1932,7 @@ export class ExpressionReader {
      * Reads <dashes>: the dashed line that follows a text expression (e.g. "rit. - - -").
      * Exporters write the dashes either in the same <direction> as the <words> or in a separate <direction>,
      * possibly before the words. A start is attached to the word expression of the same staff and placement
-     * at the same timestamp, or else to the last such word before it in the same measure.
+     * at the same timestamp, or else to the last such word before it in the same measure or shortly before it.
      * Also reads a solid, dashed or dotted <bracket> (bracket) as such a line after the words of its start time, with the hooks
      * of its line-end ("8" with a dashed bracket ending in a hook, Nielsen, Clarinet Concerto Op.57 piano m265-284). A bracket
      * without a word at its start is drawn as its line alone (addWordlessBracketExpression()). As osmd-dart.
@@ -1985,7 +1992,7 @@ export class ExpressionReader {
     }
 
     /** Called for each direction: when a new measure begins, dashes of the previous measure that found no word
-     *  at their own timestamp are attached to the last word before them, or dropped. */
+     *  at their own timestamp are attached to the last word before them in it or shortly before it, or dropped. */
     private startMeasureForDashes(measure: SourceMeasure): void {
         if (measure === this.dashesMeasure) {
             return;
@@ -2000,6 +2007,12 @@ export class ExpressionReader {
                         dashes.expression = word.expression;
                     }
                 }
+                // Engravers put the line after a word at the end of a measure, so its dashes can start in the next measure
+                // (Reger, Suite Op.131d No.1 I m7-8: "cresc." in m7, the dashes from the start of m8).
+                if (!dashes.expression) {
+                    dashes.expression = this.wordExpressionBeforeDashesMeasure(dashes.placement);
+                    dashes.expressionInEarlierMeasure = dashes.expression !== undefined;
+                }
             }
             if (!dashes.expression && dashes.bracket && dashes.startMeasure === this.dashesMeasure) {
                 this.addWordlessBracketExpression(dashes);
@@ -2007,11 +2020,28 @@ export class ExpressionReader {
             if (dashes.expression) {
                 this.finishDashesIfComplete(dashes);
             } else {
-                this.openDashes.splice(this.openDashes.indexOf(dashes), 1); // no text before them in their measure
+                this.openDashes.splice(this.openDashes.indexOf(dashes), 1); // no text before them
             }
         }
+        for (const word of this.wordExpressionsOfMeasure) {
+            const last: {word: WordExpressionPosition, measureIndex: number} = this.lastWordExpressions.get(word.placement);
+            if (last?.measureIndex !== this.dashesMeasureIndex || last.word.timestamp.lte(word.timestamp)) {
+                this.lastWordExpressions.set(word.placement, {word: word, measureIndex: this.dashesMeasureIndex});
+            }
+        }
+        this.dashesMeasureIndex = this.musicSheet.SourceMeasures.length; // the sheet has the measures before the one being read
         this.dashesMeasure = measure;
         this.wordExpressionsOfMeasure = [];
+    }
+
+    /** The last word of the measure before dashesMeasure, or two measures before if it is a gradual change ("cresc.", "rit."),
+     *  whose line can start late (Reger, Suite Op.131d No.1 II m96-100: "poco a poco sempre rit." in m96, the dashes from m98). */
+    private wordExpressionBeforeDashesMeasure(placement: PlacementEnum): AbstractExpression {
+        const last: {word: WordExpressionPosition, measureIndex: number} = this.lastWordExpressions.get(placement);
+        const expression: AbstractExpression = last?.word.expression;
+        const isGradual: boolean = expression instanceof ContinuousDynamicExpression || expression instanceof ContinuousTempoExpression ||
+            expression instanceof UnknownExpression && ExpressionReader.gradualWords.test(expression.Label); // "poco a poco sempre rit."
+        return last && this.dashesMeasureIndex - last.measureIndex <= (isGradual ? 2 : 1) ? expression : undefined;
     }
 
     /** A bracket without a word at its start (an editorial bracket over notes, C.P.E. Bach, Concerto in A major Wq 172
@@ -2034,6 +2064,7 @@ export class ExpressionReader {
         }
         dashes.expression.DashesEndMeasure = dashes.endMeasure;
         dashes.expression.DashesEndTimestamp = dashes.endTimestamp;
+        dashes.expression.DashesStartInLaterMeasure = dashes.expressionInEarlierMeasure;
         dashes.expression.DashesLineType = dashes.lineType;
         dashes.expression.DashesStartHook = dashes.startHook;
         dashes.expression.DashesEndHook = dashes.endHook;

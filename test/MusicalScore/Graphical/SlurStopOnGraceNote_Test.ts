@@ -79,6 +79,35 @@ describe("Slur that stops on a grace note", () => {
         expectSlurToGraceNote(main, graceEnd, PlacementEnum.Below);
     });
 
+    // The staff entry is in the middle of the main note's width with its flag: measured from there, the slur ended half a
+    // flag's width right of the grace note, as if to the main note (Bruch, Romanze Op.85 viola part m11).
+    it("ends at the grace note before an unbeamed eighth note with its stem up", async () => {
+        const note: (step: string, rest: string) => string = (step, rest) =>
+            `<note>${rest.startsWith("<voice>") ? "<grace/>" : ""}<pitch><step>${step}</step><octave>4</octave></pitch>${rest}</note>`;
+        const xml: string = `<score-partwise version="3.1"><part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+            <part id="P1"><measure number="1"><attributes><divisions>2</divisions><time><beats>3</beats><beat-type>4</beat-type></time>
+            <clef><sign>G</sign><line>2</line></clef></attributes>` +
+            note("B", `<duration>4</duration><voice>1</voice><type>half</type><stem>down</stem>
+                <notations><slur type="start" number="1" placement="below"/></notations>`) +
+            note("A", "<voice>1</voice><type>16th</type><stem>up</stem><beam number=\"1\">begin</beam><beam number=\"2\">begin</beam>") +
+            note("B", `<voice>1</voice><type>16th</type><stem>up</stem><beam number="1">end</beam><beam number="2">end</beam>
+                <notations><slur type="stop" number="1"/></notations>`) +
+            note("A", "<duration>1</duration><voice>1</voice><type>eighth</type><stem>up</stem>") +
+            "<note><rest/><duration>1</duration><voice>1</voice><type>eighth</type></note></measure></part></score-partwise>";
+        await osmd.load(new DOMParser().parseFromString(xml, "text/xml"));
+        osmd.render();
+        const [main, , graceEnd] = graphicalNotes(1);
+        const slurs: GraphicalSlur[] = graphicalSlursStartingAt(main.sourceNote);
+        expect(slurs.length).to.equal(1);
+        expect(slurs[0].slur.EndNote === graceEnd.sourceNote).to.equal(true);
+        const vfGrace: any = (graceEnd.parentVoiceEntry as any).vfStaveNote;
+        const vfStart: any = (main.parentVoiceEntry as any).vfStaveNote;
+        const graceCentre: number = (vfGrace.getNoteHeadBeginX() + vfGrace.getNoteHeadEndX()) / 2;
+        const startCentre: number = (vfStart.getNoteHeadBeginX() + vfStart.getNoteHeadEndX()) / 2;
+        // from the start note, whose slur starts half a unit left of its head's centre, at its stem
+        expect(slurs[0].bezierEndPt.x - (noteX(main) + (graceCentre - startCentre) / 10)).to.be.closeTo(0, 0.1);
+    });
+
     it("draws a slur to a grace note that also starts one, which Vexflow draws to the main note", () => {
         const [main, grace, nextMain] = graphicalNotes(4); // C5, grace B4, C5
         const gSlurs: GraphicalSlur[] = graphicalSlursStartingAt(main.sourceNote);

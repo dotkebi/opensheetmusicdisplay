@@ -125,10 +125,31 @@ export class Stroke extends Modifier {
   // VexFlowPatch: left edge of a note's heads (a head displaced to the left of the stem starts further left)
   static headLeftX(note) {
     let x = note.getAbsoluteX() + (note.x_shift || 0);
-    if (note.getKeyProps && note.getKeyProps().some(props => props.displaced) && note.getGlyphWidth) {
+    // (with the stem up, a displaced head is right of it)
+    if (note.getKeyProps && note.getStemDirection() === -1 && note.getKeyProps().some(props => props.displaced) &&
+      note.getGlyphWidth) {
       x -= note.getGlyphWidth();
     }
     return x;
+  }
+
+  // VexFlowPatch: where the stroke stands: 6 px left of the leftmost head or accidental of the chords it spans, on one staff
+  //   or two. Undefined with other left modifiers (a fingering) before one of them. From its own chord's room, it ran
+  //   through the accidentals of the other staff's chord, or stood a head's width too far left of a chord with a second
+  //   (Glazunov, Elegie Op. 44, m26-28, m76). Same as osmd-dart (VexFlowChordStroke._leftOfChords).
+  static leftOfChords(notes) {
+    let left = Infinity;
+    for (const note of notes) {
+      left = Math.min(left, Stroke.headLeftX(note));
+      const context = note.modifierContext;
+      if (!context) continue;
+      const others = ['frethandfinger', 'stringnumber'].flatMap(category => context.getModifiers(category) || []);
+      if (others.some(modifier => modifier.getPosition() === Modifier.Position.LEFT)) return undefined;
+      for (const accidental of context.getModifiers('accidentals') || []) {
+        left = Math.min(left, accidental.getNote().getAbsoluteX() - 2 + accidental.x_shift - accidental.getWidth());
+      }
+    }
+    return left - 6;
   }
 
   // VexFlowPatch: the stroke's shapes in a group (class vf-stroke; a stroke of one shape gets the class itself), kept as
@@ -206,6 +227,8 @@ export class Stroke extends Modifier {
         x = Vex.Min(x, start.x - 5 + (Stroke.headLeftX(spanNote) - ownLeft));
       }
     }
+    const before = this.note.getCategory() === 'tabnotes' ? undefined : Stroke.leftOfChords([this.note, ...spanNotes]);
+    if (before !== undefined) x = before - this.x_shift;
     // VexFlowPatch: record the drawn extent (note head range, before the type-specific padding below)
     this.drawn_x = x + this.x_shift;
     this.drawn_top_y = topY;

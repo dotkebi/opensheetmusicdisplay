@@ -8,7 +8,8 @@ import { TestUtils } from "../../Util/TestUtils";
  * is the outer of the two: it starts SlursStartingAtSameStaffEntryYOffset out, as from a note with two slurs. The arc is
  * drawn by the group, no GraphicalSlur, and the slur started at the arc's start (Tchaikovsky, Violin Concerto Op.35 III
  * m198 and m202, oboes: the grace notes E5 F#5 slurred below to the E5 and on to the D5; in the staff, on the web
- * clampEndPointBelow() had moved the start down already). An arc on the other side keeps the slur at its note. Same as
+ * clampEndPointBelow() moved the start down already until
+ * 2026-12-24). An arc on the other side keeps the slur at its note. Same as
  * osmd-dart test/grace_arc_outer_slur_test.dart.
  */
 describe("Slur from a grace note beside the group's arc", () => {
@@ -67,8 +68,7 @@ describe("Slur from a grace note beside the group's arc", () => {
     it("starts the slur from the arc's grace note in the staff, Op.35 III m198, outside the arc", async () => {
         const alone: number = await slurStartY(score("E", 5, undefined));
         const outside: number = await slurStartY(score("E", 5, "below"));
-        // clampEndPointBelow() puts both at the staff's lower half; the arc's start is at the grace E5's head
-        expect(outside).to.be.at.least(alone - 1e-6);
-        expect(outside).to.be.at.least(2.5 - 1e-6);
+        // (both stay at the grace E5: pulled to the staff's lower half they would be more than a space off, endPointMaxPull)
+        expect(outside).to.be.at.least(alone + 0.5);
     });
 });
