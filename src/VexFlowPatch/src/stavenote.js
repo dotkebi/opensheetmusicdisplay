@@ -334,7 +334,9 @@ export class StaveNote extends StemmableNote {
   //   meet (formatCollisions() below). Not where the inner stem has tremolo strokes: those of one note are drawn at its
   //   end, those between two notes (osmdTremoloBetweenNotes, set by VexFlowConverter) from the end of one stem to the other.
   //   Same as vexflow-dart (StaveNote._joinParallelStems).
-  static joinParallelStems(noteU, noteL) {
+  static joinParallelStems(note1, note2) {
+    // the voices come in the order they were added, which needn't follow pitch
+    const [noteU, noteL] = note1.line < note2.line ? [note2, note1] : [note1, note2];
     const upper = noteU.note;
     const lower = noteL.note;
     if (noteU.isrest || noteL.isrest || !upper.explicitStemEntry || upper.explicitStemEntry !== lower.explicitStemEntry ||

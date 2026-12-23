@@ -55,6 +55,25 @@ describe("Choral voices: joined stems, unison dots, inverted fermata under a slu
         }
     });
 
+    it("joins the stems too if the lower notes are in the voice that comes first", async () => {
+        const score: Document = TestUtils.getScore("test_choral_voices_stems_dots_fermata.musicxml").cloneNode(true) as Document;
+        const pitches: Element[] = Array.from(score.querySelector("measure").getElementsByTagName("pitch"));
+        for (let i: number = 0; i < 4; i++) { // swap the pitches of the two voices of m1
+            const lower: Node = pitches[i + 4].cloneNode(true);
+            pitches[i + 4].replaceWith(pitches[i].cloneNode(true));
+            pitches[i].replaceWith(lower);
+        }
+        await osmd.load(score);
+        osmd.render();
+        for (const entry of [0, 1, 2, 3]) {
+            const [upper, lower] = pairAt(0, entry);
+            expect(notesAt(0, entry)[0], "the lower note comes first").to.equal(lower);
+            expect(upper.getStemExtents().topY, `note ${entry}: end of the upper stem`).to.be.closeTo(lower.getYs()[0], 0.01);
+            expect(upper.renderFlag, `note ${entry}: upper flag`).to.equal(false);
+            expect(lower.renderFlag, `note ${entry}: lower flag`).to.equal(true);
+        }
+    });
+
     it("keeps the stem of a note with tremolo strokes, which are drawn at its end", async () => {
         const score: Document = TestUtils.getScore("test_choral_voices_stems_dots_fermata.musicxml").cloneNode(true) as Document;
         const quarter: Element = Array.from(score.getElementsByTagName("note")).find(note => note.querySelector("type").textContent === "quarter");
