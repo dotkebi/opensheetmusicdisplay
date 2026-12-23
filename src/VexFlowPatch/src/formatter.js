@@ -588,9 +588,10 @@ export class Formatter {
       maxX = contexts[i].getX() - clearance[i];
     }
     // No such space (left): take it from all ticks alike, so that a head goes under the one before it by at most a tenth of its
-    //   width, less visible than the last note on the barline.
+    //   width, less visible than the last note on the barline. Only in a long run of ticks: in a measure with a few notes, the
+    //   heads of notes that touch stay beside each other (ShortTieNoteheads_Test.ts, UnisonWholeNotesSymbolsLeft_Test.ts).
     const lastX = contexts[last].getX();
-    if (lastX > endX) {
+    if (lastX > endX && contexts.length >= 24) {
       const factor = Math.max(0.9, endX / lastX);
       contexts.forEach(context => context.setX(context.getX() * factor));
     }
