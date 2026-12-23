@@ -5,6 +5,7 @@ import { Note } from "../../VoiceData/Note";
 import { SourceMeasure } from "../../VoiceData/SourceMeasure";
 import { Staff } from "../../VoiceData/Staff";
 import { StemDirectionType, VoiceEntry } from "../../VoiceData/VoiceEntry";
+import { CrossStaffChord } from "./CrossStaffChord";
 
 /**
  * A beam whose notes lie on two (or more) staves of one part (Schumann, Myrthen 1 Widmung m4–43,
@@ -298,14 +299,15 @@ export class CrossStaffBeam extends VF.Beam {
         return note.ParentStaffEntry?.VerticalContainerParent?.ParentMeasure;
     }
 
-    /** The notes of the note's beam in the note's measure (the beam segment the measure draws). */
+    /** The notes of the note's beam in the note's measure (the beam segment the measure draws). A chord on several staves is
+     *  there with its part at the end of the stem (CrossStaffChord.beamNoteOf()): the beam is where that part is. */
     public static segmentOf(note: Note): Note[] {
         const beam: Beam = note.NoteBeam;
         if (!beam) {
             return [];
         }
         const measure: SourceMeasure = CrossStaffBeam.measureOf(note);
-        return beam.Notes.filter(n => CrossStaffBeam.measureOf(n) === measure);
+        return beam.Notes.filter(n => CrossStaffBeam.measureOf(n) === measure).map(n => CrossStaffChord.beamNoteOf(n));
     }
 
     /** Whether the segment is beamed across staves: two notes or more, not grace notes, on more than one staff of one
@@ -349,6 +351,14 @@ export class CrossStaffBeam extends VF.Beam {
             const segment: Note[] = CrossStaffBeam.segmentOf(note);
             if (!CrossStaffBeam.isCrossStaffSegment(segment)) {
                 return undefined;
+            }
+            // A chord with notes on both sides of the room between the staves leaves no room there for the beam: it lies beyond
+            //   the chord, at the end of its stem, and the other notes keep their XML stems or go its way.
+            for (const n of segment) {
+                const chordStem: StemDirectionType = CrossStaffChord.stemDirection(n.ParentVoiceEntry);
+                if (chordStem !== undefined) {
+                    return onlyIfXmlStemsUniform ? undefined : chordStem;
+                }
             }
             if (onlyIfXmlStemsUniform) {
                 const xml: Set<StemDirectionType> = new Set(segment.map(n => n.ParentVoiceEntry.StemDirectionXml));

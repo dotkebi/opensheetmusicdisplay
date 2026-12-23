@@ -45,6 +45,7 @@ import { Note, TremoloBetweenNotes } from "../../VoiceData/Note";
 import { Tie } from "../../VoiceData/Tie";
 import { TabNote } from "../../VoiceData/TabNote";
 import { CrossStaffBeam } from "./CrossStaffBeam";
+import { CrossStaffChord } from "./CrossStaffChord";
 import { CrossStaffCurve } from "./CrossStaffCurve";
 import { ClearanceBox, CrossStaffExpressionClearance } from "./CrossStaffExpressionClearance";
 import { VexFlowInstantaneousDynamicExpression } from "./VexFlowInstantaneousDynamicExpression";
@@ -1429,10 +1430,20 @@ export class VexFlowMeasure extends GraphicalMeasure {
      * note's stem up, or the upper staff's note's stem down when the lower staff's is down too (the strokes stand on its
      * tip). Undefined for another note, and for a stem down from the upper staff to the strokes under it (the stems towards
      * each other: the dynamics and wedges between the staves go under the strokes). See crossStaffTremoloDynamicShortfall();
-     * same as osmd-dart.
+     * same as osmd-dart. Also the staves between which the stem of a chord on several staves goes on from the note's part
+     * (CrossStaffChord; Donizetti, Il Barcaiolo piano m42: "ff" at the start of a measure on the stem).
      */
     public static crossStaffTremoloStemStaves(note: GraphicalNote, rules: EngravingRules): { upper: Staff, lower: Staff } {
         const sourceNote: Note = note.sourceNote;
+        const nextPart: VoiceEntry = CrossStaffChord.nextPart(sourceNote.ParentVoiceEntry);
+        if (nextPart) {
+            const own: Staff = sourceNote.ParentStaffEntry?.ParentStaff;
+            const next: Staff = nextPart.ParentSourceStaffEntry?.ParentStaff;
+            if (!own || !next || !((note as VexFlowGraphicalNote).vfnote?.[0] instanceof VF.StaveNote)) {
+                return undefined;
+            }
+            return own.idInMusicSheet > next.idInMusicSheet ? { upper: next, lower: own } : { upper: own, lower: next };
+        }
         const tremolo: TremoloBetweenNotes = sourceNote.TremoloInfo?.tremoloBetweenNotes;
         const stopNote: Note = tremolo?.stopNote;
         if (!tremolo || !stopNote || !(tremolo.strokes > 0)) {
@@ -2497,6 +2508,16 @@ export class VexFlowMeasure extends GraphicalMeasure {
             return; // fixes tab beams rendered in test_slide_glissando when TabBeamsRendered = false
         }
         const beamedNotes: StaveNote[] = []; // already beamed notes, will be ignored by this.autoBeamNotes()
+        // A part of a chord on several staves whose stem goes on to the part on another staff: that part has the flag or beam.
+        for (const staffEntry of this.staffEntries) {
+            for (const gve of staffEntry.graphicalVoiceEntries) {
+                const vfNote: any = (gve as VexFlowVoiceEntry).vfStaveNote;
+                if (vfNote && CrossStaffChord.isTailPart(gve.parentVoiceEntry)) {
+                    vfNote.renderFlag = false;
+                    beamedNotes.push(vfNote);
+                }
+            }
+        }
         for (const voiceID in this.beams) {
             if (this.beams.hasOwnProperty(voiceID)) {
                 let vfbeams: VF.Beam[] = this.vfbeams[voiceID];
@@ -2521,12 +2542,15 @@ export class VexFlowMeasure extends GraphicalMeasure {
 
                     const notes: VF.StaveNote[] = [];
                     const psBeam: Beam = beam[0];
-                    const voiceEntries: VexFlowVoiceEntry[] = beam[1];
+                    const voiceEntries: VexFlowVoiceEntry[] = beam[1].filter(entry => !CrossStaffChord.isTailPart(entry.parentVoiceEntry));
+                    if (voiceEntries.length === 0) {
+                        continue;
+                    }
 
                     // A segment of the beam on more than one staff is not beamed here (CrossStaffBeam): the measure of
                     //   its lowest staff beams all its notes.
-                    const segment: Note[] = voiceEntries.length > 0 && voiceEntries[0].notes.length > 0 ?
-                        CrossStaffBeam.segmentOf(voiceEntries[0].notes[0].sourceNote) : [];
+                    const firstNote: GraphicalNote = voiceEntries[0].notes.find(note => note.sourceNote.NoteBeam) ?? voiceEntries[0].notes[0];
+                    const segment: Note[] = firstNote ? CrossStaffBeam.segmentOf(firstNote.sourceNote) : [];
                     if (CrossStaffBeam.isCrossStaffSegment(segment)) {
                         for (const entry of voiceEntries) {
                             if (entry.vfStaveNote) {
