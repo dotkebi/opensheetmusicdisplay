@@ -895,10 +895,17 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       //   trill at the start or end of a slur beyond it, and raiseTrillMark() raises a trill to its raised wavy line. Restore
       //   the value it had before the first render, snapshotted on the first render - otherwise a re-render would start from
       //   the moved position, in the skyline too.
+      // - paddingRight: fitLyricsToFormattedEntries() pads the note of a syllable for the room it lacks.
+      //   Restore the padding it had before the first render (VexFlowConverter's, e.g. for a long syllable), snapshotted on
+      //   the first render - otherwise a re-render would measure the padded note and come to another width.
       for (const voice of voices) {
         for (const tickable of voice.getTickables()) {
           const note: any = tickable as any;
           note.center_x_shift = 0;
+          if (note.paddingRight !== undefined) {
+            note.osmdInitialPaddingRight ??= note.paddingRight; // first render: snapshot
+            note.paddingRight = note.osmdInitialPaddingRight;
+          }
           if (note.osmdInitialXShift === undefined) {
             note.osmdInitialXShift = note.x_shift ?? 0; // first render: snapshot
             for (const modifier of note.modifiers ?? []) {
@@ -1134,6 +1141,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     }
     if (allVoices.length > 0) {
       minStaffEntriesWidth = this.fitGraceLyricsToFormattedEntries(measures, minStaffEntriesWidth, formatter, allVoices);
+      minStaffEntriesWidth = this.fitLyricsToFormattedEntries(measures, minStaffEntriesWidth, formatter, allVoices);
     }
     //Can't quite figure out why, but this is the calculation that needs redone to have consistent rendering.
     //The first render of a sheet vs. subsequent renders are calculated differently by vexflow without this re-joining of the voices
@@ -1238,23 +1246,152 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       if (!widened) {
         break;
       }
-      // the formatter's minimum total width with the wider groups, from new tick contexts (the cached ones keep their widths)
-      (formatter as any).tickContexts = undefined;
-      (formatter as any).hasMinTotalWidth = false;
-      const minTotalWidthAfter: number = formatter.preCalculateMinTotalWidth(allVoices);
+      const minTotalWidthAfter: number = this.minTotalWidthOfNewTickContexts(formatter, allVoices);
       width += Math.max(0, minTotalWidthAfter - minTotalWidthBefore) / unitInPixels * this.rules.VoiceSpacingMultiplierVexflow;
-      MusicSheetCalculator.setMeasuresMinStaffEntriesWidth(measures, width);
-      for (const measure of visible) {
-        measure.setWidth(width + measure.beginInstructionsWidth + measure.endInstructionsWidth);
-      }
-      visible[0].formatVoices?.(width * unitInPixels, visible[0]);
-      for (const measure of visible) {
-        for (const staffEntry of measure.staffEntries) {
-          (staffEntry as VexFlowStaffEntry).calculateXPosition();
-        }
-      }
+      this.formatMeasuresAtWidth(measures, visible, width);
     }
     return width;
+  }
+
+  /** The formatter's minimum total width (px) after a note's or modifier's width changed, from new tick contexts
+   *  (the cached ones keep their widths). */
+  private minTotalWidthOfNewTickContexts(formatter: VF.Formatter, allVoices: VF.Voice[]): number {
+    (formatter as any).tickContexts = undefined;
+    (formatter as any).hasMinTotalWidth = false;
+    return formatter.preCalculateMinTotalWidth(allVoices);
+  }
+
+  /** Formats the measures of a column at the given minimum staff entries width (units) and reads the staff entries' new positions. */
+  private formatMeasuresAtWidth(measures: GraphicalMeasure[], visible: VexFlowMeasure[], width: number): void {
+    MusicSheetCalculator.setMeasuresMinStaffEntriesWidth(measures, width);
+    for (const measure of visible) {
+      measure.setWidth(width + measure.beginInstructionsWidth + measure.endInstructionsWidth);
+    }
+    visible[0].formatVoices?.(width * unitInPixels, visible[0]);
+    for (const measure of visible) {
+      for (const staffEntry of measure.staffEntries) {
+        (staffEntry as VexFlowStaffEntry).calculateXPosition();
+      }
+    }
+  }
+
+  /**
+   * Gives the syllables of a measure the room they lack before the next syllable of their verse, and the last ones before the
+   * measure's end (or before the overlap allowed into the next measure, LyricOverlapAllowedIntoNextMeasure): the syllable's note
+   * gets the missing distance as right padding (VexFlowPatch paddingRight, as for long lyrics), and the measure grows by what
+   * that adds to its minimum width, so the other notes keep their distances.
+   * calculateElongationFactor() stretched the whole measure by the ratio of the needed to the present distance instead, for the
+   * syllable that needed the most: a syllable under a short note, or one near the measure's end, made its measure up to 2.5
+   * times as wide (MaximumLyricsElongationFactor), e.g. five measures in a row alone in their systems (Wolf, Fussreise m52-56).
+   * osmd-dart does the same (_fitLyricsToFormattedEntries()).
+   * @returns the minimum staff entries width (units), unchanged if the syllables fit
+   */
+  private fitLyricsToFormattedEntries(measures: GraphicalMeasure[], minimumWidth: number, formatter: VF.Formatter,
+                                      allVoices: VF.Voice[]): number {
+    if (!this.rules.RenderLyrics) {
+      return minimumWidth;
+    }
+    const visible: VexFlowMeasure[] = measures.filter(m => m instanceof VexFlowMeasure && m.isVisible()) as VexFlowMeasure[];
+    // a syllable, and the next one of its verse in the measure (undefined for the last one)
+    interface Gap { entry: VexFlowStaffEntry, lyric: GraphicalLyricEntry, nextEntry?: VexFlowStaffEntry, next?: GraphicalLyricEntry }
+    const gaps: Gap[] = [];
+    for (const measure of visible) {
+      const lastOfVerse: Map<string, Gap> = new Map<string, Gap>();
+      for (const entry of measure.staffEntries as VexFlowStaffEntry[]) {
+        const [lyrics, slots]: [GraphicalLyricEntry[], number[]] = VexFlowMusicSheetCalculator.lyricsInSpacingOrder(entry.LyricsEntries);
+        // two voices of a staff can each have a syllable of the same verse number
+        const slotsOfVerse: Map<string, number[]> = new Map<string, number[]>();
+        lyrics.forEach((lyric: GraphicalLyricEntry, i: number): void => {
+          const verse: string = lyric.LyricsEntry.VerseNumber;
+          const verseSlots: number[] = slotsOfVerse.get(verse) ?? [];
+          slotsOfVerse.set(verse, verseSlots);
+          if (!verseSlots.includes(slots[i])) {
+            verseSlots.push(slots[i]);
+          }
+          const key: string = `${verse}/${verseSlots.indexOf(slots[i])}`;
+          const previous: Gap = lastOfVerse.get(key);
+          if (previous && previous.entry !== entry) { // on the same staff entry: see fitGraceLyricsToFormattedEntries()
+            gaps.push({ ...previous, next: lyric, nextEntry: entry });
+          }
+          lastOfVerse.set(key, { entry, lyric });
+        });
+      }
+      gaps.push(...Array.from(lastOfVerse.values()));
+    }
+    // (a syllable whose note can't be padded, e.g. a tablature note, is left to calculateElongationFactor())
+    const paddable: Gap[] = gaps.filter((gap: Gap): boolean => this.paddableLyricNote(gap.entry, gap.lyric) !== undefined);
+    if (paddable.length === 0) {
+      return minimumWidth;
+    }
+    let width: number = minimumWidth;
+    // the same distances as in calculateElongationFactor()
+    const xPosition: (entry: VexFlowStaffEntry, lyric: GraphicalLyricEntry) => number = (entry, lyric): number =>
+      entry.PositionAndShape.RelativePosition.x + lyric.GraphicalLabel.PositionAndShape.BorderLeft + lyric.GraceXShift;
+    const marginWidth: (lyric: GraphicalLyricEntry) => number = (lyric): number =>
+      lyric.GraphicalLabel.PositionAndShape.BorderMarginRight - lyric.GraphicalLabel.PositionAndShape.BorderMarginLeft;
+    const deficit: (gap: Gap) => number = ({ entry, lyric, next, nextEntry }: Gap): number => {
+      const isCentered: boolean = TextAlignment.IsCenterAligned(lyric.GraphicalLabel.Label.textAlignment);
+      const syllables: LyricsEntry[] = lyric.ParentLyricWord?.GetLyricWord.Syllables;
+      const needsDash: boolean = syllables?.length > 1 && lyric.LyricsEntry.SyllableIndex < syllables.length - 1;
+      if (!next) {
+        const labelWidth: number = lyric.GraphicalLabel.PositionAndShape.Size.width;
+        const overlapAllowed: number = this.rules.LyricOverlapAllowedIntoNextMeasure - (needsDash ? (this.dashSpace ??= 1.5) : 0);
+        const measureEnd: number = entry.parentMeasure.beginInstructionsWidth + width;
+        return xPosition(entry, lyric) + (isCentered ? labelWidth / 2 - overlapAllowed / 4 : labelWidth - overlapAllowed) - measureEnd;
+      }
+      let spacing: number = this.rules.HorizontalBetweenLyricsDistance;
+      if (next.ParentLyricWord && next.LyricsEntry.SyllableIndex > 0) {
+        spacing = this.rules.BetweenSyllableMinimumDistance + (isCentered ? 1 : 0);
+      }
+      if (lyric.LyricsEntry.extend) {
+        spacing = Math.max(spacing, this.rules.LyricExtendMinimumLength + this.rules.LyricExtendEndGap + (needsDash ? 1.2 : 0));
+      }
+      // the labels are kept apart by their margin boxes, as the skyline sees them: a hyphen is wider than BetweenSyllableMinimumDistance
+      const needed: number = isCentered ? (marginWidth(lyric) + marginWidth(next)) / 2 : marginWidth(lyric);
+      return needed + spacing - (xPosition(nextEntry, next) - xPosition(entry, lyric));
+    };
+    const time: (entry: VexFlowStaffEntry) => number = (entry: VexFlowStaffEntry): number => entry?.relInMeasureTimestamp.RealValue ?? Infinity;
+    for (let pass: number = 0; pass < 8; pass++) {
+      // the closest syllables first: the room after a note is also room for the syllables of other verses and staves around it
+      const lacking: [Gap, number][] = paddable.map((gap: Gap): [Gap, number] => [gap, deficit(gap)])
+        .filter(([, missing]) => missing > 0.01)
+        .sort(([a], [b]) => (time(b.entry) - time(a.entry)) || (time(a.nextEntry) < time(b.nextEntry) ? -1 : 1));
+      if (lacking.length === 0) {
+        break;
+      }
+      const minTotalWidthBefore: number = this.minTotalWidthOfNewTickContexts(formatter, allVoices);
+      const added: Map<number, number> = new Map<number, number>(); // by the time of the notes padded in this pass
+      for (const [gap, missing] of lacking) {
+        const start: number = time(gap.entry);
+        const end: number = time(gap.nextEntry);
+        let padding: number = missing;
+        added.forEach((room: number, at: number): void => {
+          if (at >= start && at < end) {
+            padding -= room;
+          }
+        });
+        if (padding > 0.01) {
+          const note: any = this.paddableLyricNote(gap.entry, gap.lyric);
+          const px: number = padding * unitInPixels;
+          note.paddingRight += px;
+          note.setWidth(note.width + px); // the note is already preformatted
+          added.set(start, (added.get(start) ?? 0) + padding);
+        }
+      }
+      const minTotalWidthAfter: number = this.minTotalWidthOfNewTickContexts(formatter, allVoices);
+      width += Math.max(0, minTotalWidthAfter - minTotalWidthBefore) / unitInPixels * this.rules.VoiceSpacingMultiplierVexflow;
+      this.formatMeasuresAtWidth(measures, visible, width);
+    }
+    return width;
+  }
+
+  /** The Vexflow note that takes the room a syllable needs after it (fitLyricsToFormattedEntries()): the syllable's note, for a
+   *  syllable on a grace note its main note. Undefined if it has no paddingRight, e.g. a tablature note. */
+  private paddableLyricNote(entry: GraphicalStaffEntry, lyric: GraphicalLyricEntry): any {
+    const mainEntries: GraphicalVoiceEntry[] = entry.graphicalVoiceEntries.filter(candidate => !candidate.parentVoiceEntry?.IsGrace);
+    const gve: GraphicalVoiceEntry = mainEntries.find(candidate => candidate.parentVoiceEntry === lyric.LyricsEntry.Parent) ?? mainEntries[0];
+    const note: any = (gve as VexFlowVoiceEntry)?.vfStaveNote;
+    return note?.paddingRight !== undefined ? note : undefined;
   }
 
   /**
@@ -1347,6 +1484,8 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       let xPosition: number = staffEntryXPosition + bBox.BorderLeft;
       if (container instanceof GraphicalLyricEntry) {
         xPosition += container.GraceXShift; // a syllable on a grace note is left of the staff entry (at the main note)
+        // the widths compared with below, and in computeContainerOverflows(), are those of the staff entries only
+        xPosition -= staffEntry.parentMeasure.beginInstructionsWidth;
       }
       // vexStaffEntry.calculateXPosition();
       if (container instanceof GraphicalChordSymbolContainer && container.PositionAndShape.Parent.DataObject instanceof GraphicalMeasure) {
@@ -1395,7 +1534,10 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       // get factor of how much we need to stretch the measure to space the current lyric
       let elongationFactorForMeasureWidthForCurrentContainer: number = 1;
       let elongationFactorNeededForMeasureEnd: number;
-      if (currentSpacingToMeasureEnd > 0) {
+      const isFitted: boolean = container instanceof GraphicalLyricEntry && this.paddableLyricNote(staffEntry, container) !== undefined;
+      if (isFitted) {
+        elongationFactorNeededForMeasureEnd = 1; // fitLyricsToFormattedEntries() made the room
+      } else if (currentSpacingToMeasureEnd > 0) {
         elongationFactorNeededForMeasureEnd = spacingNeededToMeasureEnd / currentSpacingToMeasureEnd;
       } else {
         // currentSpacingToMeasureEnd <= 0 happens for pickup/anacrusis measures, where the staff entry
@@ -1411,6 +1553,8 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
           // the main note's syllable after the one on its grace note: the grace note group's spacing made room for it
           //   (fitGraceLyricsToFormattedEntries()), stretching the measure wouldn't
           elongationFactorNeededForLastContainer = 1;
+        } else if (lastEntryDict[currentContainerIndex]?.isFitted) {
+          elongationFactorNeededForLastContainer = 1; // fitLyricsToFormattedEntries() made the room
         } else if (lastEntryDict[currentContainerIndex]) { // if previous lyric needs more spacing than measure end, take that spacing
           const lastNoteDuration: Fraction = lastEntryDict[currentContainerIndex].sourceNoteDuration;
           elongationFactorNeededForLastContainer = spacingNeededToLastContainer / currentSpacingToLastContainer;
@@ -1447,6 +1591,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         extend: container instanceof GraphicalLyricEntry ? container.LyricsEntry.extend : false,
         // the staff entry, if the syllable is on a grace note before its main note (then at the grace note)
         graceNoteStaffEntry: container instanceof GraphicalLyricEntry && container.GraceXShift !== 0 ? staffEntry : undefined,
+        isFitted: isFitted,
         labelWidth: labelWidth,
         measureNumber: measureNumber,
         needsDashSpaceAtEnd: needsDashSpaceAtEnd,
