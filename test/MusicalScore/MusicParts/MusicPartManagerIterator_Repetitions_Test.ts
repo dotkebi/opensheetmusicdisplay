@@ -158,6 +158,24 @@ describe("MusicPartManagerIterator measure order with repetitions", () => {
     });
 
     /**
+     * A D.S. or D.C. is taken once, also with more lyric verses than two: only a repeat sign is played once per verse.
+     * With four verses, a D.S. al Fine was taken three times, and passed the Fine until the last one. A repeat sign before
+     * a D.C. is still played once per verse.
+     *
+     * Sample: three movements, see the comment in the file.
+     */
+    it("takes a D.S. or D.C. once, not once per lyric verse", async () => {
+        expect(await playedMeasures("test_repeat_jumps_lyric_verses.musicxml")).to.deep.equal([
+            0, 1, 2, 3, 1, 2,
+            4, 5, 4, 5, 4, 5, 6, 4, 5,
+            7, 8, 7, 9,
+        ]);
+        const jumps: Repetition[] = osmd.Sheet.Repetitions.filter((repetition: Repetition): boolean => repetition.FromWords &&
+            repetition.BackwardJumpInstructions.some(instruction => instruction.type !== RepetitionInstructionEnum.BackJumpLine));
+        expect(jumps.map((repetition: Repetition): number => repetition.UserNumberOfRepetitions)).to.deep.equal([2, 2, 2]);
+    });
+
+    /**
      * The times of a backward repeat (<repeat times>) is how many times the repeat is played. It wins over the lyric verses.
      * It was not read, so a repeat without lyrics was played twice.
      *
