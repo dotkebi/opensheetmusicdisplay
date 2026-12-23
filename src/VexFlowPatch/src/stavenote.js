@@ -101,6 +101,15 @@ function headsASecondApart(a, b) {
   return a.note.getKeyProps().some(keyA => b.note.getKeyProps().some(keyB => Math.abs(keyA.line - keyB.line) === 0.5));
 }
 
+// VexFlowPatch (OSMD): whether one of two notes is a half note and the other one has filled heads, without a key on one line in
+//   both. Not a whole note with a half note: without a stem of its own, it stays in one column with it, as in print.
+function openAndFilledHeads(a, b) {
+  const isHalf = props => /^(h|2)$/.test(props.note.duration);
+  const isFilled = props => !/^(h|2|w|1|1\/2)$/.test(props.note.duration);
+  return ((isHalf(a) && isFilled(b)) || (isHalf(b) && isFilled(a))) &&
+    !a.note.getKeyProps().some(keyA => b.note.getKeyProps().some(keyB => keyA.line === keyB.line));
+}
+
 // VexFlowPatch (OSMD): whether a note carries an articulation or an ornament (a fermata, a trill, an accent, ...), drawn
 //   above or below its head. A fermata or an aspiration stacked beyond an ornament (articulation.js) counts too.
 function carriesSymbols(note) {
@@ -678,13 +687,17 @@ export class StaveNote extends StemmableNote {
               //   notes share or interleave keys (gap <= 0): only 4 px apart, the two heads of a key both have, or of a
               //   second, would overlap.
               noteU.note.setXShift(4);
-            } else if (gap <= 0 && !noteU.note.osmdInvisible && !noteL.note.osmdInvisible && headsASecondApart(noteU, noteL)) {
+            } else if (gap <= 0 && !noteU.note.osmdInvisible && !noteL.note.osmdInvisible &&
+              (headsASecondApart(noteU, noteL) || openAndFilledHeads(noteU, noteL))) {
               // VexFlowPatch: the keys of the two chords interleave, with a head of the one a second from a head of the
               //   other, e.g. a stem-up G3+E4 around a stem-down D4: in one column, those heads covered each other. The
               //   stem-down notes stay left (Behind Bars p. 54, as for a second between crossed voices above), and the
               //   stem-up notes move right, clear of the dots of the stem-down ones. The accidentals of both stay left of
               //   the two columns. Moved right, the stem-down head would stand at the stem of the other chord, like a
-              //   displaced head of it. Same columns as osmd-dart (VoiceUnisonFormatter), which moves the lower voice left.
+              //   displaced head of it. Also without a second where one chord is a half note and the other shorter, e.g. a
+              //   stem-up half F3+D4 around a stem-down quarter A3 (Kern, Ol' Man River m32): in one column the filled head
+              //   stood on the half note's stem line between its heads, as a note of that chord. Same columns as osmd-dart
+              //   (VoiceUnisonFormatter), which moves the lower voice left.
               const dotRoom = noteL.note.dots > 0 ? noteL.note.dots * 6 + 2 : 0;
               noteU.note.setXShift(voiceXShift + 2 + dotRoom);
             }

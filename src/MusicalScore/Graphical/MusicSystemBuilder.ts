@@ -47,6 +47,9 @@ export class MusicSystemBuilder {
      *  staff line's width where they are wider than the courtesy signs and half the page's right margin, so that they end
      *  inside the page. Same as osmd-dart. */
     public endWordsWidth: (sourceMeasure: SourceMeasure) => number;
+    /** The width (units) of a measure ending its staff line that its words need
+     *  (MusicSheetCalculator.lastMeasureWordsWidth()), set by the calculator. */
+    public lastMeasureWordsWidth: (measures: GraphicalMeasure[]) => number;
     /** How far the words after the final barline reach beyond the end of the current system's staff lines (see endWordsWidth). */
     protected systemEndOverhang: number = 0;
 
@@ -1426,6 +1429,32 @@ export class MusicSystemBuilder {
         return scalingFactor;
     }
 
+    /** The scaling factors of the system's last measure and of its other measures, instead of `scalingFactor` for all, that make
+     *  the last measure as wide as its words (lastMeasureWordsWidth()), from its barline: not from its first note, that took room
+     *  from the words of the other measures. The system keeps its width. Undefined where the words fit already, or where the
+     *  other measures would get narrower than their minimum width. Same as osmd-dart. */
+    protected lastMeasureScaleForWords(scalingFactor: number): { last: number, others: number } | undefined {
+        const staffLines: StaffLine[] = this.currentSystemParams.currentSystem.StaffLines;
+        if (!this.lastMeasureWordsWidth || staffLines.length === 0 || staffLines.some((line: StaffLine) =>
+            line.Measures.length < 2 || line.Measures[line.Measures.length - 1].IsExtraGraphicalMeasure)) {
+            return undefined;
+        }
+        const lastMeasures: GraphicalMeasure[] = staffLines.map((line: StaffLine) => line.Measures[line.Measures.length - 1]);
+        const last: GraphicalMeasure = lastMeasures[0];
+        const systemVarWidth: number = this.currentSystemParams.currentSystemVarWidth;
+        const othersWidth: number = systemVarWidth - last.minimumStaffEntriesWidth;
+        if (last.minimumStaffEntriesWidth <= 0.1 || othersWidth <= 0.1) {
+            return undefined;
+        }
+        const needed: number = this.lastMeasureWordsWidth(lastMeasures) - last.beginInstructionsWidth -
+            last.firstNoteRoom - last.endInstructionsWidth;
+        if (needed <= last.minimumStaffEntriesWidth * scalingFactor) {
+            return undefined;
+        }
+        const others: number = (systemVarWidth * scalingFactor - needed) / othersWidth;
+        return others < 1 ? undefined : { last: needed / last.minimumStaffEntriesWidth, others };
+    }
+
     /**
      * Stretch the whole System so that no white space is left at the end.
      * @param systemEndsPart
@@ -1440,6 +1469,10 @@ export class MusicSystemBuilder {
         if (systemEndsPart) {
             scalingFactor = Math.min(scalingFactor, this.rules.LastSystemMaxScalingFactor);
         }
+        const lastMeasureScale: { last: number, others: number } = this.lastMeasureScaleForWords(scalingFactor);
+        if (lastMeasureScale) {
+            scalingFactor = lastMeasureScale.others;
+        }
         const currentSystem: MusicSystem = this.currentSystemParams.currentSystem;
         for (let visStaffIdx: number = 0, len: number = currentSystem.StaffLines.length; visStaffIdx < len; ++visStaffIdx) {
             const staffLine: StaffLine = currentSystem.StaffLines[visStaffIdx];
@@ -1448,12 +1481,14 @@ export class MusicSystemBuilder {
                 const measure: GraphicalMeasure = staffLine.Measures[measureIndex];
                 measure.setPositionInStaffline(currentXPosition);
                 const beginInstructionsWidth: number = measure.beginInstructionsWidth;
+                const measureScale: number = lastMeasureScale && measureIndex === staffLine.Measures.length - 1 ?
+                    lastMeasureScale.last : scalingFactor;
                 // if (measureIndex === 0 && measure.staffEntries) {
                 //     if (!measure.parentSourceMeasure.hasLyrics) {
                 //         beginInstructionsWidth *= 1; // TODO the first measure in a system is always slightly too big. why? try e.g. 0.6
                 //     }
                 // }
-                measure.setWidth(beginInstructionsWidth + measure.firstNoteRoom + measure.minimumStaffEntriesWidth * scalingFactor +
+                measure.setWidth(beginInstructionsWidth + measure.firstNoteRoom + measure.minimumStaffEntriesWidth * measureScale +
                     measure.endInstructionsWidth);
                 if (measureIndex < this.currentSystemParams.systemMeasures.length) {
                     const startLine: SystemLinesEnum = this.currentSystemParams.systemMeasures[measureIndex].beginLine;
@@ -1470,7 +1505,7 @@ export class MusicSystemBuilder {
                         default:
                     }
                 }
-                measure.staffEntriesScaleFactor = scalingFactor;
+                measure.staffEntriesScaleFactor = measureScale;
                 measure.layoutSymbols();
                 const nextMeasureHasRepStartLine: boolean = measureIndex + 1 < this.currentSystemParams.systemMeasures.length
                     && this.currentSystemParams.systemMeasures[measureIndex + 1].beginLine === SystemLinesEnum.BoldThinDots;

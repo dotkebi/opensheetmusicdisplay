@@ -32,4 +32,20 @@ ${duration === 12 ? "" : `<note><rest/><duration>${12 - duration}</duration><voi
             expect(rest.getModifiers().length, "the printed dot is kept").to.equal(dots ? 1 : 0);
         });
     }
+
+    // On a bass clef the two octaves were one line too high (Kern, Ol' Man River, piano left hand m15: the quarter rest D2 under
+    //   the staff). D3 is on the middle line, D2 half a line under the staff.
+    for (const [display, line] of [["D3", 3], ["B2", 2], ["A3", 5], ["D2", -0.5]] as [string, number][]) {
+        it(`bass clef: the quarter rest ${display} is on line ${line}`, async () => {
+            const div: HTMLElement = TestUtils.getDivElement(document);
+            div.style.width = "800px";
+            const osmd: OpenSheetMusicDisplay = new OpenSheetMusicDisplay(div, { autoResize: false, backend: "svg" });
+            await osmd.load(xml(4, 2, "").replace("<sign>C</sign>", "<sign>F</sign>").replace("<type>whole</type>", "<type>quarter</type>")
+                .replace("<display-step>C</display-step><display-octave>4</display-octave>",
+                         `<display-step>${display[0]}</display-step><display-octave>${display[1]}</display-octave>`));
+            osmd.render();
+            const rest: any = (osmd.GraphicSheet.MeasureList[0][0].staffEntries[0].graphicalVoiceEntries[0] as VexFlowVoiceEntry).vfStaveNote;
+            expect(rest.getKeyProps()[0].line).to.equal(line);
+        });
+    }
 });

@@ -1665,6 +1665,15 @@ export abstract class MusicSheetCalculator {
     /** Visible left and right edge of a words label relative to its anchor x, aligned as calculateLabel() aligns it
      *  (below: from the anchor, above: centered on it). */
     public wordsLabelExtent(text: string, fontStyle: FontStyles, placement: PlacementEnum, fontHeight: number): [number, number] {
+        const box: BoundingBox = this.wordsLabelBox(text, fontStyle, placement, fontHeight);
+        return [box.BorderLeft, box.BorderRight];
+    }
+
+    /** Factor on the margins of an expression's label (createExpressionLabel()). */
+    private static readonly labelMarginFactor: number = 1.1;
+
+    /** The box of the label of wordsLabelExtent(). */
+    private wordsLabelBox(text: string, fontStyle: FontStyles, placement: PlacementEnum, fontHeight: number): BoundingBox {
         if (InstantaneousDynamicExpression.isWordsDrawnAsDynamic(text)) {
             fontStyle = FontStyles.BoldItalic;
             fontHeight = this.rules.ContinuousDynamicTextHeight;
@@ -1675,7 +1684,7 @@ export abstract class MusicSheetCalculator {
         const alignment: TextAlignmentEnum = placement === PlacementEnum.Below ? TextAlignmentEnum.LeftTop : TextAlignmentEnum.CenterBottom;
         const graphLabel: GraphicalLabel = new GraphicalLabel(label, fontHeight, alignment, this.rules);
         graphLabel.setLabelPositionAndShapeBorders();
-        return [graphLabel.PositionAndShape.BorderLeft, graphLabel.PositionAndShape.BorderRight];
+        return graphLabel.PositionAndShape;
     }
 
     /** Distance (units) from the final barline to words drawn after it (wordsAfterFinalBarline()). */
@@ -1726,6 +1735,42 @@ export abstract class MusicSheetCalculator {
                     const [left, right] = this.wordsLabelExtent(text, fontStyle, MultiExpression.getPlacementOfEntry(entries[0]),
                                                                 fontHeight);
                     width = Math.max(width, MusicSheetCalculator.endWordsGap + right - left);
+                }
+            }
+        }
+        return width;
+    }
+
+    /** The width (units) of a measure ending its staff line that the widest words
+     *  label of the measure column `measures` needs to be drawn inside it, 0 without words. Given to the MusicSystemBuilder
+     *  (lastMeasureWordsWidth): calculateLabel() moves words past the end of the staff line left, until their margin ends there, over the barline before a
+     *  narrow last measure (Kern, Ol' Man River m9 "Con sentimento"). Same as osmd-dart. */
+    public lastMeasureWordsWidth(measures: GraphicalMeasure[]): number {
+        let width: number = 0;
+        for (const measure of measures) {
+            const sourceMeasure: SourceMeasure = measure.parentSourceMeasure;
+            const staffExpressions: MultiExpression[] = sourceMeasure?.StaffLinkedExpressions[measure.ParentStaff.idInMusicSheet];
+            if (!staffExpressions) {
+                continue;
+            }
+            const style: SystemLinesEnum = MusicSheetCalculator.endingBarline(sourceMeasure);
+            const margin: number = MusicSheetCalculator.wordsBarlineMargin(MusicSheetCalculator.isStrongBarline(style) ? style : undefined);
+            for (const multiExpression of staffExpressions) {
+                if ((multiExpression.MoodList.length === 0 && multiExpression.UnknownList.length === 0) ||
+                    MusicSheetCalculator.wordsAfterFinalBarline(sourceMeasure, multiExpression)) {
+                    continue;
+                }
+                for (const entries of multiExpression.getEntryGroupsByPlacement()) {
+                    if (entries.length === 0) {
+                        continue;
+                    }
+                    const text: string = MusicSheetCalculator.combinedWordsText(entries);
+                    const [fontStyle, fontHeight] = this.wordsLabelStyle(text, entries);
+                    const box: BoundingBox = this.wordsLabelBox(text, fontStyle, MultiExpression.getPlacementOfEntry(entries[0]), fontHeight);
+                    const end: number = Math.max(box.BorderRight + margin,
+                                                 // as calculateLabel() ends it
+                                                 box.BorderMarginRight * MusicSheetCalculator.labelMarginFactor + this.rules.MeasureRightMargin);
+                    width = Math.max(width, end - box.BorderLeft);
                 }
             }
         }
@@ -3235,6 +3280,7 @@ export abstract class MusicSheetCalculator {
         // build the MusicSystems (and StaffLines)
         const musicSystemBuilder: MusicSystemBuilder = new MusicSystemBuilder();
         musicSystemBuilder.endWordsWidth = (sourceMeasure: SourceMeasure): number => this.endWordsWidth(sourceMeasure);
+        musicSystemBuilder.lastMeasureWordsWidth = (measures: GraphicalMeasure[]): number => this.lastMeasureWordsWidth(measures);
         musicSystemBuilder.initialize(this.graphicalMusicSheet, visibleMeasureList, numberOfStaffLines);
         this.musicSystems = musicSystemBuilder.buildMusicSystems();
 
@@ -3540,6 +3586,7 @@ export abstract class MusicSheetCalculator {
 
         const musicSystemBuilder: MusicSystemBuilder = new MusicSystemBuilder();
         musicSystemBuilder.endWordsWidth = (sourceMeasure: SourceMeasure): number => this.endWordsWidth(sourceMeasure);
+        musicSystemBuilder.lastMeasureWordsWidth = (measures: GraphicalMeasure[]): number => this.lastMeasureWordsWidth(measures);
         await step(() => musicSystemBuilder.initialize(this.graphicalMusicSheet, visibleMeasureList, numberOfStaffLines));
         await step(() => { this.musicSystems = musicSystemBuilder.buildMusicSystems(); }, 0.02);
 
@@ -4650,7 +4697,10 @@ export abstract class MusicSheetCalculator {
             endPosInStaffLine.x = pairEndX;
         } else if (heldNoteStopX !== undefined) {
             endPosInStaffLine.x = heldNoteStopX;
-        } else if (endBeforeStart && !nextNoteInOtherSystem && nextNotePosInStaffLine.x > startPosInStaffline.x) {
+        } else if (endBeforeStart && !nextNoteInOtherSystem && nextNotePosInStaffLine.x > startPosInStaffline.x &&
+            nextNotePosInStaffLine.x > endPosInStaffLine.x) {
+            // (over the last note of the piece there is no next note, its x is that of the note itself: a crescendo there was
+            //   drawn at WedgeMinLength, not to the end of the measure)
             endPosInStaffLine.x = (nextNotePosInStaffLine.x < endOfMeasure ? nextNotePosInStaffLine.x : endOfMeasure) -
                 this.rules.WedgeHorizontalMargin;
         } else if (stopAtNote && !nextNoteInOtherSystem && nextNotePosInStaffLine.x > endPosInStaffLine.x) {
@@ -5191,7 +5241,7 @@ export abstract class MusicSheetCalculator {
 
         // TODO_RR: TextHeight from first Entry
         const graphLabel: GraphicalLabel = new GraphicalLabel(label, fontHeight, label.textAlignment, this.rules, staffLine.PositionAndShape);
-        const marginFactor: number = 1.1;
+        const marginFactor: number = MusicSheetCalculator.labelMarginFactor;
 
         if (placement === PlacementEnum.Below) {
             graphLabel.Label.textAlignment = TextAlignmentEnum.LeftTop;
