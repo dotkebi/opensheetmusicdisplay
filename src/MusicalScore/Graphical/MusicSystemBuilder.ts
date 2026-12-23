@@ -176,7 +176,8 @@ export class MusicSystemBuilder {
             const impliedSystemBreak: boolean = doXmlPageBreak || // also create new system if doing page break
                 (this.rules.NewSystemAtXMLNewPageAttribute && sourceMeasure.printNewPageXml);
             const doExplicitLineBreak: boolean = impliedSystemBreak ||
-                (this.rules.NewSystemAtXMLNewSystemAttribute && sourceMeasure.printNewSystemXml);
+                (this.rules.NewSystemAtXMLNewSystemAttribute && sourceMeasure.printNewSystemXml) ||
+                this.hiddenStavesBeginSystem(sourceMeasure);
             const doXmlLineBreak: boolean = doExplicitLineBreak ||
                 currentMeasureNumberInSystem === this.rules.RenderXMeasuresPerLineAkaSystem && currentMeasureNumberInSystem > 0;
             if (isSystemStartMeasure || (measureFitsInSystem && !doXmlLineBreak)) {
@@ -202,7 +203,7 @@ export class MusicSystemBuilder {
                     return this.musicSystems;
                 }
                 if (!doExplicitLineBreak && this.takeBackMeasureForLastSystem(sourceMeasure, totalMeasureWidth, systemMaxWidth)) {
-                    // the measure before starts the last system instead
+                    // the measure before starts the next system instead
                     prevMeasureEndsPart = this.currentSystemParams.beforeLastMeasure.prevMeasureEndsPart;
                     this.finalizeCurrentAndCreateNewSystem(this.measureList[this.measureListIndex], false, true);
                     continue;
@@ -224,6 +225,13 @@ export class MusicSystemBuilder {
         return this.musicSystems;
     }
 
+    /** Whether a new system begins at the measure because the MusicXML hides other staves from it on
+     * (MusicSheet.hiddenStavesChangeBefore()). */
+    protected hiddenStavesBeginSystem(sourceMeasure: SourceMeasure): boolean {
+        return !this.rules.RenderSingleHorizontalStaffline &&
+            this.graphicalMusicSheet.ParentMusicSheet.hiddenStavesChangeBefore(sourceMeasure);
+    }
+
     /** Remembers the state before the measures are added to the current system (see takeBackMeasureForLastSystem()). */
     protected rememberStateBeforeMeasure(measures: GraphicalMeasure[], totalMeasureWidth: number, prevMeasureEndsPart: boolean): void {
         const params: SystemBuildParameters = this.currentSystemParams;
@@ -242,9 +250,10 @@ export class MusicSystemBuilder {
     }
 
     /**
-     * Takes the last measure of the current system back out of it, so that it starts the last system, when the piece's
-     * last measure doesn't fit in the current system (its width, or RenderXMeasuresPerLineAkaSystem) and would be alone
-     * in the last one (EngravingRules.AvoidSingleMeasureLastSystem).
+     * Takes the last measure of the current system back out of it, so that it starts the next system, when the measure
+     * after it doesn't fit in the current system (its width, or RenderXMeasuresPerLineAkaSystem) and would be alone in the
+     * next one, as the piece's last measure or because other staves are hidden after it (hiddenStavesBeginSystem(),
+     * EngravingRules.AvoidSingleMeasureLastSystem).
      * Not when less than two measures would stay in the current system, or the two measures wouldn't fit in one system.
      * Same as osmd-dart (_takeBackMeasureForLastSystem).
      * @param sourceMeasure the measure that doesn't fit in the current system
@@ -256,9 +265,12 @@ export class MusicSystemBuilder {
         const params: SystemBuildParameters = this.currentSystemParams;
         const before: StateBeforeMeasure = params.beforeLastMeasure;
         const sourceMeasures: SourceMeasure[] = this.graphicalMusicSheet.ParentMusicSheet.SourceMeasures;
-        if (!this.rules.AvoidSingleMeasureLastSystem || params.systemMeasures.length < 3 ||
-            this.getLastMeasureOfMultiRest(sourceMeasure) !== sourceMeasures[sourceMeasures.length - 1]) {
+        if (!this.rules.AvoidSingleMeasureLastSystem || params.systemMeasures.length < 3) {
             return false;
+        }
+        const nextMeasure: SourceMeasure = sourceMeasures[this.getLastMeasureOfMultiRest(sourceMeasure).measureListIndex + 1];
+        if (nextMeasure && !this.hiddenStavesBeginSystem(nextMeasure)) {
+            return false; // the measure isn't alone in the next system
         }
         const system: MusicSystem = params.currentSystem;
         const labelWidth: number = params.maxLabelLength > 0 ? params.maxLabelLength + this.rules.SystemLabelsRightMargin : 0;
