@@ -17,6 +17,7 @@ import { BoundingBox } from "./BoundingBox";
 import { Fraction } from "../../Common/DataObjects/Fraction";
 import { ArticulationEnum, StemDirectionType, VoiceEntry } from "../VoiceData/VoiceEntry";
 import { VexFlowGraphicalNote, VexFlowMeasure, VexFlowVoiceEntry } from "./VexFlow";
+import { VexFlowConverter } from "./VexFlow/VexFlowConverter";
 import { CrossStaffCurve } from "./VexFlow/CrossStaffCurve";
 import { GraphicalLabel } from "./GraphicalLabel";
 import { MusicSystem } from "./MusicSystem";
@@ -57,12 +58,24 @@ interface ArticulationOutside extends ArticulationExtent {
  *  notBeside is undefined while it may, true while the curve is calculated past them after it ran into what is at its ends beside
  *  them (besideDepth: how far), and false when it went beside them again, as it ran in about as deep past them. */
 interface FingeringsRunInto {
-    start: BoundingBox[];
-    end: BoundingBox[];
+    start: EndExtent[];
+    end: EndExtent[];
     furthestOut: number;
     besideDepth?: number;
     notBeside?: boolean;
+    /** Whether the start and the end went beside them. */
+    besideStart?: boolean;
+    besideEnd?: boolean;
 }
+
+/** A fingering, or another voice's rest (see GraphicalSlur.getRestsBeyondEnd()), of a slur's start or end note, relative to the
+ *  staff line: its left and right, its near and far edges as distances outward from the staff on the slur's side (see
+ *  GraphicalSlur.getOutwardExtent()), and its box. */
+type EndExtent = Pick<ArticulationExtent, "left" | "right" | "near" | "far"> & { box: BoundingBox };
+
+/** The other voices' rests a slur goes under (see GraphicalSlur.restsOverSlur()), and the voice entries of its own notes,
+ *  relative to the staff line. */
+type RestsOverSlur = { entries: Set<GraphicalVoiceEntry>, rests: { left: number, right: number, bottom: number }[], own: VoiceEntryBox[] };
 
 /** An accidental of the chord a slur ends at, relative to the staff line: its left and right, and its far edge as a distance
  *  outward from the staff on the slur's side (see GraphicalSlur.getEndAccidentals()). */
@@ -274,6 +287,9 @@ export class GraphicalSlur extends GraphicalCurve {
         const headToHead: boolean = this.isHeadToHeadBetweenVoices(slurStartNote, slurEndNote);
         const between: BetweenVoices = headToHead || this.betweenVoicesFallback ? undefined : this.betweenVoices(slurStartNote, slurEndNote);
         this.IsBetweenVoices = false;
+        const underRests: RestsOverSlur = headToHead || this.underRestsFallback ? undefined : this.restsOverSlur(slurStartNote, slurEndNote);
+        this.restsPassedUnder = underRests?.entries ?? new Set();
+        this.continues = !slurStartNote || !slurEndNote;
         const startEndPoints: {startX: number, startY: number, endX: number, endY: number} = headToHead ?
             this.calculateHeadToHeadStartAndEnd(slurStartNote, slurEndNote) :
             this.calculateStartAndEnd(slurStartNote, slurEndNote, staffLine, rules, skyBottomLineCalculator, between !== undefined);
@@ -382,8 +398,12 @@ export class GraphicalSlur extends GraphicalCurve {
                                                                 this.fingeringsRunInto?.start, toNextNote);
             const end: PointF2D = this.placePastEndFingerings(slurEndNote, false, endX, endY, endUpperLeft.x, startX,
                                                               this.fingeringsRunInto?.end, toNextNote);
-            const beside: boolean = start.x !== startX || end.x !== endX;
-            if (beside) { // the sky line points stay between the start and the end
+            const startBeside: boolean = start.x !== startX;
+            const beside: boolean = startBeside || end.x !== endX;
+            if (beside) {
+                this.fingeringsRunInto.besideStart = startBeside;
+                this.fingeringsRunInto.besideEnd = end.x !== endX;
+                // the sky line points stay between the start and the end
                 startUpperRight.x = Math.max(startUpperRight.x, start.x);
                 endUpperLeft.x = Math.min(endUpperLeft.x, end.x);
             }
@@ -395,7 +415,8 @@ export class GraphicalSlur extends GraphicalCurve {
             points = headToHead ? [] : this.calculateTopPoints(startUpperRight, endUpperLeft, staffLine, skyBottomLineCalculator,
                                                                        new PointF2D(startX, startY), new PointF2D(endX, endY));
             const obstacles: PointF2D[] = this.getObstacles(points, skyBottomLineCalculator) // without the point added if there is none
-                .concat(this.articulationCorners, this.getMeasureNumberCorners(staffLine));
+                .concat(this.getStartDotCorners(headToHead || startBeside ? undefined : slurStartNote), this.articulationCorners,
+                        this.getMeasureNumberCorners(staffLine));
 
             if (points.length === 0) {
                 const pointF: PointF2D = new PointF2D((endUpperLeft.x - startUpperRight.x) / 2 + startUpperRight.x,
@@ -514,6 +535,16 @@ export class GraphicalSlur extends GraphicalCurve {
             this.bezierEndControlPt = new PointF2D(endControlPoint.x, endControlPoint.y - endYOffset);
             this.bezierEndPt = new PointF2D(endX, endY - endYOffset);
             this.keepTangentsInside();
+            if (underRests && !this.fitUnderRests(underRests)) {
+                // no room under the rests: around them as before
+                this.underRestsFallback = true;
+                try {
+                    this.calculateCurve(rules);
+                } finally {
+                    this.underRestsFallback = false;
+                }
+                return;
+            }
             if (!slurStartNote) {
                 this.continuedStartY = this.bezierStartPt.y;
             }
@@ -527,7 +558,7 @@ export class GraphicalSlur extends GraphicalCurve {
             if (this.retryPastMeasureNumbers(rules, staffLine) ||
                 this.retryPastArticulationsOutside(rules, passedClose) ||
                 this.retryPastEndFingerings(rules, slurStartNote, slurEndNote, startUpperRight.x, endUpperLeft.x) ||
-                this.retryPastBesideFingerings(rules, staffLine, beside, startUpperRight.x, endUpperLeft.x) ||
+                this.retryPastBesideFingerings(rules, staffLine, beside, startUpperRight.x, endUpperLeft.x, slurStartNote, slurEndNote) ||
                 this.retryPastEndAccidentals(rules, slurEndNote) ||
                 this.retryWithEndsOutward(rules, slurStartNote, slurEndNote, headToHead)) {
                 return;
@@ -612,8 +643,12 @@ export class GraphicalSlur extends GraphicalCurve {
                                                                 this.fingeringsRunInto?.start, toNextNote);
             const end: PointF2D = this.placePastEndFingerings(slurEndNote, false, endX, endY, endLowerLeft.x, startX,
                                                               this.fingeringsRunInto?.end, toNextNote);
-            const beside: boolean = start.x !== startX || end.x !== endX;
-            if (beside) { // the sky line points stay between the start and the end
+            const startBeside: boolean = start.x !== startX;
+            const beside: boolean = startBeside || end.x !== endX;
+            if (beside) {
+                this.fingeringsRunInto.besideStart = startBeside;
+                this.fingeringsRunInto.besideEnd = end.x !== endX;
+                // the sky line points stay between the start and the end
                 startLowerRight.x = Math.max(startLowerRight.x, start.x);
                 endLowerLeft.x = Math.min(endLowerLeft.x, end.x);
             }
@@ -629,7 +664,8 @@ export class GraphicalSlur extends GraphicalCurve {
             //   the staff's bottom line it adds, see addInsideStaffPoints())
             const obstacles: PointF2D[] = this.getObstacles(points.filter(point => point.y !== staffLine.BottomLineOffset ||
                                                                                    this.insideStaffPoints.has(point)),
-                                                            skyBottomLineCalculator).concat(this.articulationCorners);
+                                                            skyBottomLineCalculator)
+                .concat(this.getStartDotCorners(headToHead || startBeside ? undefined : slurStartNote), this.articulationCorners);
 
             if (points.length === 0) {
                 const pointF: PointF2D = new PointF2D((endLowerLeft.x - startLowerRight.x) / 2 + startLowerRight.x,
@@ -765,7 +801,7 @@ export class GraphicalSlur extends GraphicalCurve {
             const passedClose: {start: boolean, end: boolean} = this.keepPassedArticulationsInside();
             if (this.retryPastArticulationsOutside(rules, passedClose) ||
                 this.retryPastEndFingerings(rules, slurStartNote, slurEndNote, startLowerRight.x, endLowerLeft.x) ||
-                this.retryPastBesideFingerings(rules, staffLine, beside, startLowerRight.x, endLowerLeft.x) ||
+                this.retryPastBesideFingerings(rules, staffLine, beside, startLowerRight.x, endLowerLeft.x, slurStartNote, slurEndNote) ||
                 this.retryPastEndAccidentals(rules, slurEndNote) ||
                 this.retryWithEndsOutward(rules, slurStartNote, slurEndNote, headToHead || between !== undefined)) {
                 return;
@@ -827,6 +863,10 @@ export class GraphicalSlur extends GraphicalCurve {
      * such an ornament, as one over the slur's first or last note, stays outside the slur and is raised over it
      * instead (VexFlowMusicSheetCalculator.layoutOrnament()). Raising both control points by d raises the curve
      * at t by 3·t·(1−t)·d.
+     * An ornament over an inner slur, which goes up over it afterwards (layoutOrnament()), counts where it goes then: the outer
+     * slur cleared the trill at its place at the note, and the trill went up into it (Beethoven, Romance Op.50, solo violin m44,
+     * m45 in the app: the trill on the first note of the inner slur). If that takes more than the modest raise, the ornament
+     * counts at its note as before.
      */
     private liftOverOrnaments(staffLine: StaffLine, rangeStartX: number, rangeEndX: number,
                               startNote: GraphicalNote, endNote: GraphicalNote): void {
@@ -835,17 +875,23 @@ export class GraphicalSlur extends GraphicalCurve {
         let lift: number = 0;
         let numberLift: number = 0;
         let ownNumberLift: number = 0;
+        // the slurs of the staff line laid out before this one
+        const inner: GraphicalSlur[] = staffLine.GraphicalSlurs.slice(0, Math.max(0, staffLine.GraphicalSlurs.indexOf(this)));
         this.TupletNumberLiftTrace = [];
         for (const measure of staffLine.Measures) {
             if (!(measure instanceof VexFlowMeasure)) {
                 continue;
             }
-            const inks: { left: number, right: number, top: number, number: boolean, own: boolean, covered: boolean }[] = [
-                ...measure.OrnamentInk.map(ink => ({ left: ink.left, right: ink.right, top: ink.top, number: false, own: false, covered: false })),
+            const inks: { left: number, right: number, top: number, number: boolean, own: boolean, covered: boolean, raised: number }[] = [
+                ...measure.OrnamentInk.map(ink => ({
+                    left: ink.left, right: ink.right, top: ink.top, number: false, own: false, covered: false,
+                    raised: ink.top - GraphicalSlur.raiseOverSlursAbove(ink, inner),
+                })),
                 ...GraphicalSlur.tupletNumbersInside(measure, true).map(ink => ({
                     left: ink.left, right: ink.right, top: ink.top, number: true,
                     own: GraphicalSlur.isOwnTuplet(ink.tuplet, startNote, endNote),
                     covered: this.coversTuplet(ink.tuplet),
+                    raised: ink.top,
                 })),
             ];
             for (const ink of inks) {
@@ -864,7 +910,8 @@ export class GraphicalSlur extends GraphicalCurve {
                         numberLift = Math.max(numberLift, need);
                     }
                 } else if (centre >= rangeStartX && centre <= rangeEndX && middle) {
-                    lift = Math.max(lift, this.liftToClear(ink.left, ink.right, overlap));
+                    const raised: number = this.liftToClear(ink.left, ink.right, y => y - (ink.raised - GraphicalSlur.ornamentClearance));
+                    lift = Math.max(lift, this.allowedLift(raised, 0, 0) === raised ? raised : this.liftToClear(ink.left, ink.right, overlap));
                 }
             }
         }
@@ -875,6 +922,71 @@ export class GraphicalSlur extends GraphicalCurve {
         }
         this.bezierStartControlPt = new PointF2D(this.bezierStartControlPt.x, this.bezierStartControlPt.y - lift);
         this.bezierEndControlPt = new PointF2D(this.bezierEndControlPt.x, this.bezierEndControlPt.y - lift);
+    }
+
+    /** How far the ends of two slurs meeting at a note move apart, each (see partAtSharedNotes()). */
+    private static readonly sharedNoteGap: number = 0.25;
+    /** Two slurs meeting at a note with less of a bend than this (degrees) look like one. */
+    private static readonly sharedNoteMinBend: number = 45;
+
+    /**
+     * Moves the end of a slur and the start of the next one on the same side at the same note apart where the one goes on into
+     * the other with hardly a bend, so that they don't look like one slur (Beethoven, Romance Op.50, solo violin m20: A5-C6
+     * under a turn, then C6-E5). Same as osmd-dart.
+     */
+    public static partAtSharedNotes(slurs: GraphicalSlur[]): void {
+        for (const ending of slurs) {
+            for (const starting of slurs) {
+                if (ending === starting || !ending.slur.EndNote || ending.slur.EndNote !== starting.slur.StartNote ||
+                    ending.placement !== starting.placement || !ending.bezierEndPt || !starting.bezierStartPt ||
+                    Math.abs(ending.bezierEndPt.x - starting.bezierStartPt.x) > 0.1 ||
+                    Math.abs(ending.bezierEndPt.y - starting.bezierStartPt.y) > 0.1) {
+                    continue;
+                }
+                const angle: (from: PointF2D, to: PointF2D) => number = (from, to) => Math.atan2(to.y - from.y, to.x - from.x);
+                const outward: number = ending.placement === PlacementEnum.Above ? 1 : -1;
+                const bend: number = (angle(ending.bezierEndControlPt, ending.bezierEndPt) -
+                    angle(starting.bezierStartPt, starting.bezierStartControlPt)) * outward * 180 / Math.PI;
+                if (bend >= GraphicalSlur.sharedNoteMinBend) {
+                    continue;
+                }
+                const gap: (slur: GraphicalSlur) => number = slur =>
+                    Math.min(GraphicalSlur.sharedNoteGap, (slur.bezierEndPt.x - slur.bezierStartPt.x) / 8);
+                ending.bezierEndPt = new PointF2D(ending.bezierEndPt.x - gap(ending), ending.bezierEndPt.y);
+                starting.bezierStartPt = new PointF2D(starting.bezierStartPt.x + gap(starting), starting.bezierStartPt.y);
+            }
+        }
+    }
+
+    /** How far ink above the notes goes up to clear those of the slurs above that would touch it, ornamentClearance off their
+     *  drawing (0: none). A slur over the ink clears it when it stays inside over its top. */
+    public static raiseOverSlursAbove(ink: { left: number, right: number, top: number, bottom: number }, slurs: GraphicalSlur[],
+                                      inside: number = GraphicalSlur.ornamentClearance - 0.1,
+                                      skip: Set<GraphicalSlur> = new Set()): number {
+        const over: number = GraphicalSlur.ornamentClearance + GraphicalSlur.thickness;
+        let raise: number = 0;
+        for (const slur of slurs) {
+            if (slur.placement !== PlacementEnum.Above || !slur.bezierStartPt || skip.has(slur)) {
+                continue;
+            }
+            let curveTop: number = Number.POSITIVE_INFINITY;
+            let touches: boolean = false;
+            for (let i: number = 0; i <= 128; i++) {
+                // (calculateCurvePointAtIndex(1) is (0, 0), not the end point: a slur ending just inside the mark's width touched it unseen)
+                const point: PointF2D = i < 128 ? slur.calculateCurvePointAtIndex(i / 128) : slur.bezierEndPt;
+                if (point.x < ink.left || point.x > ink.right) {
+                    continue;
+                }
+                curveTop = Math.min(curveTop, point.y);
+                if (point.y > ink.top - inside && point.y < ink.bottom + over - 0.1) {
+                    touches = true;
+                }
+            }
+            if (touches) {
+                raise = Math.max(raise, ink.bottom + over - curveTop);
+            }
+        }
+        return raise;
     }
 
     /** How far both control points move for the curve to clear ink from left to right: the most overlap (how far the
@@ -1429,6 +1541,171 @@ export class GraphicalSlur extends GraphicalCurve {
             return undefined;
         }
         return { own, others };
+    }
+
+    /** The other voices' rests the slur being calculated goes under, see restsOverSlur(). */
+    private restsPassedUnder: Set<GraphicalVoiceEntry> = new Set();
+    /** Whether the slur being calculated goes on from or to another system. */
+    private continues: boolean = false;
+    /** Set while calculateCurve() runs again without restsOverSlur() after the curve didn't fit under the rests. */
+    private underRestsFallback: boolean = false;
+    /** The least depth (in units) of a slur flattened to go under rests; a slur that is flatter anyway stays as deep as it is. */
+    private static readonly underRestsMinDepth: number = 0.3;
+    /** How much of its height over the line from start to end the control point next to the rests keeps at least, where the rests
+     *  are over one half of the slur only. */
+    private static readonly underRestsMinSideHeight: number = 0.15;
+    /** The same for the control point away from them. */
+    private static readonly underRestsMinFarHeight: number = 0.4;
+
+    /**
+     * The other voices' rests over a slur above that belongs under them: the upper voice rests, and the slur of the lower voice
+     * goes between its own notes and the rests (Beethoven, Romance Op.50, solo violin: the cue notes' slur F4-E4-F4 in m13 and
+     * m52, which rose through the quarter rest at D5 in the app, and the one from C5 to A4 in m102, which went up into the half
+     * rest at F5 over its start). Only where no other voice has a note as high as the slur's, and the rests' ink is clear of its
+     * notes by betweenVoicesClearance and the slur's line. Not over grace notes, between staves or over a system break.
+     * Undefined for any other slur. Same as osmd-dart.
+     */
+    private restsOverSlur(slurStartNote: GraphicalNote, slurEndNote: GraphicalNote): RestsOverSlur {
+        if (this.placement !== PlacementEnum.Above || !slurStartNote || !slurEndNote || this.graceStart || this.graceEnd ||
+            this.isCrossStaffPiece || this.isVoltaPiece || this.crossStaffCurve || this.pieceSide !== undefined || this.slur.isCrossed()) {
+            return undefined;
+        }
+        const startEntry: VoiceEntry = slurStartNote.parentVoiceEntry.parentVoiceEntry;
+        const endEntry: VoiceEntry = slurEndNote.parentVoiceEntry.parentVoiceEntry;
+        if (startEntry.IsGrace || endEntry.IsGrace || startEntry.ParentVoice !== endEntry.ParentVoice) {
+            return undefined;
+        }
+        const under: RestsOverSlur = { entries: new Set(), rests: [], own: [] };
+        let ownTop: number = Infinity; // of the noteheads (and inner stems)
+        let otherTop: number = Infinity; // of the other voices' notes
+        for (let index: number = 0; index < this.staffEntries.length; index++) {
+            const staffEntry: GraphicalStaffEntry = this.staffEntries[index];
+            const first: boolean = index === 0;
+            const last: boolean = index === this.staffEntries.length - 1;
+            const x: number = staffEntry.parentMeasure.PositionAndShape.RelativePosition.x + staffEntry.PositionAndShape.RelativePosition.x;
+            for (const voiceEntry of staffEntry.graphicalVoiceEntries) {
+                if (voiceEntry.parentVoiceEntry.IsGrace || voiceEntry.notes.every(note => !note.sourceNote.PrintObject)) {
+                    continue;
+                }
+                const isOwn: boolean = voiceEntry.parentVoiceEntry.ParentVoice === startEntry.ParentVoice;
+                if (voiceEntry.notes[0].sourceNote.isRest()) {
+                    const ink: { left: number, right: number, top: number, bottom: number } =
+                        isOwn ? undefined : GraphicalSlur.restInk(voiceEntry);
+                    if (ink) {
+                        under.entries.add(voiceEntry);
+                        under.rests.push(ink);
+                    }
+                    continue;
+                }
+                const headTop: number = Math.min(...voiceEntry.notes.map(note => GraphicalSlur.noteYInStaffLine(note))) - 0.5;
+                if (!isOwn) {
+                    otherTop = Math.min(otherTop, headTop);
+                    continue;
+                }
+                const shape: BoundingBox = voiceEntry.PositionAndShape;
+                const top: number = shape.RelativePosition.y + shape.BorderTop;
+                ownTop = Math.min(ownTop, first || last ? headTop : top);
+                under.own.push({
+                    left: x + shape.RelativePosition.x + shape.BorderLeft, right: x + shape.RelativePosition.x + shape.BorderRight,
+                    top, bottom: shape.RelativePosition.y + shape.BorderBottom, first, last, rest: false,
+                });
+            }
+        }
+        const clearance: number = GraphicalSlur.betweenVoicesClearance + GraphicalSlur.thickness / 2;
+        if (under.rests.length === 0 || otherTop <= ownTop || under.rests.some(rest => rest.bottom + clearance > ownTop)) {
+            return undefined;
+        }
+        return under;
+    }
+
+    /**
+     * Flattens the curve until it passes under the rests of restsOverSlur(), betweenVoicesClearance off: where the rests are over
+     * one half of the slur only, that half, down to underRestsMinSideHeight, so that it still arches over the other (Beethoven,
+     * Romance Op.50, solo violin m102: a half rest over the start of a slur), and then the other half, down to
+     * underRestsMinFarHeight; else, or where that isn't enough, all of it, down to underRestsMinDepth. Where the flattest isn't
+     * enough, the ends next to the rests go down by up to half the space they have to their notes. Whether it is clear of the
+     * rests then, and of the slur's own notes between its ends.
+     */
+    private fitUnderRests(under: RestsOverSlur): boolean {
+        const clearance: number = GraphicalSlur.betweenVoicesClearance + GraphicalSlur.thickness / 2;
+        const [start, end] = [this.bezierStartPt, this.bezierEndPt];
+        const [startControl, endControl] = [this.bezierStartControlPt, this.bezierEndControlPt];
+        if (!(end.x > start.x)) {
+            return false;
+        }
+        const chordY: (x: number) => number = x => start.y + (x - start.x) / (end.x - start.x) * (end.y - start.y);
+        const samples: () => PointF2D[] = () => {
+            const points: PointF2D[] = [];
+            for (let i: number = 0; i <= 100; i++) {
+                // (calculateCurvePointAtIndex(1) is not the end point, but (0, 0))
+                points.push(i < 100 ? this.calculateCurvePointAtIndex(i / 100) : this.bezierEndPt);
+            }
+            return points;
+        };
+        // [start, end]: the height of the control points over the chord, 1: as it is, and how far the ends go down
+        const shape: (heights: number[], drops: number[]) => void = (heights, drops) => {
+            const control: (point: PointF2D, side: number) => PointF2D = (point, side) =>
+                new PointF2D(point.x, chordY(point.x) + (point.y - chordY(point.x)) * heights[side] + drops[side]);
+            this.bezierStartPt = new PointF2D(start.x, start.y + drops[0]);
+            this.bezierEndPt = new PointF2D(end.x, end.y + drops[1]);
+            this.bezierStartControlPt = control(startControl, 0);
+            this.bezierEndControlPt = control(endControl, 1);
+        };
+        // how much too high the curve is under the rests
+        const over: () => number = () => {
+            let most: number = -Infinity;
+            for (const point of samples()) {
+                for (const rest of under.rests) {
+                    if (point.x >= rest.left - 0.1 && point.x <= rest.right + 0.1) {
+                        most = Math.max(most, rest.bottom + clearance - point.y);
+                    }
+                }
+            }
+            return most;
+        };
+        if (over() > 0) {
+            const depth: number = Math.max(0, ...samples().map(point => chordY(point.x) - point.y));
+            const flattest: number = depth <= GraphicalSlur.underRestsMinDepth ? 1 : GraphicalSlur.underRestsMinDepth / depth;
+            const most: number = this.rules.SlurNoteHeadYOffset / 2;
+            const middleX: number = (start.x + end.x) / 2;
+            // [start, end]: whether rests are over that half
+            const near: boolean[] = [under.rests.some(rest => rest.left < middleX), under.rests.some(rest => rest.right > middleX)];
+            // the highest curve between the heights that is clear of the rests, with the ends as high as they can be
+            const fits: (highest: number[], lowest: number[], at: boolean[]) => boolean = (highest, lowest, at) => {
+                const set: (ratio: number, drop: number) => void = (ratio, drop) =>
+                    shape(lowest.map((height, i) => height + (highest[i] - height) * ratio), at.map(isAt => isAt ? drop : 0));
+                let lowered: number = 0;
+                set(0, 0);
+                for (let pass: number = 0; pass < 4 && over() > 0 && lowered < most; pass++) {
+                    lowered = Math.min(lowered + over(), most);
+                    set(0, lowered);
+                }
+                const left: number = Math.max(0, over());
+                if (left > GraphicalSlur.betweenVoicesClearance / 2) { // (the space may be less, but not none)
+                    return false;
+                }
+                let [low, high] = [0, 1];
+                for (let i: number = 0; i < 20; i++) {
+                    const middle: number = (low + high) / 2;
+                    set(middle, lowered);
+                    if (over() <= left) {
+                        low = middle;
+                    } else {
+                        high = middle;
+                    }
+                }
+                set(low, lowered);
+                return true;
+            };
+            const side: number[] = near.map(isNear => isNear ? GraphicalSlur.underRestsMinSideHeight : 1);
+            const both: number[] = near.map(isNear => isNear ? GraphicalSlur.underRestsMinSideHeight : GraphicalSlur.underRestsMinFarHeight);
+            if (!(near[0] !== near[1] && (fits([1, 1], side, near) || fits(side, both, near))) &&
+                !fits([1, 1], [flattest, flattest], [true, true])) {
+                return false;
+            }
+        }
+        return under.own.every(box => box.first || box.last ||
+            this.liftToClear(box.left, box.right, y => y - (box.top - GraphicalSlur.thickness / 2)) <= 0);
     }
 
     /** The bottom line points of a [[betweenVoices]] slur: the bottoms of its own voice's notes after the first and before
@@ -2555,8 +2832,8 @@ export class GraphicalSlur extends GraphicalCurve {
         if (this.fingeringsRunInto) {
             return false; // this is a later calculation, past or beside them
         }
-        const start: BoundingBox[] = this.getFingeringsRunInto(startNote, this.bezierStartPt.x, startEntryX);
-        const end: BoundingBox[] = this.getFingeringsRunInto(endNote, endEntryX, this.bezierEndPt.x);
+        const start: EndExtent[] = this.getFingeringsRunInto(startNote, this.bezierStartPt.x, startEntryX);
+        const end: EndExtent[] = this.getFingeringsRunInto(endNote, endEntryX, this.bezierEndPt.x);
         if (start.length === 0 && end.length === 0) {
             return false;
         }
@@ -2580,16 +2857,24 @@ export class GraphicalSlur extends GraphicalCurve {
      * @param beside Whether the curve starts or ends beside the fingerings.
      * @param startEntryX The x where the sky or bottom line points of calculateTopPoints() or calculateBottomPoints() start.
      * @param endEntryX The x where they end.
+     * @param startNote The slur's start note, if it is in this staffline.
+     * @param endNote The slur's end note, if it is in this staffline.
      * @returns Whether the curve was calculated again (and added to the sky or bottom line), so there is nothing left to do.
      */
     private retryPastBesideFingerings(rules: EngravingRules, staffLine: StaffLine, beside: boolean, startEntryX: number,
-                                      endEntryX: number): boolean {
+                                      endEntryX: number, startNote: GraphicalNote, endNote: GraphicalNote): boolean {
         const fingerings: FingeringsRunInto = this.fingeringsRunInto;
         const tryingPast: boolean = fingerings?.notBeside === undefined; // beside them, not tried past them yet
         if (!fingerings || fingerings.notBeside === false || tryingPast && !beside) {
             return false; // the first calculation, nothing beside them, or beside them after all
         }
-        const depth: number = this.getDepthIntoEnds(staffLine, startEntryX, endEntryX);
+        // (of a slur over notes between its ends, not at the other end's note: how the curve leaves that has little to do with the
+        //   fingerings here. Beethoven, Romance Op.50, solo violin m82: the inner slur A5-A5-C6 ended beside the C6's fingering,
+        //   and went over it, into the outer slur, for the corner of the natural before the second A5, near its start, in the app)
+        const toNextNote: boolean = this.staffEntries.length === 2;
+        const depth: number = this.getDepthIntoEnds(staffLine, startEntryX, endEntryX,
+                                                    toNextNote || fingerings.besideStart || !startNote,
+                                                    toNextNote || fingerings.besideEnd || !endNote);
         if (tryingPast ? depth <= 0 : depth <= fingerings.besideDepth - 0.1) {
             return false;
         }
@@ -2896,8 +3181,10 @@ export class GraphicalSlur extends GraphicalCurve {
      * placeArticulationsOutside()).
      * @param startEntryX The x where the sky or bottom line points of calculateTopPoints() or calculateBottomPoints() start.
      * @param endEntryX The x where they end.
+     * @param atStart Whether to look at the start.
+     * @param atEnd Whether to look at the end.
      */
-    private getDepthIntoEnds(staffLine: StaffLine, startEntryX: number, endEntryX: number): number {
+    private getDepthIntoEnds(staffLine: StaffLine, startEntryX: number, endEntryX: number, atStart: boolean, atEnd: boolean): number {
         const above: boolean = this.placement === PlacementEnum.Above;
         const outward: number = above ? -1 : 1;
         const line: number[] = above ? staffLine.SkyLine : staffLine.BottomLine;
@@ -2918,7 +3205,8 @@ export class GraphicalSlur extends GraphicalCurve {
             // (calculateCurvePointAtIndex(1) is not the end point, but (0, 0))
             const point: PointF2D = i < 100 ? this.calculateCurvePointAtIndex(i / 100) : this.bezierEndPt;
             const index: number = Math.floor(point.x * samplingUnit);
-            if (point.x > startEntryX && point.x < endEntryX || index < 0 || index >= line.length ||
+            if (point.x > startEntryX && point.x < endEntryX || point.x <= startEntryX && !atStart || point.x >= endEntryX && !atEnd ||
+                index < 0 || index >= line.length ||
                 skippedSamples.some(([first, end]: number[]) => index >= first && index < end)) {
                 continue;
             }
@@ -2932,20 +3220,95 @@ export class GraphicalSlur extends GraphicalCurve {
 
     /** The fingerings of the note's staff entry that the curve passes closer than SlurNoteHeadYOffset to, or through, from fromX
      *  to toX (relative to the staffline). */
-    private getFingeringsRunInto(note: GraphicalNote, fromX: number, toX: number): BoundingBox[] {
-        const runInto: BoundingBox[] = [];
-        for (const fingering of note?.parentVoiceEntry.parentStaffEntry.FingeringEntries ?? []) {
-            const box: BoundingBox = fingering.PositionAndShape; // relative to the staffline, see calculateFingerings()
-            if (this.isFingeringOutside(box)) {
+    private getFingeringsRunInto(note: GraphicalNote, fromX: number, toX: number): EndExtent[] {
+        return this.getEndExtents(note).filter(({left, right, near, far}: EndExtent) =>
+            this.runsInto(left, right, near, far, fromX, toX, this.rules.SlurNoteHeadYOffset));
+    }
+
+    /** The fingerings of the note's staff entry the slur's start or end may have to go past, and the rests beyond the note
+     *  (getRestsBeyondEnd()). */
+    private getEndExtents(note: GraphicalNote): EndExtent[] {
+        if (!note) {
+            return [];
+        }
+        return (note.parentVoiceEntry.parentStaffEntry.FingeringEntries ?? [])
+            .map((fingering: GraphicalLabel) => fingering.PositionAndShape) // relative to the staffline, see calculateFingerings()
+            .filter((box: BoundingBox) => !this.isFingeringOutside(box))
+            .map((box: BoundingBox) => {
+                const [near, far] = this.getOutwardExtent(box);
+                return {left: box.RelativePosition.x + box.BorderLeft, right: box.RelativePosition.x + box.BorderRight, near, far, box};
+            })
+            .concat(this.getRestsBeyondEnd(note));
+    }
+
+    /** The space (in units) a slur's start or end keeps from another voice's rest it goes past (see getRestsBeyondEnd()). */
+    private static readonly endRestClearance: number = 0.25;
+    /** How far (in units) from the middle of the slur's start or end note a rest may reach for the slur to go past it. */
+    private static readonly endRestMaxReach: number = 3.75;
+
+    /**
+     * The other voices' rests beyond the slur's start or end note on the slur's side, which the slur goes past as past the
+     * note's fingerings: the slur of the upper notes ends over the rest, not in it (Beethoven, Romance Op.50, solo violin m27:
+     * the slur of the solo to its D5, under the cue part's 8th rest at G5). Not those a slur goes under (restsOverSlur()). As
+     * the slur only has to be clear of a rest by endRestClearance, the extents are that much smaller than for a fingering.
+     * Nor those of a voice with notes under the slur: it goes between the voices or around those notes (Mozart, K.191 II m195,
+     * piano left hand). Nor a rest reaching further than endRestMaxReach from the note, as a quarter rest does: past it the slur
+     * starts or ends far from its note and slants, instead of running between the notes and the rest (Couperin, Concerts Royaux
+     * II, Echos m17, m40). A slur going on from or to another system has no other end here to slant from. Same as osmd-dart.
+     */
+    private getRestsBeyondEnd(note: GraphicalNote): EndExtent[] {
+        const own: GraphicalVoiceEntry = note.parentVoiceEntry;
+        if (own.parentVoiceEntry.IsGrace || this.underRestsFallback) {
+            return [];
+        }
+        const above: boolean = this.placement === PlacementEnum.Above;
+        const inward: number = this.rules.SlurNoteHeadYOffset - GraphicalSlur.endRestClearance;
+        const headY: number = GraphicalSlur.noteYInStaffLine(note) * (above ? -1 : 1);
+        const extents: EndExtent[] = [];
+        const withNotes: Set<Voice> = new Set(this.staffEntries.flatMap(entry => entry.graphicalVoiceEntries)
+            .filter(entry => entry.notes.some(other => !other.sourceNote.isRest() && other.sourceNote.PrintObject))
+            .map(entry => entry.parentVoiceEntry.ParentVoice));
+        for (const other of own.parentStaffEntry.graphicalVoiceEntries) {
+            if (other.parentVoiceEntry.ParentVoice === own.parentVoiceEntry.ParentVoice || this.restsPassedUnder.has(other) ||
+                withNotes.has(other.parentVoiceEntry.ParentVoice)) {
                 continue;
             }
-            const [near, far] = this.getOutwardExtent(box);
-            if (this.runsInto(box.RelativePosition.x + box.BorderLeft, box.RelativePosition.x + box.BorderRight, near, far, fromX, toX,
-                              this.rules.SlurNoteHeadYOffset)) {
-                runInto.push(box);
+            const ink: { left: number, right: number, top: number, bottom: number } = GraphicalSlur.restInk(other);
+            if (!ink) {
+                continue;
             }
+            const [near, far] = above ? [-ink.bottom, -ink.top] : [ink.top, ink.bottom];
+            if ((near + far) / 2 <= headY + 0.5) {
+                continue;
+            }
+            if (!this.continues && far - headY > GraphicalSlur.endRestMaxReach) {
+                continue;
+            }
+            extents.push({left: ink.left, right: ink.right, near: Math.min(near + inward, far), far: Math.max(far - inward, near),
+                box: other.PositionAndShape});
         }
-        return runInto;
+        return extents;
+    }
+
+    /** The ink of a drawn rest relative to its staffline; undefined for anything else, and for a rest in the middle of the
+     *  measure, which isn't drawn at its staff entry. */
+    private static restInk(voiceEntry: GraphicalVoiceEntry): { left: number, right: number, top: number, bottom: number } {
+        const rest: any = (voiceEntry as VexFlowVoiceEntry).vfStaveNote;
+        if (!rest?.isRest?.() || !rest.getKeyLine || rest.isCenterAligned?.() || voiceEntry.parentVoiceEntry.IsGrace ||
+            voiceEntry.notes.every(note => !note.sourceNote.PrintObject)) {
+            return undefined;
+        }
+        const extent: { above: number, below: number } = VexFlowConverter.restExtent(rest.getDuration());
+        if (!extent) {
+            return undefined;
+        }
+        const staffEntry: GraphicalStaffEntry = voiceEntry.parentStaffEntry;
+        const shape: BoundingBox = voiceEntry.PositionAndShape;
+        const x: number = staffEntry.parentMeasure.PositionAndShape.RelativePosition.x + staffEntry.PositionAndShape.RelativePosition.x +
+            shape.RelativePosition.x;
+        const y: number = 5 - rest.getKeyLine(0); // key line L is 5 - L units down from the top line
+        const scale: number = rest.getStaveNoteScale?.() ?? 1; // (a cue rest is a small one)
+        return {left: x + shape.BorderLeft, right: x + shape.BorderRight, top: y - extent.above * scale, bottom: y + extent.below * scale};
     }
 
     /** Whether the fingering is stacked on articulations left outside the slur, which it moves along with, beyond the slur (see
@@ -3005,7 +3368,7 @@ export class GraphicalSlur extends GraphicalCurve {
      * @param toNextNote Whether the slur goes from a note to the next one, both in this staffline.
      */
     private placePastEndFingerings(note: GraphicalNote, isStart: boolean, x: number, y: number, entryX: number, otherX: number,
-                                   runInto: BoundingBox[], toNextNote: boolean): PointF2D {
+                                   runInto: EndExtent[], toNextNote: boolean): PointF2D {
         if (!runInto?.length) {
             return new PointF2D(x, y);
         }
@@ -3021,8 +3384,8 @@ export class GraphicalSlur extends GraphicalCurve {
         const lopsided: boolean = pastY * outward > this.fingeringsRunInto.furthestOut && !overMiddleFingerings;
         if (headSide && !this.fingeringsRunInto.notBeside && (toNextNote && Math.abs(pastY - y) > Math.abs(otherX - x) / 2 || lopsided)) {
             const gap: number = 0.3; // from the fingerings, a little less than the distance from the notes, as there is space in a text box
-            const besideX: number = isStart ? Math.max(...runInto.map(box => box.RelativePosition.x + box.BorderRight)) + gap :
-                Math.min(...runInto.map(box => box.RelativePosition.x + box.BorderLeft)) - gap;
+            const besideX: number = isStart ? Math.max(...runInto.map(extent => extent.right)) + gap :
+                Math.min(...runInto.map(extent => extent.left)) - gap;
             // not far from the note, and still a slur
             if (Math.abs(besideX - x) <= 1.2 && (isStart ? otherX - besideX : besideX - otherX) >= 1.5) {
                 return new PointF2D(besideX, y);
@@ -3042,22 +3405,19 @@ export class GraphicalSlur extends GraphicalCurve {
      * @param runInto The fingerings of the note's staff entry the curve ran into, see retryPastEndFingerings().
      * @returns The y of the start or end past the fingerings.
      */
-    private clearEndFingerings(note: GraphicalNote, fromX: number, toX: number, y: number, runInto: BoundingBox[]): number {
+    private clearEndFingerings(note: GraphicalNote, fromX: number, toX: number, y: number, runInto: EndExtent[]): number {
         if (!runInto?.length) {
             return y;
         }
         const outward: number = this.placement === PlacementEnum.Above ? -1 : 1;
         const margin: number = this.rules.SlurNoteHeadYOffset;
         // the fingerings over that part, nearest to the note first
-        const boxes: BoundingBox[] = (note.parentVoiceEntry.parentStaffEntry.FingeringEntries ?? [])
-            .map(fingering => fingering.PositionAndShape)
-            .filter(box => box.RelativePosition.x + box.BorderRight > fromX && box.RelativePosition.x + box.BorderLeft < toX &&
-                !this.isFingeringOutside(box))
-            .sort((a, b) => this.getOutwardExtent(a)[0] - this.getOutwardExtent(b)[0]);
+        const extents: EndExtent[] = this.getEndExtents(note)
+            .filter(({left, right}: EndExtent) => right > fromX && left < toX)
+            .sort((a, b) => a.near - b.near);
         let distance: number = y * outward; // how far out the start or end is
-        for (const box of boxes) {
-            const [near, far] = this.getOutwardExtent(box);
-            if (runInto.includes(box) || near < distance + margin && far > distance - margin) {
+        for (const {near, far, box} of extents) {
+            if (runInto.some(extent => extent.box === box) || near < distance + margin && far > distance - margin) {
                 distance = Math.max(distance, far + margin);
             }
         }
@@ -3119,6 +3479,42 @@ export class GraphicalSlur extends GraphicalCurve {
             [startControlPoint.x, endControlPoint.x, startControlPoint.y, endControlPoint.y] = [startControlX, endControlX, startControlY,
                                                                                                 endControlY];
         }
+    }
+
+    /** The space (in units) a slur keeps from the augmentation dots of its start note, to the middle of its line. */
+    private static readonly startDotClearance: number = 0.25;
+
+    /**
+     * The far corners of the augmentation dots of the note the slur starts at, for clearObstacles(): SlurNoteHeadYOffset less
+     * startDotClearance further in, as it keeps the curve that far from the corners. The start staff entry's ink is left out of
+     * what shapes the curve (see calculateTopPoints()), so a slur falling steeply from a dotted note to the next one went
+     * through the dot, and read as going on from the slur that ends at the note (Beethoven, Romance Op.50, solo violin m20 in
+     * the app: A5-C6 and C6-E5, the C6 dotted). Same as osmd-dart. Not for a slur starting beside the note's fingerings, next
+     * to the dots: arched over them it stayed squeezed between the fingerings of two notes instead of going over those.
+     */
+    private getStartDotCorners(startNote: GraphicalNote): PointF2D[] {
+        const vfNote: any = (startNote as VexFlowGraphicalNote)?.vfnote?.[0];
+        const head: any = vfNote?.note_heads?.[(startNote as VexFlowGraphicalNote).vfnoteIndex];
+        if (!head?.getAbsoluteX || !vfNote.ys?.length || this.graceStart) {
+            return [];
+        }
+        const outward: number = this.placement === PlacementEnum.Above ? -1 : 1;
+        const inward: number = this.rules.SlurNoteHeadYOffset - GraphicalSlur.startDotClearance;
+        const headLeft: number = GraphicalSlur.noteheadLeftInStaffLine(startNote);
+        const corners: PointF2D[] = [];
+        for (const dot of vfNote.getModifiers()) {
+            if (dot.getCategory() !== "dots" || dot.osmdHidden) {
+                continue;
+            }
+            const start: { x: number, y: number } = vfNote.getModifierStartXY(dot.getPosition(), dot.getIndex(), {forceFlagRight: true});
+            const right: number = headLeft + (start.x + dot.getXShift() + dot.getWidth() - head.getAbsoluteX()) / unitInPixels;
+            const left: number = right - 2 * dot.radius / unitInPixels;
+            // (key line L is 5 - L units down from the top line)
+            const middle: number = 5 - vfNote.getKeyProps()[dot.getIndex()].line + dot.dot_shiftY;
+            const y: number = middle + outward * (dot.radius / unitInPixels - inward);
+            corners.push(new PointF2D(left, y), new PointF2D(right, y));
+        }
+        return corners;
     }
 
     /**
@@ -3439,6 +3835,9 @@ export class GraphicalSlur extends GraphicalCurve {
         for (const entry of this.staffEntries) {
             const entryX: number = entry.parentMeasure.PositionAndShape.RelativePosition.x + entry.PositionAndShape.RelativePosition.x;
             for (const voiceEntry of entry.graphicalVoiceEntries) {
+                if (this.restsPassedUnder.has(voiceEntry)) {
+                    continue;
+                }
                 const box: BoundingBox = voiceEntry.PositionAndShape;
                 const y: number = box.RelativePosition.y + (above ? box.BorderTop : box.BorderBottom);
                 // (on the outer line too: the sky or bottom line leaves its value out with the bare staff's)

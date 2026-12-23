@@ -235,6 +235,48 @@ function osmdSeparateRests(notes) {
   }
 }
 
+// VexFlowPatch (OSMD): the stem of a note whose end comes near or into another voice's rest that the MusicXML puts on a line
+//   (display-step) beyond it is shortened until they are OSMD_REST_MARGIN apart: such a rest keeps its line (the others move
+//   away from the stems, osmdPlaceRests()), and the tail of the rest and the stem read as one line (Beethoven, Romance Op.50,
+//   solo violin m89: the solo's 16th rest at G5 over the cue part's F4). Only as far as a stem of two and a half spaces (of the
+//   note's size) is left, else it stays as it is; not a beamed note's. Same as osmd-dart (VoiceUnisonFormatter).
+function osmdShortenStemsAtRests(notes) {
+  for (const note of notes) {
+    if (note.isRest() || note.osmdInvisible || !note.hasStem() || !note.stem || note.beam || note.stemExtensionOverride != null) continue;
+    const side = note.getStemDirection() === Stem.UP ? 1 : -1;
+    const lines = note.getKeyProps().map(props => props.line);
+    const head = side === 1 ? Math.max(...lines) : Math.min(...lines);
+    const length = note.getStemLength() / 10;
+    let room = length;
+    for (const rest of notes) {
+      if (!rest.isRest() || !rest.osmdExplicitRest || rest.osmdInvisible || rest.voice === note.voice ||
+        rest.getStave() !== note.getStave()) continue;
+      const beyond = (rest.getKeyLine(0) - head) * side;
+      if (beyond <= 0) continue; // on the head's other side
+      const near = (side === 1 ? rest.glyph.line_below : rest.glyph.line_above) * (rest.getStaveNoteScale?.() ?? 1);
+      room = Math.min(room, beyond - near - OSMD_REST_MARGIN);
+    }
+    const scale = note.getStaveNoteScale?.() ?? 1;
+    if (room >= length || room < 2.5 * scale) continue;
+    // (a GraceNote scales the length it is given)
+    note.setStemLength(room * 10 / scale);
+    note.stem.setExtension(note.getStemExtension());
+    note.osmdShortenedStem = note.stemExtensionOverride;
+  }
+}
+
+// Gives the stems osmdShortenStemsAtRests() shortened on an earlier pass their own length back.
+function osmdRestoreStems(notes) {
+  for (const note of notes) {
+    if (note.osmdShortenedStem === undefined) continue;
+    if (note.stemExtensionOverride === note.osmdShortenedStem) {
+      note.stemExtensionOverride = null;
+      note.stem.setExtension(note.getStemExtension());
+    }
+    delete note.osmdShortenedStem;
+  }
+}
+
 export class StaveNote extends StemmableNote {
   static get CATEGORY() { return 'stavenotes'; }
   static get STEM_UP() { return Stem.UP; }
@@ -244,13 +286,17 @@ export class StaveNote extends StemmableNote {
   // ## Static Methods
   //
   // Format notes inside a ModifierContext.
-  static format(notes, state) {
+  static format(notes, state, context) {
+    // VexFlowPatch: with the cue notes, a category of their own (the grace notes of a group have a context of their own)
+    const withCueNotes = [...(notes || []), ...(context?.getModifiers?.('gracenotes') || [])];
+    osmdRestoreStems(withCueNotes);
     // VexFlowPatch: then the lines of rests among other voices' notes (osmdPlaceRests())
     const startLines = (notes || []).map(note => note.getKeyProps()[0].line);
     const formatted = StaveNote.formatCollisions(notes, state);
     if (notes && notes.length >= 2) {
       osmdPlaceRests(notes, startLines);
     }
+    osmdShortenStemsAtRests(withCueNotes);
     return formatted;
   }
 
