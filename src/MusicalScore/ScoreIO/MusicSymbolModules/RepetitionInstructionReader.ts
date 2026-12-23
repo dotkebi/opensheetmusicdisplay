@@ -793,6 +793,8 @@ export class RepetitionInstructionReader {
   /**
    * Adds the sign placements of a second direction of the same instruction in the measure (e.g. a segno above each hand)
    * to the instruction. Only the ones of the same part: a segno that each part of a score repeats is drawn once, above the top part.
+   * A sign that a lower part has below its staff is drawn too, though, below the lowest one of them: a score can have the sign
+   * above its top staff and again below its bottom staff (Handel, Giulio Cesare, before "Aria da Capo.").
    */
   private addSymbolPlacements(instruction: RepetitionInstruction, sameInstruction: RepetitionInstruction): void {
     if (instruction.SymbolPlacements.length === 0) {
@@ -801,7 +803,13 @@ export class RepetitionInstructionReader {
     const part: Instrument = instruction.SymbolPlacements[0].staff.ParentInstrument;
     for (const placement of sameInstruction.SymbolPlacements) {
       if (placement.staff.ParentInstrument !== part) {
-        continue;
+        const isSign: boolean = instruction.type === RepetitionInstructionEnum.Segno ||
+          instruction.type === RepetitionInstructionEnum.Coda && instruction.Words === undefined;
+        if (!isSign || !placement.below) {
+          continue;
+        }
+        // (the parts are read from top to bottom)
+        instruction.SymbolPlacements = instruction.SymbolPlacements.filter(other => other.staff.ParentInstrument === part);
       }
       if (!instruction.SymbolPlacements.some(other => other.staff === placement.staff && other.timestamp.Equals(placement.timestamp))) {
         instruction.SymbolPlacements.push(placement);
