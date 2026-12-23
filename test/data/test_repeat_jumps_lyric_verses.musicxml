@@ -1,0 +1,305 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
+<score-partwise version="3.1">
+  <work>
+    <work-title>D.S. and D.C. with lyric verses</work-title>
+  </work>
+  <part-list>
+    <score-part id="P1">
+      <part-name>Voice</part-name>
+    </score-part>
+  </part-list>
+  <part id="P1">
+    <!-- Three movements (the measure numbers restart), with three or four lyric verses, played:
+         1. 1 Segno 2 3 (Fine) 4 (D.S. al Fine), four verses: 1 2 3 4, after the D.S.: 2 3
+         2. 1 2 (Fine) :| 3 (D.C. al Fine), three verses: 1 2 1 2 1 2 3, after the D.C.: 1 2
+         3. 1 (To Coda) 2 (D.C. al Coda) Coda 3, three verses: 1 2, after the D.C.: 1, the coda: 3 -->
+    <measure number="1">
+      <attributes>
+        <divisions>1</divisions>
+        <key>
+          <fifths>0</fifths>
+        </key>
+        <time>
+          <beats>4</beats>
+          <beat-type>4</beat-type>
+        </time>
+        <clef>
+          <sign>G</sign>
+          <line>2</line>
+        </clef>
+      </attributes>
+      <note>
+        <pitch>
+          <step>C</step>
+          <octave>5</octave>
+        </pitch>
+        <duration>4</duration>
+        <voice>1</voice>
+        <type>whole</type>
+        <lyric number="1">
+          <syllable>single</syllable>
+          <text>one</text>
+        </lyric>
+        <lyric number="2">
+          <syllable>single</syllable>
+          <text>two</text>
+        </lyric>
+        <lyric number="3">
+          <syllable>single</syllable>
+          <text>three</text>
+        </lyric>
+        <lyric number="4">
+          <syllable>single</syllable>
+          <text>four</text>
+        </lyric>
+      </note>
+    </measure>
+    <measure number="2">
+      <direction placement="above">
+        <direction-type>
+          <segno/>
+        </direction-type>
+        <sound segno="segno"/>
+      </direction>
+      <note>
+        <pitch>
+          <step>D</step>
+          <octave>5</octave>
+        </pitch>
+        <duration>4</duration>
+        <voice>1</voice>
+        <type>whole</type>
+        <lyric number="1">
+          <syllable>single</syllable>
+          <text>one</text>
+        </lyric>
+        <lyric number="2">
+          <syllable>single</syllable>
+          <text>two</text>
+        </lyric>
+        <lyric number="3">
+          <syllable>single</syllable>
+          <text>three</text>
+        </lyric>
+        <lyric number="4">
+          <syllable>single</syllable>
+          <text>four</text>
+        </lyric>
+      </note>
+    </measure>
+    <measure number="3">
+      <note>
+        <pitch>
+          <step>E</step>
+          <octave>5</octave>
+        </pitch>
+        <duration>4</duration>
+        <voice>1</voice>
+        <type>whole</type>
+        <lyric number="1">
+          <syllable>single</syllable>
+          <text>one</text>
+        </lyric>
+        <lyric number="2">
+          <syllable>single</syllable>
+          <text>two</text>
+        </lyric>
+        <lyric number="3">
+          <syllable>single</syllable>
+          <text>three</text>
+        </lyric>
+        <lyric number="4">
+          <syllable>single</syllable>
+          <text>four</text>
+        </lyric>
+      </note>
+      <direction placement="above">
+        <direction-type>
+          <words font-weight="bold">Fine</words>
+        </direction-type>
+        <sound fine="yes"/>
+      </direction>
+      <barline location="right">
+        <bar-style>light-heavy</bar-style>
+      </barline>
+    </measure>
+    <measure number="4">
+      <note>
+        <pitch>
+          <step>F</step>
+          <octave>5</octave>
+        </pitch>
+        <duration>4</duration>
+        <voice>1</voice>
+        <type>whole</type>
+      </note>
+      <direction placement="above">
+        <direction-type>
+          <words font-weight="bold">D.S. al Fine</words>
+        </direction-type>
+        <sound dalsegno="segno"/>
+      </direction>
+      <barline location="right">
+        <bar-style>light-heavy</bar-style>
+      </barline>
+    </measure>
+    <measure number="1">
+      <note>
+        <pitch>
+          <step>C</step>
+          <octave>5</octave>
+        </pitch>
+        <duration>4</duration>
+        <voice>1</voice>
+        <type>whole</type>
+        <lyric number="1">
+          <syllable>single</syllable>
+          <text>one</text>
+        </lyric>
+        <lyric number="2">
+          <syllable>single</syllable>
+          <text>two</text>
+        </lyric>
+        <lyric number="3">
+          <syllable>single</syllable>
+          <text>three</text>
+        </lyric>
+      </note>
+    </measure>
+    <measure number="2">
+      <note>
+        <pitch>
+          <step>D</step>
+          <octave>5</octave>
+        </pitch>
+        <duration>4</duration>
+        <voice>1</voice>
+        <type>whole</type>
+        <lyric number="1">
+          <syllable>single</syllable>
+          <text>one</text>
+        </lyric>
+        <lyric number="2">
+          <syllable>single</syllable>
+          <text>two</text>
+        </lyric>
+        <lyric number="3">
+          <syllable>single</syllable>
+          <text>three</text>
+        </lyric>
+      </note>
+      <direction placement="above">
+        <direction-type>
+          <words font-weight="bold">Fine</words>
+        </direction-type>
+        <sound fine="yes"/>
+      </direction>
+      <barline location="right">
+        <bar-style>light-heavy</bar-style>
+        <repeat direction="backward"/>
+      </barline>
+    </measure>
+    <measure number="3">
+      <note>
+        <pitch>
+          <step>E</step>
+          <octave>5</octave>
+        </pitch>
+        <duration>4</duration>
+        <voice>1</voice>
+        <type>whole</type>
+      </note>
+      <direction placement="above">
+        <direction-type>
+          <words font-weight="bold">D.C. al Fine</words>
+        </direction-type>
+        <sound dacapo="yes"/>
+      </direction>
+      <barline location="right">
+        <bar-style>light-heavy</bar-style>
+      </barline>
+    </measure>
+    <measure number="1">
+      <note>
+        <pitch>
+          <step>C</step>
+          <octave>5</octave>
+        </pitch>
+        <duration>4</duration>
+        <voice>1</voice>
+        <type>whole</type>
+        <lyric number="1">
+          <syllable>single</syllable>
+          <text>one</text>
+        </lyric>
+        <lyric number="2">
+          <syllable>single</syllable>
+          <text>two</text>
+        </lyric>
+        <lyric number="3">
+          <syllable>single</syllable>
+          <text>three</text>
+        </lyric>
+      </note>
+      <direction placement="above">
+        <direction-type>
+          <words font-weight="bold">To Coda</words>
+        </direction-type>
+        <sound tocoda="coda"/>
+      </direction>
+    </measure>
+    <measure number="2">
+      <note>
+        <pitch>
+          <step>D</step>
+          <octave>5</octave>
+        </pitch>
+        <duration>4</duration>
+        <voice>1</voice>
+        <type>whole</type>
+        <lyric number="1">
+          <syllable>single</syllable>
+          <text>one</text>
+        </lyric>
+        <lyric number="2">
+          <syllable>single</syllable>
+          <text>two</text>
+        </lyric>
+        <lyric number="3">
+          <syllable>single</syllable>
+          <text>three</text>
+        </lyric>
+      </note>
+      <direction placement="above">
+        <direction-type>
+          <words font-weight="bold">D.C. al Coda</words>
+        </direction-type>
+        <sound dacapo="yes"/>
+      </direction>
+      <barline location="right">
+        <bar-style>light-heavy</bar-style>
+      </barline>
+    </measure>
+    <measure number="3">
+      <direction placement="above">
+        <direction-type>
+          <coda/>
+        </direction-type>
+        <sound coda="coda"/>
+      </direction>
+      <note>
+        <pitch>
+          <step>E</step>
+          <octave>5</octave>
+        </pitch>
+        <duration>4</duration>
+        <voice>1</voice>
+        <type>whole</type>
+      </note>
+      <barline location="right">
+        <bar-style>light-heavy</bar-style>
+      </barline>
+    </measure>
+  </part>
+</score-partwise>
