@@ -1442,7 +1442,7 @@ export class VoiceGenerator {
               tie.TieDirectionXml = tieDirection;
             } else if (type === "stop") {
               const openTie: OpenTie = VoiceGenerator.findOpenTie(this.instrument, this.openTieDict, this.currentNote, measureStartAbsoluteTimestamp, true);
-              if (openTie) {
+              if (openTie && VoiceGenerator.endsAtNote(openTie.tie, this.currentNote, measureStartAbsoluteTimestamp)) {
                 openTie.tie.AddNote(this.currentNote);
                 delete openTie.dict[openTie.key];
               } else {
@@ -1460,7 +1460,7 @@ export class VoiceGenerator {
         }
       } else if (tieNodeList.length === 2) { // stop+start
         const openTie: OpenTie = VoiceGenerator.findOpenTie(this.instrument, this.openTieDict, this.currentNote, measureStartAbsoluteTimestamp, true);
-        if (openTie) {
+        if (openTie && VoiceGenerator.endsAtNote(openTie.tie, this.currentNote, measureStartAbsoluteTimestamp)) {
           const tie: Tie = openTie.tie;
           tie.AddNote(this.currentNote);
           for (const tieNode of tieNodeList) {
@@ -1541,6 +1541,16 @@ export class VoiceGenerator {
     return +(keys[keys.length - 1]) + 1;
   }
 
+  /** Whether the tie's last note sounds up to the note. After a gap, another voice, read later, may hold the note in
+   *  between (Joachim, Hebräische Melodien Op. 9 III m3-4: a half-note Bb3 of voice 1, tied to voice 2's quarter, tied to
+   *  voice 1's chord): the stop waits for it (deferTieStop()), or the tie skipped that note. */
+  private static endsAtNote(tie: Tie, note: Note, measureStart: Fraction): boolean {
+    const last: Note = tie.Notes[tie.Notes.length - 1];
+    return last.ParentVoiceEntry.IsGrace || note.ParentVoiceEntry.IsGrace ||
+      !Fraction.plus(VoiceGenerator.absoluteTimestamp(last, measureStart), last.Length)
+        .lt(VoiceGenerator.absoluteTimestamp(note, measureStart));
+  }
+
   /**
    * The open tie that note (a tie stop) ends, among the open ties of all staves of the instrument (a tie can start in
    * one staff and end in the other: Schumann, Myrthen, Aus den hebräischen Gesängen m79-80, right-hand C4 half tied
@@ -1548,7 +1558,8 @@ export class VoiceGenerator {
    * pitch (letter and octave, or tab string, else sounding pitch) and its last note is earlier than the note; at the
    * same time one of the two is a grace note (a grace note tied into its main note, or a main note into the grace
    * notes after it), never two notes of one chord (Basie, Straight Ahead m87, a cluster of B2 and Bb2 tied on chord
-   * by chord). Among candidates: the same voice, then the same staff, then the same pitch (letter,
+   * by chord). Among candidates: a last note sounding up to the note (endsAtNote()), then the same voice, then the same
+   * staff, then the same pitch (letter,
    * alteration and octave) before the same letter and octave before the same sounding pitch, then the nearest last
    * note (one tie per held note: a stop does not skip a later tie of its voice), then ownDict first and the lowest
    * key (upstream's order). sameVoiceOnly keeps the ties whose last note is in the note's voice only. measureStart is the absolute
@@ -1593,7 +1604,8 @@ export class VoiceGenerator {
           continue;
         }
         const sameStaff: boolean = last.ParentStaffEntry?.ParentStaff === noteStaff;
-        const rank: number[] = [sameVoice ? 1 : 0, sameStaff ? 1 : 0, pitchMatch, lastTime.RealValue];
+        const endsAtNote: boolean = VoiceGenerator.endsAtNote(tie, note, measureStart);
+        const rank: number[] = [endsAtNote ? 1 : 0, sameVoice ? 1 : 0, sameStaff ? 1 : 0, pitchMatch, lastTime.RealValue];
         if (!bestRank || VoiceGenerator.rankAbove(rank, bestRank)) {
           best = { dict, key, tie };
           bestRank = rank;
