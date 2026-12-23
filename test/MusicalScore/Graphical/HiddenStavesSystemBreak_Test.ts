@@ -19,18 +19,18 @@ describe("System break where the hidden staves change", () => {
         container.remove();
     });
 
-    /** Two parts of 8 measures of rests or notes; the staff of P2 is hidden from measure 5 on. */
-    function score(rests: boolean): string {
+    /** Two parts of measures of rests or notes; the staff of P2 is hidden from measure hideAt on. */
+    function score(rests: boolean, measures: number = 8, hideAt: number = 5): string {
         const part: (id: string) => string = id => {
             let xml: string = `<part id="${id}">`;
-            for (let m: number = 1; m <= 8; m++) {
-                const hidden: boolean = id === "P2" && m >= 5;
+            for (let m: number = 1; m <= measures; m++) {
+                const hidden: boolean = id === "P2" && m >= hideAt;
                 xml += `<measure number="${m}">`;
                 if (m === 1) {
                     xml += "<attributes><divisions>1</divisions><key><fifths>0</fifths></key>" +
                         "<time><beats>2</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>";
                 }
-                if (hidden && m === 5) {
+                if (hidden && m === hideAt) {
                     xml += "<attributes><staff-details print-object=\"no\"/></attributes>";
                 }
                 xml += rests || hidden ? "<note><rest measure=\"yes\"/><duration>2</duration><voice>1</voice></note>" :
@@ -82,6 +82,32 @@ describe("System break where the hidden staves change", () => {
         await osmd.load(score(false));
         osmd.render();
         expect(systems()).to.deep.equal(["1-8 [0, 1]"]);
+    });
+
+    /** The measure before the break takes the one before it along, like the piece's last measure
+     * (EngravingRules.AvoidSingleMeasureLastSystem; Mendelssohn m22). */
+    describe("with only one measure left before it", () => {
+        async function systemsWith(avoid: boolean, measuresPerSystem: number, hideAt: number): Promise<string[]> {
+            osmd.EngravingRules.AvoidSingleMeasureLastSystem = avoid;
+            osmd.EngravingRules.AutoGenerateMultipleRestMeasuresFromRestMeasures = false;
+            osmd.EngravingRules.RenderXMeasuresPerLineAkaSystem = measuresPerSystem;
+            await osmd.load(score(false, 9, hideAt));
+            osmd.render();
+            return systems();
+        }
+
+        it("takes the measure before along", async () => {
+            expect(await systemsWith(false, 4, 6)).to.deep.equal(["1-4 [0, 1]", "5-5 [0, 1]", "6-9 [0]"]);
+            expect(await systemsWith(true, 4, 6)).to.deep.equal(["1-3 [0, 1]", "4-5 [0, 1]", "6-9 [0]"]);
+        });
+
+        it("leaves it alone where one measure would stay in the system before", async () => {
+            expect(await systemsWith(true, 2, 4)).to.deep.equal(["1-2 [0, 1]", "3-3 [0, 1]", "4-5 [0]", "6-7 [0]", "8-9 [0]"]);
+        });
+
+        it("leaves two measures as they are", async () => {
+            expect(await systemsWith(true, 4, 7)).to.deep.equal(["1-4 [0, 1]", "5-6 [0, 1]", "7-9 [0]"]);
+        });
     });
 
     it("ends a multiple rest measure", async () => {

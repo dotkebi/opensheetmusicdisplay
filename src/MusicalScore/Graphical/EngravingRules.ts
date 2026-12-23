@@ -833,7 +833,9 @@ export class EngravingRules {
     public RestoreCursorAfterRerender: boolean;
     public StretchLastSystemLine: boolean;
     /** Whether the piece's last measure takes the measure before it along to the last system, where it would be alone there,
-     *  e.g. the "men." of a hymn's Amen. The system before keeps at least two measures, and explicit system breaks are kept.
+     *  e.g. the "men." of a hymn's Amen. Also a measure that would be alone in its system because the MusicXML hides other staves
+     *  after it (MusicSheet.hiddenStavesChangeBefore()).
+     *  The system before keeps at least two measures, and explicit system breaks are kept.
      *  Default false. See MusicSystemBuilder.takeBackMeasureForLastSystem(). */
     public AvoidSingleMeasureLastSystem: boolean;
     /** Ignore brackets - e.g. `( )` - that were supposed to be around a note,
