@@ -7,7 +7,8 @@ import { PointF2D } from "../../../src/Common/DataObjects/PointF2D";
 
 /**
  * Two voices of a hymn's bass staff (Methodist Hymnal 19 m2, 107 m20, 330 m5, 151 m18, 460 m18):
- * - m1: eighths a tenth apart, both stems down: one stem from the upper head to the lower note, one flag.
+ * - m1: eighths, a quarter and a half a tenth apart, both stems down: one stem from the upper head to the lower note, one flag
+ *   (Make His Praise Glorious 123 m2, 146 m3).
  * - m2: dotted whole notes in unison side by side: one dot, after the right head.
  * - m4: an inverted fermata at the end of a slur below goes under the slur.
  * Same as the osmd-dart test/choral_voices_stems_dots_fermata_test.dart.
@@ -31,15 +32,43 @@ describe("Choral voices: joined stems, unison dots, inverted fermata under a slu
         osmd.GraphicSheet.MeasureList[measure][0].staffEntries[entry].graphicalVoiceEntries
             .map(gve => (gve as VexFlowVoiceEntry).vfStaveNote as any);
 
+    const pairAt: (measure: number, entry: number) => any[] = (measure, entry) =>
+        notesAt(measure, entry).sort((a, b) => b.getKeyProps()[0].line - a.getKeyProps()[0].line);
+
     it("joins the stems of two eighths a tenth apart into one with one flag", () => {
-        const [upper, lower] = notesAt(0, 0).sort((a, b) => b.getKeyProps()[0].line - a.getKeyProps()[0].line);
+        const [upper, lower] = pairAt(0, 0);
         expect(upper.renderFlag, "upper flag").to.equal(false);
         expect(lower.renderFlag, "lower flag").to.equal(true);
-        const gap: number = upper.getKeyProps()[0].line - lower.getKeyProps()[0].line;
-        expect(upper.getStemLength(), "upper stem reaches the lower head").to.equal(gap * 10);
-        // the quarters and halves keep their own stems
-        const quarters: any[] = notesAt(0, 2);
-        expect(quarters.every(note => note.osmdJoinedStem === undefined), "quarters").to.equal(true);
+    });
+
+    it("draws the upper stem down to the lower head, for eighths, quarters and halves, on every render", () => {
+        for (const render of ["first", "second"]) {
+            for (const [entry, duration] of [[0, "8"], [1, "8"], [2, "q"], [3, "h"]] as [number, string][]) {
+                const [upper, lower] = pairAt(0, entry);
+                expect(upper.duration, "duration").to.equal(duration);
+                // the end of the stem as it is drawn, not only getStemLength()
+                expect(upper.getStemExtents().topY, `${render} render, ${duration}: end of the upper stem`)
+                    .to.be.closeTo(lower.getYs()[0], 0.01);
+                expect(lower.getStemLength(), `${render} render, ${duration}: lower stem`).to.equal(35);
+            }
+            osmd.render();
+        }
+    });
+
+    it("keeps the stem of a note with tremolo strokes, which are drawn at its end", async () => {
+        const score: Document = TestUtils.getScore("test_choral_voices_stems_dots_fermata.musicxml");
+        const quarter: Element = Array.from(score.getElementsByTagName("note")).find(note => note.querySelector("type").textContent === "quarter");
+        const notations: Element = score.createElement("notations");
+        const tremolo: Element = score.createElement("tremolo");
+        tremolo.setAttribute("type", "single");
+        tremolo.textContent = "3";
+        notations.appendChild(score.createElement("ornaments")).appendChild(tremolo);
+        quarter.appendChild(notations);
+        await osmd.load(score);
+        osmd.render();
+        const [upper] = pairAt(0, 2);
+        expect(upper.getStemLength()).to.equal(35);
+        expect(upper.osmdJoinedStem).to.equal(undefined);
     });
 
     it("draws one dot after two dotted whole notes in unison", () => {

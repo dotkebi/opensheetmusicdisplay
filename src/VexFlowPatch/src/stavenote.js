@@ -326,26 +326,30 @@ export class StaveNote extends StemmableNote {
     return true;
   }
 
-  // VexFlowPatch: two explicitly stemmed single notes of two voices, their stems the same way, of the same unbeamed flagged
+  // VexFlowPatch: two explicitly stemmed single notes of two voices, their stems the same way, of the same unbeamed
   //   duration, too far apart for their stems to meet (a tenth or more in hymns: Methodist Hymnal 19 m2, 330 m5, 107 m20):
-  //   VexFlow drew two stems in one line, each with its flag, which read as two notes one after the other. Homophonic voices
-  //   with the same stems read as a chord: the inner note's stem reaches the outer note's head and only the outer flag stays,
-  //   as for notes whose stems meet (formatCollisions() below). Same as vexflow-dart (StaveNote._joinParallelStems).
+  //   VexFlow drew two stems in one line with a gap between them, each with its flag, which read as two notes one after the
+  //   other. Homophonic voices with the same stems read as a chord: the inner note's stem reaches the outer note's head
+  //   (quarters and halves too: Make His Praise Glorious 146 m3) and only the outer flag stays, as for notes whose stems
+  //   meet (formatCollisions() below). Not where the inner stem has tremolo strokes, which are drawn at its end.
+  //   Same as vexflow-dart (StaveNote._joinParallelStems).
   static joinParallelStems(noteU, noteL) {
     const upper = noteU.note;
     const lower = noteL.note;
     if (noteU.isrest || noteL.isrest || !upper.explicitStemEntry || upper.explicitStemEntry !== lower.explicitStemEntry ||
         noteU.stemDirection !== noteL.stemDirection || upper.beam || lower.beam || !upper.hasStem() || !lower.hasStem() ||
         upper.getKeyProps().length !== 1 || lower.getKeyProps().length !== 1 ||
-        upper.duration !== lower.duration || upper.dots !== lower.dots || !upper.glyph?.flag || !lower.glyph?.flag) {
+        upper.duration !== lower.duration || upper.dots !== lower.dots) {
       return false;
     }
     const gap = noteU.line - noteL.line;
     // stems that meet are left to formatCollisions()
     if (gap < 1 || noteU.minLine <= noteL.maxLine) return false;
     const inner = noteU.stemDirection === Stem.UP ? lower : upper;
+    if (inner.modifiers.some(modifier => modifier.getCategory() === 'tremolo')) return false;
     inner.osmdJoinedStem = { extension: inner.stemExtensionOverride, flag: inner.renderFlag };
     inner.setStemLength(gap * 10);
+    inner.stem.setExtension(inner.getStemExtension()); // the stem is built already
     inner.renderFlag = false;
     return true;
   }
@@ -380,6 +384,7 @@ export class StaveNote extends StemmableNote {
       // VexFlowPatch: a stem joined on an earlier pass (joinParallelStems()) gets its own length and flag back
       if (notes[i].osmdJoinedStem) {
         notes[i].stemExtensionOverride = notes[i].osmdJoinedStem.extension;
+        notes[i].stem.setExtension(notes[i].getStemExtension());
         notes[i].renderFlag = notes[i].osmdJoinedStem.flag;
         delete notes[i].osmdJoinedStem;
       }
