@@ -1893,7 +1893,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
             return false;
         }
         const stave: VF.Stave = this.getVFStave();
-        const justifyWidth: number = stave.getNoteEndX() - stave.getNoteStartX() - 10; // the width VF.Formatter.formatToStave() formats to
+        const justifyWidth: number = (stave as any).getNoteJustifyWidth(); // the width VF.Formatter.formatToStave() formats to
         const lastFormat: IVerticalMeasureFormat = lastFormats.get(sourceMeasure);
         if (lastFormat?.formatVoices === this.formatVoices && lastFormat.justifyWidth === justifyWidth) {
             return true;
