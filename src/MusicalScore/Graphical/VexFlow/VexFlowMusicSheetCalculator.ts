@@ -4815,16 +4815,16 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       }
       let belowBaseline: number = undefined;
       if (placement.below) {
-        // under what is below the staff there, and the place reserved: the glyph reaches about 2.7 units above its
-        //   baseline and 0.6 below
+        // under what is below the staff there, and the place reserved: the glyph (v8c at 30pt, v4d is smaller)
+        //   reaches 1.05 units above and below its y
         const left: number = measure.PositionAndShape.RelativePosition.x + anchorX;
         const calculator: SkyBottomLineCalculator = measure.ParentStaffLine.SkyBottomLineCalculator;
         let bottom: number = calculator.getBottomLineMaxInRange(left, left + 1.6);
         if (!isFinite(bottom) || bottom < 4) {
           bottom = 4;
         }
-        belowBaseline = bottom + 0.5 + 2.7;
-        calculator.updateBottomLineInRange(left, left + 1.6, belowBaseline + 0.6);
+        belowBaseline = bottom + 0.5 + 1.05;
+        calculator.updateBottomLineInRange(left, left + 1.6, belowBaseline + 1.05);
       }
       if (anchorX !== undefined) {
         (repetition as any).anchorX = anchorX;
