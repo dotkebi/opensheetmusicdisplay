@@ -308,6 +308,72 @@ export class VexFlowConverter {
     }
 
     /**
+     * Adds the accidental of a note to the key of the given index of its VexFlow note.
+     * @param accidental the accidental in VexFlowGraphicalNote.vfpitch, undefined for none
+     */
+    private static addAccidentals(vfnote: VF.StaveNote, note: VexFlowGraphicalNote, index: number, accidental: string): void {
+        if (!accidental) {
+            return;
+        }
+        // <accidental parentheses="yes"> or bracket="yes", e.g. a cautionary accidental.
+        //   VexFlow has no brackets for accidentals, so bracketed ones are drawn in parentheses too.
+        const sourceNote: Note = note.sourceNote;
+        // A cue sharing a sounding head needs only the main note's printed accidental.
+        if (sourceNote.IsCueNote && note.parentVoiceEntry.parentStaffEntry.graphicalVoiceEntries.some(other =>
+            !other.parentVoiceEntry.IsGrace && other.notes.some(n => !n.sourceNote.IsCueNote &&
+            n.sourceNote.PrintObject && n.sourceNote.Pitch?.OperatorEquals(sourceNote.Pitch) &&
+            (n as VexFlowGraphicalNote).vfpitch?.[1] === accidental))) {
+            return;
+        }
+        const inParentheses: boolean = sourceNote.AccidentalParenthesesXml || sourceNote.AccidentalBracketXml;
+        if (accidental === "sharp-sharp") { // two separate sharp signs, not the double-sharp cross
+            VexFlowConverter.addAccidental(vfnote, index, "#", inParentheses);
+            VexFlowConverter.addAccidental(vfnote, index, "#");
+        } else if (accidental === "natural-sharp") { // natural sign, then sharp sign (the first accidental added is drawn next to the notehead)
+            VexFlowConverter.addAccidental(vfnote, index, "#", inParentheses);
+            VexFlowConverter.addAccidental(vfnote, index, "n");
+        } else if (accidental === "natural-flat") { // natural sign, then flat sign
+            VexFlowConverter.addAccidental(vfnote, index, "b", inParentheses);
+            VexFlowConverter.addAccidental(vfnote, index, "n");
+        } else if (accidental === "###") { // triple sharp
+            VexFlowConverter.addAccidental(vfnote, index, "##", inParentheses);
+            VexFlowConverter.addAccidental(vfnote, index, "#");
+        } else if (accidental === "bbs") { // triple flat
+            VexFlowConverter.addAccidental(vfnote, index, "bb", inParentheses);
+            VexFlowConverter.addAccidental(vfnote, index, "b");
+        } else {
+            VexFlowConverter.addAccidental(vfnote, index, accidental, inParentheses); // normal accidental
+        }
+    }
+
+    /** Gives the VexFlow notes of a staff entry the accidentals its graphical notes have now (VexFlowGraphicalNote.vfpitch),
+     *  in place of those they were created with. */
+    public static renewAccidentals(staffEntry: GraphicalStaffEntry): void {
+        for (const gve of staffEntry.graphicalVoiceEntries) {
+            const vfnote: any = (gve as VexFlowVoiceEntry).vfStaveNote;
+            if (!(vfnote instanceof VF.StaveNote) || vfnote.isRest()) {
+                continue; // e.g. a tablature note, or no VexFlow note yet: StaveNote() adds the accidentals
+            }
+            // the accidentals first, as StaveNote() adds them
+            const otherModifiers: any[] = (vfnote as any).modifiers.filter((modifier: any) => modifier.getCategory() !== "accidentals");
+            (vfnote as any).modifiers = [];
+            for (const note of gve.notes as VexFlowGraphicalNote[]) {
+                VexFlowConverter.addAccidentals(vfnote, note, note.vfnoteIndex, note.vfpitch[1]);
+            }
+            (vfnote as any).modifiers.push(...otherModifiers);
+        }
+        // a grace note group keeps the width of its notes: it formats them again
+        for (const gve of staffEntry.graphicalVoiceEntries) {
+            for (const modifier of ((gve as VexFlowVoiceEntry).vfStaveNote as any)?.modifiers ?? []) {
+                if (modifier.getCategory() === "gracenotegroups") {
+                    modifier.formatter = new VF.Formatter();
+                    modifier.preFormatted = false;
+                }
+            }
+        }
+    }
+
+    /**
      * Adds an accidental to the key (note) of the given index of a VexFlow note.
      * @param inParentheses Draw the accidental in parentheses (a cautionary accidental).
      *   For an accidental made of two signs, only the one next to the notehead gets them,
@@ -1201,37 +1267,7 @@ export class VexFlowConverter {
         // add accidentals
         for (let i: number = 0, len: number = notes.length; i < len; i += 1) {
             (notes[i] as VexFlowGraphicalNote).setIndex(vfnote, i);
-            if (accidentals[i]) {
-                // <accidental parentheses="yes"> or bracket="yes", e.g. a cautionary accidental.
-                //   VexFlow has no brackets for accidentals, so bracketed ones are drawn in parentheses too.
-                const sourceNote: Note = notes[i].sourceNote;
-                // A cue sharing a sounding head needs only the main note's printed accidental.
-                if (sourceNote.IsCueNote && gve.parentStaffEntry.graphicalVoiceEntries.some(other =>
-                    !other.parentVoiceEntry.IsGrace && other.notes.some(n => !n.sourceNote.IsCueNote &&
-                    n.sourceNote.PrintObject && n.sourceNote.Pitch?.OperatorEquals(sourceNote.Pitch) &&
-                    (n as VexFlowGraphicalNote).vfpitch?.[1] === accidentals[i]))) {
-                    continue;
-                }
-                const inParentheses: boolean = sourceNote.AccidentalParenthesesXml || sourceNote.AccidentalBracketXml;
-                if (accidentals[i] === "sharp-sharp") { // two separate sharp signs, not the double-sharp cross
-                    VexFlowConverter.addAccidental(vfnote, i, "#", inParentheses);
-                    VexFlowConverter.addAccidental(vfnote, i, "#");
-                } else if (accidentals[i] === "natural-sharp") { // natural sign, then sharp sign (the first accidental added is drawn next to the notehead)
-                    VexFlowConverter.addAccidental(vfnote, i, "#", inParentheses);
-                    VexFlowConverter.addAccidental(vfnote, i, "n");
-                } else if (accidentals[i] === "natural-flat") { // natural sign, then flat sign
-                    VexFlowConverter.addAccidental(vfnote, i, "b", inParentheses);
-                    VexFlowConverter.addAccidental(vfnote, i, "n");
-                } else if (accidentals[i] === "###") { // triple sharp
-                    VexFlowConverter.addAccidental(vfnote, i, "##", inParentheses);
-                    VexFlowConverter.addAccidental(vfnote, i, "#");
-                } else if (accidentals[i] === "bbs") { // triple flat
-                    VexFlowConverter.addAccidental(vfnote, i, "bb", inParentheses);
-                    VexFlowConverter.addAccidental(vfnote, i, "b");
-                } else {
-                    VexFlowConverter.addAccidental(vfnote, i, accidentals[i], inParentheses); // normal accidental
-                }
-            }
+            VexFlowConverter.addAccidentals(vfnote, notes[i] as VexFlowGraphicalNote, i, accidentals[i]);
 
             // add Tremolo strokes for single note tremolos
             //   (strokes for tremolos between two notes are drawn in VexFlowMusicSheetDrawer.drawTremolosBetweenNotes())

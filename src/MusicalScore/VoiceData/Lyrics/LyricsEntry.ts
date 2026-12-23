@@ -77,7 +77,13 @@ export class LyricsEntry {
         return this.VerseNumber.startsWith("chorus");
     }
 
+    /** Whether the verse number names a refrain line, also one sorted among the verses: number="0-chorus" is a refrain printed
+     *  as the first line over the verses (Excell, The Old-Time Religion). Unlike a line that IsChorus, it keeps its row there. */
+    public get IsRefrainLine(): boolean {
+        return this.VerseNumber.includes("chorus");
+    }
+
     public get FontStyle(): FontStyles {
-        return this.IsChorus || this.IsTranslation ? FontStyles.Italic : FontStyles.Regular;
+        return this.IsRefrainLine || this.IsTranslation ? FontStyles.Italic : FontStyles.Regular;
     }
 }

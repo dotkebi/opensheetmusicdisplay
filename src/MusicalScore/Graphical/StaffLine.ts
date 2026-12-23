@@ -42,6 +42,9 @@ export abstract class StaffLine extends GraphicalObject {
      * (see SourceMeasure.HiddenStaffIndices, MusicSystem.removeHiddenStaffLine()).
      */
     public hiddenInSystem: boolean = false;
+    /** The bottom line of the staff line over this one, without its lyrics, over the lyrics above this one (placement="above"),
+     *  relative to that staff line. Undefined without lyrics above, see LyricRows.raiseLyricsAbove(). */
+    public BottomLineOverLyricsAbove: number;
     /** The staff height in units */
     private staffHeight: number;
     private topLineOffset: number;
