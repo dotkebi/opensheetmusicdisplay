@@ -26,9 +26,22 @@ export class OtherTechnical {
     /** Text content of the element, "" if there is none. */
     public Text: string;
     public Placement: PlacementEnum;
+    /** For a thumb position or harmonic sign: how many of its note's fingerings are above it (its place among them from the top
+     *  down, as in the XML; the signs themselves are in that order in Note.OtherTechnicals). Undefined: not known, the sign is
+     *  outside them. */
+    public FingeringsAbove: number;
 
     /** The SMuFL name of the thumb position sign: a <thumb-position/> is read as this other-technical, and drawn. */
     public static readonly ThumbPosition: string = "stringsThumbPosition";
+    /** The SMuFL name of the harmonic sign: the visible <harmonic/> or <open-string/> of a note with fingerings or a thumb sign
+     *  is kept as this other-technical too, for its place among them (VexFlowHarmonicGlyph). It stays an articulation of the
+     *  voice entry. */
+    public static readonly Harmonic: string = "stringsHarmonic";
+
+    /** Whether this is the harmonic sign. */
+    public get IsHarmonic(): boolean {
+        return this.Smufl === OtherTechnical.Harmonic;
+    }
 
     /** Whether this is the thumb position sign. */
     public get IsThumbPosition(): boolean {
@@ -37,7 +50,8 @@ export class OtherTechnical {
 
     /** Whether this is drawn as its text: it has one, and isn't one of the signs drawn as a glyph or bracket. */
     public get IsText(): boolean {
-        return this.Text !== "" && !this.IsThumbPosition && this.KeyboardHand === undefined;
+        return this.Text !== "" && !this.IsThumbPosition && !(this.IsHarmonic && this.FingeringsAbove !== undefined) &&
+            this.KeyboardHand === undefined;
     }
 
     /** The hand of a keyboard hand bracket, undefined for other indications.

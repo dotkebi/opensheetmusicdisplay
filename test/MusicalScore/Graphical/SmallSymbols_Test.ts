@@ -4,6 +4,8 @@ import { OpenSheetMusicDisplay } from "../../../src/OpenSheetMusicDisplay/OpenSh
 import { VexFlowMeasure } from "../../../src/MusicalScore/Graphical/VexFlow/VexFlowMeasure";
 import { VexFlowVoiceEntry } from "../../../src/MusicalScore/Graphical/VexFlow/VexFlowVoiceEntry";
 import { VexFlowThumbPositionGlyph } from "../../../src/MusicalScore/Graphical/VexFlow/VexFlowThumbPositionGlyph";
+import { VexFlowHarmonicGlyph } from "../../../src/MusicalScore/Graphical/VexFlow/VexFlowHarmonicGlyph";
+import { ArticulationEnum } from "../../../src/MusicalScore/VoiceData/VoiceEntry";
 import { ClefInstruction } from "../../../src/MusicalScore/VoiceData/Instructions/ClefInstruction";
 import { Note } from "../../../src/MusicalScore/VoiceData/Note";
 import { SourceMeasure } from "../../../src/MusicalScore/VoiceData/SourceMeasure";
@@ -19,6 +21,9 @@ import { GraphicalLabel } from "../../../src/MusicalScore/Graphical/GraphicalLab
  * - test_measure_rest_senza_misura: <rest measure="yes"> in a measure without a time signature (Haydn, Cello Concerto
  *   Hob. VIIb:2 I, cadenza): a whole rest, not a dotted half rest.
  * - test_marcato_thumb_double_stem: a thumb position over a fingering, and notes with <stem>double</stem>.
+ * - test_thumb_positions_in_double_stops: thumb positions above and below double stops (Popper, Op. 73 No. 13).
+ * - test_fingerings_stacked_from_top_down: fingerings and thumb positions at one note, in the XML from the top down (Popper).
+ * - test_harmonics_stacked_with_fingerings: the same with harmonic signs.
  * - test_beam_across_barline: sixteenths beamed from m1 into m2 (Saint-Saëns, Bassoon Sonata Op. 168 II m46-47).
  * - test_lyric_extend_over_rests: a melisma carried over rests by <extend type="continue"/> (Handel, Care selve).
  */
@@ -91,11 +96,50 @@ describe("Small symbols", () => {
         expect(labels.map(l => l.Label.text)).to.deep.equal(["2", VexFlowThumbPositionGlyph.LabelText]);
         const fingeringTop: number = labels[0].PositionAndShape.RelativePosition.y + labels[0].PositionAndShape.BorderTop;
         const thumb: any = labels[1].PositionAndShape;
-        // stacked on the fingering like a second fingering (at the stacking distance from its top)
-        expect(thumb.RelativePosition.y).to.be.closeTo(fingeringTop - osmd.EngravingRules.FingeringPaddingY, 1e-9);
+        // stacked on the fingering like a second fingering (at the stacking distance from its top, and the sign's gap)
+        expect(thumb.RelativePosition.y).to.be.closeTo(fingeringTop - osmd.EngravingRules.FingeringPaddingY - VexFlowThumbPositionGlyph.Gap, 1e-9);
         expect(thumb.BorderBottom - thumb.BorderTop).to.be.closeTo(VexFlowThumbPositionGlyph.Height, 1e-9);
         // drawn as the glyph, not as text
         expect(container.innerHTML.includes(VexFlowThumbPositionGlyph.LabelText), "no text of the sign").to.equal(false);
+    });
+
+    it("thumb positions are drawn on the side they are placed on, one on each side of a double stop", async () => {
+        await render("test_thumb_positions_in_double_stops.musicxml");
+        const measure: VexFlowMeasure = osmd.GraphicSheet.MeasureList[0][0] as VexFlowMeasure;
+        const thumb: string = VexFlowThumbPositionGlyph.LabelText;
+        // the labels above the staff and those below it (before, one thumb per double stop, always above)
+        const sides: string[][][] = measure.staffEntries.map(entry => [true, false].map(above => entry.FingeringEntries
+            .filter(label => label.PositionAndShape.RelativePosition.y < 2 === above).map(label => label.Label.text)));
+        expect(sides).to.deep.equal([[["3"], [thumb]], [[thumb], [thumb]], [[thumb], []], [[thumb], []]]);
+    });
+
+    it("fingerings and thumb positions at one note are stacked in the XML's order, from the top down", async () => {
+        await render("test_fingerings_stacked_from_top_down.musicxml");
+        const texts: string[] = osmd.GraphicSheet.MeasureList.flatMap(measures => measures[0].staffEntries).map(entry =>
+            [...entry.FingeringEntries].sort((a, b) => a.PositionAndShape.RelativePosition.y - b.PositionAndShape.RelativePosition.y)
+                .map(label => label.Label.text === VexFlowThumbPositionGlyph.LabelText ? "T" : label.Label.text).join(" "));
+        // (before: "T" always outside, and the first of two fingerings below outside)
+        expect(texts).to.deep.equal(["T 0", "0 T", "0 T", "T 0", "3 0", "0 4", "0 T", "0 T T 0"]);
+    });
+
+    it("a harmonic sign is stacked with the fingerings and thumb positions of its note in the XML's order", async () => {
+        await render("test_harmonics_stacked_with_fingerings.musicxml");
+        const signs: Map<string, string> = new Map([[VexFlowThumbPositionGlyph.LabelText, "T"], [VexFlowHarmonicGlyph.LabelText, "o"]]);
+        // the labels from the top down, and a "*" where the ring is the note's articulation (next to its note)
+        const texts: string[] = osmd.GraphicSheet.MeasureList.flatMap(measures => measures[0].staffEntries).map(entry => [
+            ...[...entry.FingeringEntries].sort((a, b) => a.PositionAndShape.RelativePosition.y - b.PositionAndShape.RelativePosition.y)
+                .map(label => signs.get(label.Label.text) ?? label.Label.text),
+            ...entry.graphicalVoiceEntries.flatMap(voiceEntry => ((voiceEntry as VexFlowVoiceEntry).vfStaveNote as any).modifiers)
+                .filter(modifier => modifier.type === "ah").map(() => "*"),
+        ].join(" "));
+        expect(texts).to.deep.equal([
+            "o 3", "3 *", "T *", "o T",
+            "3 o", "3 *", "o 3", "T o 3",
+            // (a ring on the other side stays at the note; a <harmonic print-object="no"> is drawn as before)
+            "3 *", "o 3", "3 *", "3 o 1 T"]);
+        for (const voiceEntry of osmd.Sheet.Instruments[0].Voices[0].VoiceEntries) {
+            expect(voiceEntry.Articulations.some(articulation => articulation.articulationEnum === ArticulationEnum.naturalharmonic)).to.equal(true);
+        }
     });
 
     it("a note with <stem>double</stem> has stems up and down", async () => {

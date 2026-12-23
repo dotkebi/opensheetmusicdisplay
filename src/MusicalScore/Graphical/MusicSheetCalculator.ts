@@ -1,6 +1,7 @@
-import { CrossStaffBeam } from "./VexFlow/CrossStaffBeam";
-import { VexFlowThumbPositionGlyph } from "./VexFlow/VexFlowThumbPositionGlyph";
 import { OtherTechnical } from "../VoiceData/OtherTechnical";
+import { CrossStaffBeam } from "./VexFlow/CrossStaffBeam";
+import { VexFlowHarmonicGlyph } from "./VexFlow/VexFlowHarmonicGlyph";
+import { VexFlowThumbPositionGlyph } from "./VexFlow/VexFlowThumbPositionGlyph";
 import { CrossStaffExpressionClearance } from "./VexFlow/CrossStaffExpressionClearance";
 import { GraphicalStaffEntry } from "./GraphicalStaffEntry";
 import { StaffLine } from "./StaffLine";
@@ -7350,11 +7351,7 @@ export abstract class MusicSheetCalculator {
         if (fingering.placement === PlacementEnum.Above || fingering.placement === PlacementEnum.Below) {
             return fingering.placement; // (only set if FingeringPositionFromXML, see ArticulationReader.createTechnicalInstruction())
         }
-        let placement: PlacementEnum = this.rules.FingeringPosition;
-        if (placement === PlacementEnum.NotYetDefined || placement === PlacementEnum.AboveOrBelow) {
-            placement = measure.isUpperStaffOfInstrument() ? PlacementEnum.Above : PlacementEnum.Below;
-        }
-        return placement;
+        return VexFlowHarmonicGlyph.fingeringSide(measure, this.rules);
     }
 
     /**
@@ -7392,8 +7389,10 @@ export abstract class MusicSheetCalculator {
                         const staffEntryPositionX: number = gse.PositionAndShape.RelativePosition.x +
                             measure.PositionAndShape.RelativePosition.x;
                         const fingerings: TechnicalInstruction[] = [];
-                        const thumbPositions: TechnicalInstruction[] = [];
+                        const signs: TechnicalInstruction[] = [];
                         const technicalTexts: TechnicalInstruction[] = [];
+                        // how many of its note's fingerings are above a thumb or harmonic sign
+                        const fingeringsAbove: Map<TechnicalInstruction, number> = new Map<TechnicalInstruction, number>();
                         // the x of each fingering (relative to the staff line, like staffEntryPositionX): the centre of the column of note
                         //   heads its note is drawn in (GraphicalVoiceEntry.noteHeadsCenterX), not the staff entry's x, which is the middle of
                         //   the voice entry reaching the farthest right (e.g. moved aside from another voice's notes, or with a flag). So a
@@ -7419,18 +7418,36 @@ export abstract class MusicSheetCalculator {
                             if (isGrace) {
                                 continue;
                             }
-                            // a thumb position sign of a note of the voice entry: one in its column, outside its fingerings
-                            //   (placed after them), as osmd_dart
-                            const thumbNote: GraphicalNote = voiceEntry.notes.find((note: GraphicalNote): boolean =>
-                                note.sourceNote.OtherTechnicals.some((technical: OtherTechnical): boolean => technical.IsThumbPosition));
-                            if (thumbNote) {
-                                const thumb: TechnicalInstruction = new TechnicalInstruction();
-                                thumb.type = TechnicalInstructionType.Fingering;
-                                thumb.value = VexFlowThumbPositionGlyph.LabelText;
-                                thumb.placement = this.getFingeringPlacement(measure, thumb); // the side the rules give (no XML placement)
-                                thumb.sourceNote = thumbNote.sourceNote;
-                                thumbPositions.push(thumb);
-                                fingeringPositionsX.set(thumb, positionX);
+                            // the thumb position signs of the voice entry's notes, in its column, outside its fingerings (placed
+                            //   after them): one on each side the XML places them on (a double stop's lower note has its thumb
+                            //   below: it was drawn above, or not at all next to the upper note's), on the rules' side without a
+                            //   placement. Likewise the harmonic signs outside a fingering or thumb sign (VexFlowHarmonicGlyph).
+                            //   As osmd_dart.
+                            const signSides: Set<string> = new Set<string>();
+                            const harmonicLabels: OtherTechnical[] =
+                                VexFlowHarmonicGlyph.outsideFingerings(voiceEntry.parentVoiceEntry, measure, this.rules);
+                            for (const note of voiceEntry.notes) {
+                                for (const technical of note.sourceNote.OtherTechnicals) {
+                                    if (!technical.IsThumbPosition && !harmonicLabels.includes(technical)) {
+                                        continue;
+                                    }
+                                    const sign: TechnicalInstruction = new TechnicalInstruction();
+                                    sign.type = TechnicalInstructionType.Fingering;
+                                    sign.value = technical.IsThumbPosition ? VexFlowThumbPositionGlyph.LabelText : VexFlowHarmonicGlyph.LabelText;
+                                    sign.placement = technical.Placement === PlacementEnum.Above || technical.Placement === PlacementEnum.Below ?
+                                        technical.Placement : this.getFingeringPlacement(measure, sign);
+                                    const key: string = sign.value + sign.placement;
+                                    if (signSides.has(key)) {
+                                        continue;
+                                    }
+                                    signSides.add(key);
+                                    sign.sourceNote = note.sourceNote;
+                                    signs.push(sign);
+                                    if (technical.FingeringsAbove !== undefined) {
+                                        fingeringsAbove.set(sign, technical.FingeringsAbove);
+                                    }
+                                    fingeringPositionsX.set(sign, positionX);
+                                }
                             }
                             // the other-technicals given as text (a string or position: "II", "A", "2ª"), in the note's column
                             //   like a fingering, outside its fingerings and thumb sign, on the side the XML gives. They were not
@@ -7461,8 +7478,8 @@ export abstract class MusicSheetCalculator {
                         const placements: PlacementEnum[] = fingerings.map((fingering: TechnicalInstruction) =>
                             this.getFingeringPlacement(measure, fingering));
                         const sides: Set<PlacementEnum> = new Set(placements);
-                        // the signs and texts outside the fingerings of their side: the thumb signs, then the texts
-                        const outside: TechnicalInstruction[] = [...thumbPositions, ...technicalTexts];
+                        // the signs and texts outside the fingerings of their side: the thumb and harmonic signs, then the texts
+                        const outside: TechnicalInstruction[] = [...signs, ...technicalTexts];
                         for (const mark of outside) {
                             sides.add(mark.placement); // also without fingerings on that side
                         }
@@ -7470,7 +7487,7 @@ export abstract class MusicSheetCalculator {
                             const placed: TechnicalInstruction[] = fingerings.filter((fingering: TechnicalInstruction, index: number) =>
                                 placements[index] === placement);
                             this.placeFingerings(placed, placement, fingeringPositionsX, gse, line,
-                                                 outside.filter((mark: TechnicalInstruction) => mark.placement === placement));
+                                                 outside.filter((mark: TechnicalInstruction) => mark.placement === placement), fingeringsAbove);
                         }
                     }
                 }
@@ -7479,16 +7496,46 @@ export abstract class MusicSheetCalculator {
     }
 
     /**
+     * Whether the fingerings of one side are a stack printed at one note, in the XML from the top down (e.g. "3" over "0"): all are
+     * the same note's, and it isn't a chord whose fingerings an exporter wrote on one of its notes: the note is alone, or has a thumb
+     * sign, or another note has a fingering or thumb sign of its own.
+     */
+    private areStackedOnOneNote(fingerings: TechnicalInstruction[], outside: TechnicalInstruction[],
+                                fingeringsAbove: Map<TechnicalInstruction, number>): boolean {
+        const note: Note = fingerings[0]?.sourceNote;
+        if (fingerings.length < 2 || !note || fingerings.some((other: TechnicalInstruction) => other.sourceNote !== note)) {
+            return false;
+        }
+        const voiceEntry: VoiceEntry = note.ParentVoiceEntry;
+        return voiceEntry.Notes.length < 2 ||
+            outside.some((mark: TechnicalInstruction) => mark.value === VexFlowThumbPositionGlyph.LabelText &&
+                fingeringsAbove.has(mark) && mark.sourceNote === note) ||
+            voiceEntry.TechnicalInstructions.some((other: TechnicalInstruction) =>
+                other.type === TechnicalInstructionType.Fingering && other.sourceNote !== note) ||
+            voiceEntry.Notes.some((other: Note) => other !== note &&
+                other.OtherTechnicals.some((mark: OtherTechnical) => mark.IsThumbPosition));
+    }
+
+    /**
      * Places the fingerings of a staff entry that go on one side of the staff (see getFingeringPlacement()) as labels, stacked from
      * the notes outward on the sky or bottom line, and adds them to the staff entry's FingeringEntries.
      * @param fingerings the fingerings on that side, in XML order
      * @param positionsX the x of each fingering, relative to the staff line (see calculateFingerings())
-     * @param outside the thumb position signs and other-technical texts on that side, placed after (outside) the fingerings
+     * @param outside the thumb position and harmonic signs and other-technical texts on that side, placed after (outside) the
+     *   fingerings, but a sign at its place among those of its note
+     * @param fingeringsAbove how many of its note's fingerings are above a sign
      */
     private placeFingerings(fingerings: TechnicalInstruction[], placement: PlacementEnum, positionsX: Map<TechnicalInstruction, number>,
-                            gse: GraphicalStaffEntry, line: StaffLine, outside: TechnicalInstruction[] = []): void {
+                            gse: GraphicalStaffEntry, line: StaffLine, outside: TechnicalInstruction[] = [],
+                            fingeringsAbove: Map<TechnicalInstruction, number> = new Map<TechnicalInstruction, number>()): void {
         const skybottomcalculator: SkyBottomLineCalculator = line.SkyBottomLineCalculator;
-        if (fingerings.length > 1) {
+        const inXmlOrder: TechnicalInstruction[] = fingerings.slice();
+        if (this.areStackedOnOneNote(fingerings, outside, fingeringsAbove)) {
+            // from the top down in the XML: from the notes outward above them
+            if (placement === PlacementEnum.Above) {
+                fingerings.reverse();
+            }
+        } else if (fingerings.length > 1) {
             // const isBulkFingering: boolean = fingerings.last().sourceNote === fingerings[0].sourceNote;
             //   // bulk fingering = more than one fingering per note given in MusicXML. (some programs export like this sometimes)
             // console.log("isBulkFingering: " + isBulkFingering);
@@ -7522,7 +7569,30 @@ export abstract class MusicSheetCalculator {
                 }
             }
         }
-        fingerings.push(...outside);
+        // the signs of a note are in the XML's order from the top down: the innermost first, a later one goes outside those before it
+        const signs: TechnicalInstruction[] = outside.filter((mark: TechnicalInstruction) => fingeringsAbove.has(mark));
+        if (placement === PlacementEnum.Above) {
+            signs.reverse();
+        }
+        for (const mark of [...signs, ...outside.filter((other: TechnicalInstruction) => !fingeringsAbove.has(other))]) {
+            const above: number = fingeringsAbove.get(mark);
+            const own: TechnicalInstruction[] = inXmlOrder.filter((fingering: TechnicalInstruction) => fingering.sourceNote === mark.sourceNote);
+            if (above === undefined || own.length === 0) {
+                fingerings.push(mark);
+                continue;
+            }
+            // a sign at its place among its note's fingerings: inside those that are further out than it in the XML
+            //   (counted over both sides)
+            const allOfNote: TechnicalInstruction[] = mark.sourceNote.ParentVoiceEntry.TechnicalInstructions.filter(
+                (instruction: TechnicalInstruction) => instruction.type === TechnicalInstructionType.Fingering &&
+                    instruction.sourceNote === mark.sourceNote);
+            const furtherOut: TechnicalInstruction[] = own.filter((fingering: TechnicalInstruction) =>
+                allOfNote.indexOf(fingering) < above === (placement === PlacementEnum.Above));
+            const last: number = Math.max(...fingerings.map((other: TechnicalInstruction, index: number) =>
+                other.sourceNote === mark.sourceNote ? index : -1));
+            fingerings.splice(furtherOut.length > 0 ?
+                Math.min(...furtherOut.map((fingering: TechnicalInstruction) => fingerings.indexOf(fingering))) : last + 1, 0, mark);
+        }
         // A grace note's fingering stands beside those of the main notes, in their row ("1 3" under a grace note and its main
         //   note), not stacked on them: the two columns are close, so the skyline under the one label already holds the other.
         //   So the grace notes' fingerings are placed first, and are written into the sky/bottom line after the others.
@@ -7539,6 +7609,8 @@ export abstract class MusicSheetCalculator {
         const besideMainNotesEdges: number[] = [];
         // the edges (away from the staff) of the fingerings placed so far, as written into the sky/bottom line
         const fingeringEdges: number[] = [];
+        // those of a sign: its outline, without the room a digit's text box has
+        const signEdges: number[] = [];
         for (const fingering of fingerings) {
             const positionX: number = positionsX.get(fingering);
             const alignment: TextAlignmentEnum =
@@ -7561,11 +7633,13 @@ export abstract class MusicSheetCalculator {
                 gLabel.PositionAndShape.BorderTop -= arcRoom;
                 gLabel.PositionAndShape.BorderMarginTop -= arcRoom;
             }
-            if (fingering.value === VexFlowThumbPositionGlyph.LabelText) {
+            const isThumb: boolean = fingering.value === VexFlowThumbPositionGlyph.LabelText;
+            const isSign: boolean = isThumb || fingering.value === VexFlowHarmonicGlyph.LabelText;
+            if (isSign) {
                 // the sign's box, not the text's (it is drawn as a glyph)
                 const box: BoundingBox = gLabel.PositionAndShape;
-                const halfWidth: number = VexFlowThumbPositionGlyph.Width / 2;
-                const height: number = VexFlowThumbPositionGlyph.Height;
+                const halfWidth: number = (isThumb ? VexFlowThumbPositionGlyph.Width : VexFlowHarmonicGlyph.Width) / 2;
+                const height: number = isThumb ? VexFlowThumbPositionGlyph.Height : VexFlowHarmonicGlyph.Height;
                 const above: boolean = placement === PlacementEnum.Above;
                 box.BorderLeft = box.BorderMarginLeft = -halfWidth;
                 box.BorderRight = box.BorderMarginRight = halfWidth;
@@ -7604,8 +7678,11 @@ export abstract class MusicSheetCalculator {
                 if (placement === PlacementEnum.Above) {
                     yShift += 0.1; // above fingerings are a bit closer to the notes than below ones for some reason
                 }
-            } else {
+            } else if (!signEdges.includes(skybottomFurthest)) {
                 yShift += this.rules.FingeringPaddingY;
+            }
+            if (isSign) {
+                yShift += VexFlowThumbPositionGlyph.Gap;
             }
             if (placement === PlacementEnum.Above) {
                 yShift *= -1;
@@ -7628,6 +7705,9 @@ export abstract class MusicSheetCalculator {
                 } else {
                     skybottomcalculator.updateSkyLineInRange(start, end, top);
                     fingeringEdges.push(top);
+                    if (isSign) {
+                        signEdges.push(top);
+                    }
                 }
             } else if (placement === PlacementEnum.Below) {
                 const bottom: number = gLabel.PositionAndShape.RelativePosition.y + gLabel.PositionAndShape.BorderBottom;
@@ -7637,6 +7717,9 @@ export abstract class MusicSheetCalculator {
                 } else {
                     skybottomcalculator.updateBottomLineInRange(start, end, bottom);
                     fingeringEdges.push(bottom);
+                    if (isSign) {
+                        signEdges.push(bottom);
+                    }
                 }
             }
         }

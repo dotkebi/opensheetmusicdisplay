@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Violoncello</part-name></score-part></part-list>
+  <part id="P1">
+    <!-- Fingerings and thumb positions stacked at one note, in the XML from the top down (Popper, High School of Cello
+         Playing Op. 73: No. 12 m7, No. 28 m1, No. 18 m1, No. 9 m15; No. 18 m19, No. 18 m2, No. 21 m17, No. 15 m129). -->
+    <measure number="1">
+      <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>C</sign><line>4</line></clef></attributes>
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><stem>down</stem><notations><technical><thumb-position placement="above"/><fingering placement="above">0</fingering></technical></notations></note>
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><stem>down</stem><notations><technical><fingering placement="above">0</fingering><thumb-position placement="above"/></technical></notations></note>
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><stem>up</stem><notations><technical><fingering placement="below">0</fingering><thumb-position placement="below"/></technical></notations></note>
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><stem>up</stem><notations><technical><thumb-position placement="below"/><fingering placement="below">0</fingering></technical></notations></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><stem>down</stem><notations><technical><fingering placement="above">3</fingering><fingering placement="above">0</fingering></technical></notations></note>
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><stem>up</stem><notations><technical><fingering placement="below">0</fingering><fingering placement="below">4</fingering></technical></notations></note>
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><stem>down</stem><notations><technical><thumb-position placement="above"/><fingering placement="above" relative-y="12">0</fingering></technical></notations></note>
+      <note><pitch><step>G</step><octave>3</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><stem>down</stem><notations><technical><thumb-position placement="below"/><fingering placement="below">0</fingering></technical></notations></note>
+      <note><chord/><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><stem>down</stem><notations><technical><fingering placement="above">0</fingering><thumb-position placement="above"/></technical></notations></note>
+    </measure>
+  </part>
+</score-partwise>

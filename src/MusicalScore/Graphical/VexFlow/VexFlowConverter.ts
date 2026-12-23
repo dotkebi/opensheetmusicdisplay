@@ -31,6 +31,8 @@ import { OrnamentEnum, OrnamentContainer } from "../../VoiceData/OrnamentContain
 import { Notehead, NoteHeadShape } from "../../VoiceData/Notehead";
 import { VexFlowNoteheadParenthesis } from "./VexFlowNoteheadParenthesis";
 import { VexFlowAccidentalMark } from "./VexFlowAccidentalMark";
+import { VexFlowHarmonicGlyph } from "./VexFlowHarmonicGlyph";
+import { OtherTechnical } from "../../VoiceData/OtherTechnical";
 import { VexFlowTremoloStaccato } from "./VexFlowTremoloStaccato";
 import { unitInPixels } from "./VexFlowMusicSheetDrawer";
 import { EngravingRules } from "../EngravingRules";
@@ -1322,9 +1324,16 @@ export class VexFlowConverter {
         const beamNotes: Note[] = gNote.sourceNote.ParentVoiceEntry.Notes[0].NoteBeam?.Notes ?? [gNote.sourceNote];
         const otherVoiceSounding: boolean = articulations.length > 0 &&
             beamNotes.some((note: Note) => VexFlowConverter.otherVoiceSoundsDuring(note.ParentVoiceEntry));
+        // the harmonic signs drawn as labels among the fingerings
+        const harmonicLabels: OtherTechnical[] = VexFlowHarmonicGlyph.outsideFingerings(
+            gNote.sourceNote.ParentVoiceEntry, gNote.parentVoiceEntry.parentStaffEntry.parentMeasure, rules);
         for (const articulation of gNote.sourceNote.ParentVoiceEntry.Articulations) {
             if (articulation.printObject === false) {
                 continue; // of a <notations print-object="no">: played only
+            }
+            if (articulation.articulationEnum === ArticulationEnum.naturalharmonic &&
+                harmonicLabels.some((sign: OtherTechnical) => sign.Placement === articulation.placement)) {
+                continue;
             }
             let vfArtPosition: number = VF.Modifier.Position.ABOVE;
 
