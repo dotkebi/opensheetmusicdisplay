@@ -51,6 +51,7 @@ import { ColDirEnum } from "./BoundingBox";
 import { ITransposeCalculator } from "../Interfaces/ITransposeCalculator";
 import { OctaveShiftParams } from "./OctaveShiftParams";
 import { AccidentalCalculator } from "./AccidentalCalculator";
+import { LyricRows } from "./LyricRows";
 import { MidiInstrument } from "../VoiceData/Instructions/ClefInstruction";
 import { Staff } from "../VoiceData/Staff";
 import { OctaveShift } from "../VoiceData/Expressions/ContinuousExpressions/OctaveShift";
@@ -1220,21 +1221,21 @@ export abstract class MusicSheetCalculator {
         const aboveBottom: number = aboveVerses.size ? Math.min(0, skyBottomLineCalculator.getSkyLineMin())
             - this.rules.LyricsYMarginToBottomLine - this.rules.VerticalBetweenLyricsDistance : 0;
         let aboveTop: number = 0;
+        const rowsOf: (chorus: boolean) => Map<string, number> = chorus => LyricRows.rowsOfVerses(staffLine, lyricsStaffEntriesList,
+            lyricVersesNumber.filter(verse => relevantVerseNumbers[verse] === chorus), this.musicSystems,
+            this.graphicalMusicSheet.ParentMusicSheet.SourceMeasures, this.rules.HorizontalBetweenLyricsDistance);
+        const verseRows: Map<string, number> = rowsOf(false);
+        const chorusRows: Map<string, number> = rowsOf(true);
         // iterate again through the Staffentries with LyricEntries
         len = lyricsStaffEntriesList.length;
         for (const staffEntry of lyricsStaffEntriesList) {
 
-            // Filter verse numbers
-            const filteredLyricVersesNumber: string[] = [];
+            // the rows of the chorus lines, or of the other verses
             let isChorus: boolean = true;
             for (let i: number = 0; i < staffEntry.LyricsEntries.length; i++) {
                 isChorus &&= staffEntry.LyricsEntries[i].LyricsEntry.IsChorus;
             }
-            for (const lyricVerseNumber of lyricVersesNumber){
-                if (relevantVerseNumbers[lyricVerseNumber] === isChorus) {
-                    filteredLyricVersesNumber.push(lyricVerseNumber);
-                }
-            }
+            const rows: Map<string, number> = isChorus ? chorusRows : verseRows;
 
             // set LyricEntryLabel RelativePosition
             const verseNumberLabels: GraphicalLabel[] = [];
@@ -1242,10 +1243,10 @@ export abstract class MusicSheetCalculator {
                 const lyricEntry: GraphicalLyricEntry = staffEntry.LyricsEntries[i];
                 const lyricsEntryLabel: GraphicalLabel = lyricEntry.GraphicalLabel;
 
-                // read the verseNumber and get index of this number in the sorted LyricVerseNumbersList of Instrument
-                // eg verseNumbers: 2,3,4,6 => 1,2,3,4
+                // read the verseNumber and get its row, following the sorted LyricVerseNumbersList of Instrument
+                // eg verseNumbers: 2,3,4,6 => 1,2,3,4 (see LyricRows.rowsOfVerses())
                 const verseNumber: string = lyricEntry.LyricsEntry.VerseNumber;
-                const sortedLyricVerseNumberIndex: number = filteredLyricVersesNumber.indexOf(verseNumber);
+                const verseRow: number = rows.get(verseNumber) ?? -1;
                 const firstPosition: number = lyricsStartYPosition + this.rules.LyricsHeight + this.rules.VerticalBetweenLyricsDistance +
                     this.rules.LyricsYOffsetToStaffHeight;
 
@@ -1253,13 +1254,13 @@ export abstract class MusicSheetCalculator {
                 const above: boolean = lyricEntry.LyricsEntry.placementAbove;
                 const position: number = above
                     ? aboveBottom - (aboveRows.length - 1 - aboveRows.indexOf(verseNumber)) * rowHeight - lyricEntry.HeightBelowVerseLine
-                    : firstPosition + rowHeight * sortedLyricVerseNumberIndex;
+                    : firstPosition + rowHeight * verseRow;
                 if (above) {
                     aboveTop = Math.min(aboveTop, position - rowHeight);
                 }
                 // TODO not sure what this leadsheet lyrics positioning was supposed to be, but it seems to ALWAYS put the lyrics inside the stafflines now.
                 // if (this.leadSheet) {
-                //     position = 3.4 + (this.rules.VerticalBetweenLyricsDistance + this.rules.LyricsHeight) * (sortedLyricVerseNumberIndex);
+                //     position = 3.4 + (this.rules.VerticalBetweenLyricsDistance + this.rules.LyricsHeight) * (verseRow);
                 // }
                 const previousRelativeX: number = lyricsEntryLabel.PositionAndShape.RelativePosition.x;
                 // the label is placed by its bottom: a lyric with line breaks starts on the line of its verse and goes on below it
@@ -1272,6 +1273,14 @@ export abstract class MusicSheetCalculator {
                 }
             }
             this.alignLyricVerseNumberLabels(staffLine, verseNumberLabels);
+        }
+
+        // the bottom line without the lyrics, for the lyrics above the next staff line (see LyricRows.raiseLyricsAbove())
+        const staffLines: StaffLine[] = staffLine.ParentMusicSystem.StaffLines;
+        const nextStaffLine: StaffLine = staffLines[staffLines.indexOf(staffLine) + 1];
+        const lyricsAbove: { left: number, right: number } = nextStaffLine ? LyricRows.rangeOfLyricsAbove(nextStaffLine) : undefined;
+        if (lyricsAbove) {
+            nextStaffLine.BottomLineOverLyricsAbove = skyBottomLineCalculator.getBottomLineMaxInRange(lyricsAbove.left, lyricsAbove.right);
         }
 
         // update BottomLine (on the whole StaffLine's length)
@@ -8046,32 +8055,21 @@ export abstract class MusicSheetCalculator {
         }
     }
 
-    /** The endings between two syllables of a word that the verse doesn't sing, because its word goes on in a later ending
-     *  (Watts, Alas! and did my Savior bleed, m2-6: "sa-" before the endings, "cred" in the 2nd): the first measure of the
-     *  skipped endings and the first one of the ending of the next syllable, on the staff of the syllable. Dashes all the way
-     *  read as a word sung through the 1st ending. Undefined if there are none. */
+    /** The endings between two syllables of a word that the verse doesn't sing (LyricRows.endingsSkipped()), on the staff of the
+     *  syllable. Dashes all the way read as a word sung through the 1st ending. Undefined if there are none. */
     private endingsSkippedByLyricWord(lyricEntry: GraphicalLyricEntry, nextLyricEntry: GraphicalLyricEntry):
         {first: GraphicalMeasure, next: GraphicalMeasure} {
         const sourceMeasures: SourceMeasure[] = this.graphicalMusicSheet.ParentMusicSheet.SourceMeasures;
-        const startIndex: number = sourceMeasures.indexOf(lyricEntry.StaffEntryParent.parentMeasure.parentSourceMeasure);
-        const endIndex: number = sourceMeasures.indexOf(nextLyricEntry.StaffEntryParent.parentMeasure.parentSourceMeasure);
-        let first: number = -1;
-        let next: number = -1;
-        for (let index: number = startIndex + 1; startIndex >= 0 && index < endIndex; index++) {
-            if (first < 0 && sourceMeasures[index].beginsRepetitionEnding()) {
-                first = index;
-            }
-            if (first >= 0 && sourceMeasures[index].endsRepetitionEnding()) {
-                next = sourceMeasures[index + 1].beginsRepetitionEnding() ? index + 1 : -1;
-            }
-        }
-        if (next < 0) {
+        const skipped: { first: SourceMeasure, next: SourceMeasure } = LyricRows.endingsSkipped(
+            lyricEntry.StaffEntryParent.parentMeasure.parentSourceMeasure,
+            nextLyricEntry.StaffEntryParent.parentMeasure.parentSourceMeasure, sourceMeasures);
+        if (!skipped) {
             return undefined;
         }
         const staffIndex: number = lyricEntry.StaffEntryParent.parentMeasure.ParentStaff.idInMusicSheet;
         const measures: GraphicalMeasure[][] = this.graphicalMusicSheet.MeasureList;
-        const firstMeasure: GraphicalMeasure = measures[first]?.[staffIndex];
-        const nextMeasure: GraphicalMeasure = measures[next]?.[staffIndex];
+        const firstMeasure: GraphicalMeasure = measures[sourceMeasures.indexOf(skipped.first)]?.[staffIndex];
+        const nextMeasure: GraphicalMeasure = measures[sourceMeasures.indexOf(skipped.next)]?.[staffIndex];
         return firstMeasure && nextMeasure ? { first: firstMeasure, next: nextMeasure } : undefined;
     }
 

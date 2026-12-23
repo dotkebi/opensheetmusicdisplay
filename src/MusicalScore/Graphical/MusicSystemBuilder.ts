@@ -10,6 +10,7 @@ import {BoundingBox} from "./BoundingBox";
 import {Staff} from "../VoiceData/Staff";
 import {Instrument} from "../Instrument";
 import {PointF2D} from "../../Common/DataObjects/PointF2D";
+import { LyricRows } from "./LyricRows";
 import {StaffLine} from "./StaffLine";
 import {GraphicalLine} from "./GraphicalLine";
 import {GraphicalLabel} from "./GraphicalLabel";
@@ -1599,6 +1600,7 @@ export class MusicSystemBuilder {
                 this.updateStaffLinesRelativePosition(musicSystem, i + 1, lowerStafflineYPos);
             }
         }
+        LyricRows.raiseLyricsAbove(musicSystem, this.rules);
         const firstStaffLine: StaffLine = musicSystem.StaffLines[0];
         musicSystem.PositionAndShape.BorderTop = firstStaffLine.PositionAndShape.RelativePosition.y + firstStaffLine.PositionAndShape.BorderTop;
         const lastStaffLine: StaffLine = musicSystem.StaffLines[musicSystem.StaffLines.length - 1];
