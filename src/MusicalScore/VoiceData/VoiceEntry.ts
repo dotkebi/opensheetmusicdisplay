@@ -161,6 +161,25 @@ export class VoiceEntry {
     public set GraceSlurPlacement(value: PlacementEnum) {
         this.graceSlurPlacement = value;
     }
+    private chordPartOf: VoiceEntry;
+    private chordParts: VoiceEntry[] = [];
+    /** The chord this voice entry is a part of: a chord with notes on several staves (<chord/> with another <staff>) has a voice
+     *  entry per staff, and those after the first refer to it (VoiceGenerator.continueChordInStaffEntry()). Undefined for any
+     *  other voice entry, also for one of the same voice at the same time on another staff after a <backup>. */
+    public get ChordPartOf(): VoiceEntry {
+        return this.chordPartOf;
+    }
+    public set ChordPartOf(value: VoiceEntry) {
+        if (this.chordPartOf) {
+            this.chordPartOf.chordParts = this.chordPartOf.chordParts.filter(part => part !== this);
+        }
+        this.chordPartOf = value;
+        value?.chordParts.push(this);
+    }
+    /** The parts of this chord on other staves than its first note's, see ChordPartOf. */
+    public get ChordParts(): VoiceEntry[] {
+        return this.chordParts;
+    }
     public get Articulations(): Articulation[] {
         return this.articulations;
     }

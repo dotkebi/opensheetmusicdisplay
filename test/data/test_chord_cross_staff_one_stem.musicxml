@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Chords on both staves of a piano part (chord notes with another staff). m1: stems up, a beamed pair, a flagged eighth, a half.
+     m2: stems down, a beamed pair, a quarter. m3: beat 1 the same voice on both staves after a backup (no chord); beat 3 a chord
+     whose parts have different stems. m4: a whole note chord. m5: marks at the
+     stem's end: a staccato on the lower note, an accent on both, a tremolo on both; stem down: a staccato on the upper note. Dynamics: m1 f under the upper staff, p under the lower one; m2 fp
+     between the staves. The same file in osmd-dart, the OSMD fork, 02front and 03app. -->
+<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
+<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list><part id="P1">
+<measure number="1">
+<attributes><divisions>2</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>
+<direction placement="below"><direction-type><dynamics><f/></dynamics></direction-type><staff>1</staff></direction>
+<note><pitch><step>A</step><octave>3</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type><stem>up</stem><staff>2</staff><beam number="1">begin</beam><notations><articulations><staccatissimo/></articulations></notations></note>
+<note><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type><stem>up</stem><staff>1</staff></note>
+<note><chord/><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type><stem>up</stem><staff>1</staff></note>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type><stem>up</stem><staff>1</staff><beam number="1">end</beam></note>
+<note><chord/><pitch><step>B</step><octave>3</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type><stem>up</stem><staff>2</staff></note>
+<note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type><stem>up</stem><staff>1</staff></note>
+<note><chord/><pitch><step>G</step><octave>3</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type><stem>up</stem><staff>2</staff></note>
+<note><rest/><duration>1</duration><voice>1</voice><type>eighth</type><staff>1</staff></note>
+<note><pitch><step>F</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>half</type><stem>up</stem><staff>1</staff></note>
+<note><chord/><pitch><step>A</step><octave>3</octave></pitch><duration>4</duration><voice>1</voice><type>half</type><stem>up</stem><staff>2</staff></note>
+<backup><duration>8</duration></backup>
+<note><rest/><duration>4</duration><voice>5</voice><type>half</type><staff>2</staff></note>
+<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type><staff>2</staff></direction>
+<note><pitch><step>D</step><octave>2</octave></pitch><duration>4</duration><voice>5</voice><type>half</type><stem>down</stem><staff>2</staff></note>
+</measure>
+<measure number="2">
+<direction placement="below"><direction-type><dynamics><fp/></dynamics></direction-type><staff>1</staff></direction>
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type><stem>down</stem><staff>1</staff><beam number="1">begin</beam></note>
+<note><chord/><pitch><step>E</step><octave>3</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type><stem>down</stem><staff>2</staff></note>
+<note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type><stem>down</stem><staff>1</staff><beam number="1">end</beam></note>
+<note><chord/><pitch><step>F</step><octave>3</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type><stem>down</stem><staff>2</staff></note>
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><stem>down</stem><staff>1</staff></note>
+<note><chord/><pitch><step>G</step><octave>3</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><stem>down</stem><staff>2</staff></note>
+<note><pitch><step>E</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>half</type><stem>down</stem><staff>1</staff></note>
+</measure>
+<measure number="3">
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>half</type><stem>up</stem><staff>1</staff></note>
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>half</type><stem>up</stem><staff>1</staff></note>
+<note><chord/><pitch><step>E</step><octave>3</octave></pitch><duration>4</duration><voice>1</voice><type>half</type><stem>down</stem><staff>2</staff></note>
+<backup><duration>8</duration></backup>
+<note><pitch><step>E</step><octave>3</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><stem>up</stem><staff>2</staff></note>
+<note><rest/><duration>6</duration><voice>1</voice><type>half</type><dot/><staff>2</staff></note>
+</measure>
+<measure number="4">
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>8</duration><voice>1</voice><type>whole</type><staff>1</staff></note>
+<note><chord/><pitch><step>E</step><octave>3</octave></pitch><duration>8</duration><voice>1</voice><type>whole</type><staff>2</staff></note>
+</measure>
+<measure number="5">
+<note><pitch><step>F</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><stem>up</stem><staff>1</staff></note>
+<note><chord/><pitch><step>G</step><octave>3</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><stem>up</stem><staff>2</staff><notations><articulations><staccato placement="above"/></articulations></notations></note>
+<note><pitch><step>F</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><stem>up</stem><staff>1</staff><notations><articulations><accent placement="above"/></articulations></notations></note>
+<note><chord/><pitch><step>A</step><octave>3</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><stem>up</stem><staff>2</staff><notations><articulations><accent placement="above"/></articulations></notations></note>
+<note><pitch><step>F</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><stem>up</stem><staff>1</staff><notations><ornaments><tremolo type="single">1</tremolo></ornaments></notations></note>
+<note><chord/><pitch><step>A</step><octave>3</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><stem>up</stem><staff>2</staff><notations><ornaments><tremolo type="single">1</tremolo></ornaments></notations></note>
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><stem>down</stem><staff>1</staff><notations><articulations><staccato placement="below"/></articulations></notations></note>
+<note><chord/><pitch><step>E</step><octave>3</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><stem>down</stem><staff>2</staff></note>
+</measure>
+</part></score-partwise>

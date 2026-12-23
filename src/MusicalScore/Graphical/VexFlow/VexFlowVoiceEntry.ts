@@ -19,6 +19,9 @@ export class VexFlowVoiceEntry extends GraphicalVoiceEntry {
     /** A grace note that no main note follows in its staff entry (e.g. the only note of its voice there), drawn as its own
      *  tickable of the voice. Unlike a grace note after its main note (VoiceEntry.GraceAfterMainNote), it keeps its timestamp. */
     public isStandAloneGrace: boolean = false;
+    /** Articulations of the other parts of this chord on several staves that go to this part's stem end, made before
+     *  vfStaveNote (VexFlowConverter.generateArticulations() adds them). */
+    public crossStaffChordMarks: VF.Modifier[] = [];
 
     constructor(parentVoiceEntry: VoiceEntry, parentStaffEntry: GraphicalStaffEntry, rules?: EngravingRules) {
         super(parentVoiceEntry, parentStaffEntry, rules);
