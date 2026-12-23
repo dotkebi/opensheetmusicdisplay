@@ -676,7 +676,12 @@ export class VexFlowConverter {
                 } else {
                     keys = ["b/4"]; // default placement
 
-                    // pause rest encircled by two beamed notes: place rest just below previous note
+                    // pause rest encircled by two beamed notes: on the middle line, or next to other voices' notes just below
+                    //   the previous note, but not past the middle line to the other voices' side (under stems up, over stems
+                    //   down). VexFlowMeasure.clearRestsOfTheirBeams() then moves it clear of the beam where it would touch it.
+                    //   Upstream always places it below the previous note: after a low bass note the rest went down to it,
+                    //   under the staff and into the tie of the lower voice (Wolf, Fussreise m71, m51, left hand; the print has
+                    //   all rests of the beam in the staff). Same as osmd-dart.
                     const pauseVoiceEntry: VoiceEntry = note.parentVoiceEntry?.parentVoiceEntry;
                     if (pauseVoiceEntry) {
                         const neighborGSEs: GraphicalStaffEntry[] = note.parentVoiceEntry?.parentStaffEntry.parentMeasure.staffEntries;
@@ -707,7 +712,21 @@ export class VexFlowConverter {
                                     const vfpitch: [string, string, ClefInstruction] = VexFlowConverter.pitch(
                                         VexFlowConverter.restToNotePitch(previousNotePitch.getTransposedPitch(-2), clef),
                                         false, clef);
-                                    keys = [vfpitch[0]];
+                                    const line: number = VF.keyProperties(vfpitch[0], undefined, undefined).line;
+                                    const stemSide: number = VexFlowConverter.entryStemSide(previousVoiceEntry);
+                                    const noteOfOtherVoice: (gse: GraphicalStaffEntry) => boolean = (gse: GraphicalStaffEntry) =>
+                                        gse.graphicalVoiceEntries.some(other =>
+                                            other.parentVoiceEntry.ParentVoice !== pauseVoiceEntry.ParentVoice &&
+                                            other.notes.some(n => !n.sourceNote.isRest() && n.sourceNote.PrintObject));
+                                    // (a rest at the time of another voice's note or rest is placed next to that, see below: as before)
+                                    if (neighborGSEs[pauseVEIndex].graphicalVoiceEntries.some(other =>
+                                        other.parentVoiceEntry !== pauseVoiceEntry && !other.parentVoiceEntry.IsGrace &&
+                                        other.notes.some(n => n.sourceNote.PrintObject)) ||
+                                        neighborGSEs.some(noteOfOtherVoice) &&
+                                        !(stemSide === 1 && line < VexFlowConverter.RestMiddleLine) &&
+                                        !(stemSide === -1 && line > VexFlowConverter.RestMiddleLine)) {
+                                        keys = [vfpitch[0]];
+                                    }
                                 }
                             }
                         }

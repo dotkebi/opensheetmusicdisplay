@@ -1185,6 +1185,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
     /** Draws this measure's note content. */
     private drawNotes(ctx: Vex.IRenderContext): void {
         this.postFormatBeams();
+        this.clearRestsOfTheirBeams();
         this.clearRestsOfHeldNotes();
         this.separateRestsFromCenteredMeasureRests();
         this.moveCenteredRestsClearOfSlurs();
@@ -1818,12 +1819,14 @@ export class VexFlowMeasure extends GraphicalMeasure {
      * (SkyBottomLineCalculator.applyGeometricSkylineSideEffectsOnly()), which skips the draw of the skyline calculation:
      * the beams would extend the stems when the measure is drawn instead, at the stave's final position rather than the
      * skyline calculation's, so a few stems and beams would end a few trillionths of a pixel off where render() draws them.
-     * Also what drawNotes() does to the notes of this fork: the rests of held notes move clear of them (clearRestsOfHeldNotes()),
+     * Also what drawNotes() does to the notes of this fork: the rests in beams move clear of them (clearRestsOfTheirBeams()),
+     * the rests of held notes move clear of them (clearRestsOfHeldNotes()),
      * and the notes of cross-staff beams follow the stave (refreshCrossStaffBeamNoteYs()).
      */
     public applyDrawSideEffects(): void {
         if (!this.MeasureRepeat) { // draw() draws the repeat sign instead of the notes then, see drawNotes()
             this.postFormatBeams();
+            this.clearRestsOfTheirBeams();
             this.clearRestsOfHeldNotes();
             this.separateRestsFromCenteredMeasureRests();
             this.moveCenteredRestsClearOfSlurs();
@@ -2299,6 +2302,106 @@ export class VexFlowMeasure extends GraphicalMeasure {
         for (const [voiceID, index] of pending) {
             this.vftuplets[voiceID][index] = this.createVfTuplet(this.tuplets[voiceID][index], voiceID, index);
         }
+    }
+
+    /**
+     * A rest inside a beamed group of its own voice moves away from the beam, by half lines toward the noteheads' side,
+     * until its glyph is a quarter of a space away from the beam lines over it. The rest starts on the middle line (or its
+     * voice's side of it, VexFlowConverter.StaveNote()), where a beam near the staff runs into it: Wolf, Fussreise m71,
+     * left hand, stems up from the ledger lines under the staff, the beam on the top line; the print has the 16th rests
+     * right under the beam. Not a rest with another voice's visible note or rest at its time (stavenote.js places those), one
+     * the MusicXML puts on a line (display-step), an invisible one, nor one in a beam across staves. Same as osmd-dart
+     * (clearRestsOfTheirBeams()).
+     * Needs the beams post-formatted, so it runs when the measure is drawn, after postFormatBeams(); what the last call did
+     * is taken back first, so drawing again doesn't add it up.
+     */
+    private clearRestsOfTheirBeams(): void {
+        const margin: number = 0.25;
+        const entriesOfVoice: Map<Voice, GraphicalVoiceEntry[]> = new Map();
+        const notesOfStaff: Set<any> = new Set();
+        for (const staffEntry of this.staffEntries) {
+            for (const gve of staffEntry.graphicalVoiceEntries) {
+                const note: any = (gve as VexFlowVoiceEntry).vfStaveNote;
+                if (!note?.getKeyProps || !note.setKeyLine || gve.parentVoiceEntry.IsGrace) {
+                    continue;
+                }
+                notesOfStaff.add(note);
+                const voice: Voice = gve.parentVoiceEntry.ParentVoice;
+                if (!entriesOfVoice.has(voice)) {
+                    entriesOfVoice.set(voice, []);
+                }
+                entriesOfVoice.get(voice).push(gve);
+                if (note.osmdBeamRestLines) {
+                    note.setKeyLine(0, note.getKeyLine(0) - note.osmdBeamRestLines);
+                    note.osmdBeamRestLines = undefined;
+                }
+            }
+        }
+        for (const entries of entriesOfVoice.values()) {
+            const vfnotes: any[] = entries.map(entry => (entry as VexFlowVoiceEntry).vfStaveNote);
+            for (let i: number = 1; i < vfnotes.length - 1; i++) {
+                const rest: any = vfnotes[i];
+                if (!rest.isRest() || rest.isCenterAligned() || rest.osmdExplicitRest || rest.osmdInvisible) {
+                    continue;
+                }
+                const beam: any = vfnotes.slice(0, i).reverse().find(note => !note.isRest())?.beam;
+                if (!beam || beam !== vfnotes.slice(i + 1).find(note => !note.isRest())?.beam ||
+                    beam.unbeamable || !beam.postFormatted || !beam.getNotes().every((note: any) => notesOfStaff.has(note))) {
+                    continue;
+                }
+                const extent: { above: number, below: number } = VexFlowConverter.restExtent(rest.getDuration());
+                const otherVoiceHere: boolean = entries[i].parentStaffEntry.graphicalVoiceEntries.some(other =>
+                    other !== entries[i] && !other.parentVoiceEntry.IsGrace && other.notes.some(note => note.sourceNote.PrintObject));
+                if (!extent || otherVoiceHere) {
+                    continue;
+                }
+                // (VexFlow's bounding boxes leave out the x shifts, with which notes are drawn)
+                const box: VF.BoundingBox = rest.getBoundingBox();
+                const left: number = box.getX() + rest.getXShift();
+                // (the notes' y values only follow the stave's place once the voices are drawn there)
+                beam.getNotes().forEach((note: any) => note.setStave(this.stave));
+                const edge: number = VexFlowMeasure.beamEdgeOver(beam, left, left + box.getW());
+                if (edge === undefined) {
+                    continue;
+                }
+                const edgeLine: number = (this.stave.getYForNote(0) - edge) / this.stave.getSpacingBetweenLines();
+                const up: boolean = beam.stem_direction === VF.Stem.UP;
+                const start: number = rest.getKeyLine(0);
+                const over: number = up ? start + extent.above + margin - edgeLine : edgeLine - (start - extent.below - margin);
+                if (over <= 0) {
+                    continue;
+                }
+                const move: number = Math.ceil(over * 2 - 1e-6) / 2 * (up ? -1 : 1);
+                rest.setKeyLine(0, start + move);
+                rest.osmdBeamRestLines = move;
+            }
+        }
+    }
+
+    /** The y of the edge of a post-formatted beam's lines on the noteheads' side between two x, undefined if no line is there. */
+    private static beamEdgeOver(beam: any, left: number, right: number): number {
+        const firstX: number = beam.getNotes()[0].getStemX();
+        const dir: number = beam.stem_direction;
+        const thickness: number = beam.render_options.beam_width * dir;
+        let lineY: number = beam.getBeamYToDraw(); // (a post-formatted beam is drawn from its first stem's tip)
+        let edge: number = undefined;
+        for (const duration of ["4", "8", "16", "32", "64"]) {
+            for (const line of beam.getBeamLines(duration)) {
+                const from: number = Math.min(line.start, line.end);
+                const to: number = Math.max(line.start, line.end);
+                if (to <= left || from >= right) {
+                    continue;
+                }
+                for (const x of [Math.max(from, left), Math.min(to, right)]) {
+                    const y: number = beam.getSlopeY(x, firstX, lineY, beam.slope) + thickness;
+                    if (edge === undefined || y * dir > edge * dir) {
+                        edge = y;
+                    }
+                }
+            }
+            lineY += thickness * 1.5;
+        }
+        return edge;
     }
 
     /**
