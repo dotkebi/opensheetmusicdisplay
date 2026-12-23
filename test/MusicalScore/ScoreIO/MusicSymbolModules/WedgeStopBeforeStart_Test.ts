@@ -17,6 +17,8 @@ import { TestUtils } from "../../../Util/TestUtils";
  *   drew a hairpin through every system to the last one (openscore string quartets, e.g. Beethoven op. 18 no. 1 m109).
  * - a stop with an <offset> written at the start of the measure, before the start it belongs to (a generator's hairpin within one
  *   measure), was dropped the same way (no wedge of its number open), and the start stayed open.
+ * - "stop, start" at one beat with no wedge open (Schumann op. 41 no. 3, Elgar op. 83) gave the start that stop, a wedge of no
+ *   length: its end is lost in the file. It ends with its measure, or earlier at the next dynamic or wedge of its number.
  * Now the start closes at the stop read before it, and a wedge without a stop ends at the end of the measure it starts in.
  * A word dynamic ("dim.") without a following dynamic draws no line and still runs to the end of the piece.
  */
@@ -152,5 +154,53 @@ describe("Wedge stop written before its start, wedge without a stop", () => {
             }
         }
         expect(drawn.sort()).to.deep.equal(["crescendo m1 in m1-4", "crescendo m3 in m1-4", "diminuendo m1 in m1-4", "diminuendo m2 in m1-4"]);
+    });
+
+    describe("a stop at the time of its start, written before it", () => {
+        const note: (duration: number, type: string) => string = (duration: number, type: string): string =>
+            `<note><pitch><step>C</step><octave>5</octave></pitch><duration>${duration}</duration><voice>1</voice><type>${type}</type></note>`;
+        const direction: (inner: string) => string = (inner: string): string =>
+            `<direction placement="below"><direction-type>${inner}</direction-type></direction>`;
+        const half: string = note(4, "half");
+        const quarter: string = note(2, "quarter");
+        const stop: string = direction("<wedge type=\"stop\" number=\"1\"/>");
+        const dim: string = direction("<wedge type=\"diminuendo\" number=\"1\"/>");
+        const cresc: string = direction("<wedge type=\"crescendo\" number=\"1\"/>");
+        const p: string = direction("<dynamics><p/></dynamics>");
+        const lost: string = `${half}${stop}${half}<backup><duration>4</duration></backup>`;
+
+        async function spans(first: string, second: string): Promise<string[]> {
+            await osmd.load(`<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><part-list><score-part id="P1">
+<part-name>Violin</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>2</divisions>
+<time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>${first}</measure>
+<measure number="2">${second}</measure></part></score-partwise>`);
+            return wedges().map(w => `${ContDynamicEnum[w.DynamicType]} ${at(w.StartMultiExpression)} - ${at(w.EndMultiExpression)}` +
+                ` stop ${w.StopTimestamp?.RealValue}`);
+        }
+
+        it("ends with the measure, not at a stop of a later measure", async () => {
+            expect(await spans(`${lost}${dim}${half}`, `${cresc}${half}${stop}${half}`)).to.deep.equal(
+                ["diminuendo m1 0.5 - m1 0.5 stop 1", "crescendo m2 0 - m2 0 stop 0.5"]);
+        });
+
+        it("loses the end of a later \"stop, start\" at one beat in the same way", async () => {
+            expect(await spans(`${lost}${dim}${half}`, `${lost}${cresc}${half}`)).to.deep.equal(
+                ["diminuendo m1 0.5 - m1 0.5 stop 1", "crescendo m2 0.5 - m2 0.5 stop 1"]);
+        });
+
+        it("ends at the next wedge of its number", async () => {
+            expect(await spans(`${lost}${dim}${quarter}${cresc}${quarter}${stop}`, `${half}${half}`)).to.deep.equal(
+                ["diminuendo m1 0.5 - m1 0.5 stop 0.75", "crescendo m1 0.75 - m1 0.75 stop 1"]);
+        });
+
+        it("ends at the next dynamic", async () => {
+            expect(await spans(`${lost}${dim}${quarter}${p}${quarter}`, `${half}${half}`)).to.deep.equal(
+                ["diminuendo m1 0.5 - m1 0.5 stop 0.75"]);
+        });
+
+        it("keeps a stop that follows it in its measure", async () => {
+            expect(await spans(`${lost}${dim}${quarter}${stop}${quarter}`, `${half}${half}`)).to.deep.equal(
+                ["diminuendo m1 0.5 - m1 0.5 stop 0.75"]);
+        });
     });
 });

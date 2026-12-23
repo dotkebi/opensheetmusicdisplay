@@ -51,6 +51,7 @@ import { ColDirEnum } from "./BoundingBox";
 import { ITransposeCalculator } from "../Interfaces/ITransposeCalculator";
 import { OctaveShiftParams } from "./OctaveShiftParams";
 import { AccidentalCalculator } from "./AccidentalCalculator";
+import { LyricRows } from "./LyricRows";
 import { MidiInstrument } from "../VoiceData/Instructions/ClefInstruction";
 import { Staff } from "../VoiceData/Staff";
 import { OctaveShift } from "../VoiceData/Expressions/ContinuousExpressions/OctaveShift";
@@ -86,6 +87,15 @@ import { TabNote } from "../VoiceData/TabNote";
 import { CooperativeYielder } from "../../Util/CooperativeYielder";
 import { TabFretTransposer } from "./TabFretTransposer";
 import { CollectionUtil } from "../../Util/CollectionUtil";
+
+/** What the x layout of a column of measures started with, see MusicSheetCalculator.showAccidentalsAtSystemStart(). */
+interface XLayoutInputs {
+    measures: GraphicalMeasure[];
+    /** From MusicSheetCalculator.getXLayoutState(). */
+    state: any;
+    /** The minimum width is multiplied by this factor. */
+    widthFactor: number;
+}
 
 /**
  * Class used to do all the calculations in a MusicSheet, which in the end populates a GraphicalMusicSheet.
@@ -580,6 +590,7 @@ export abstract class MusicSheetCalculator {
             let measureWidthFactor: number = 1;
             for (let i: number = 0; i < this.graphicalMusicSheet.MeasureList.length; i++) {
                 measures = this.graphicalMusicSheet.MeasureList[i];
+                this.showAccidentalsWithinSystem(measures);
                 let minimumStaffEntriesWidth: number = this.calculateMeasureXLayout(measures);
                 minimumStaffEntriesWidth = this.calculateMeasureWidthFromStaffEntries(measures, minimumStaffEntriesWidth);
                 if (minimumStaffEntriesWidth > maxWidth) {
@@ -593,6 +604,7 @@ export abstract class MusicSheetCalculator {
                     }
                 }
                 minimumStaffEntriesWidth *= globalWidthFactor * measureWidthFactor;
+                this.setXLayoutWidthFactor(measures, globalWidthFactor * measureWidthFactor);
                 //console.log(`min width for measure ${measures[0].MeasureNumber}: ${minimumStaffEntriesWidth}`);
                 MusicSheetCalculator.setMeasuresMinStaffEntriesWidth(measures, minimumStaffEntriesWidth);
                 // minLength = Math.max(minLength, minimumStaffEntriesWidth * 1.2 + maxInstructionsLength);
@@ -637,6 +649,7 @@ export abstract class MusicSheetCalculator {
             let measureWidthFactor: number = 1;
             for (let i: number = 0; i < total; i++) {
                 measures = this.graphicalMusicSheet.MeasureList[i];
+                this.showAccidentalsWithinSystem(measures);
                 let minimumStaffEntriesWidth: number = this.calculateMeasureXLayout(measures);
                 minimumStaffEntriesWidth = this.calculateMeasureWidthFromStaffEntries(measures, minimumStaffEntriesWidth);
                 if (minimumStaffEntriesWidth > maxWidth) {
@@ -650,6 +663,7 @@ export abstract class MusicSheetCalculator {
                     }
                 }
                 minimumStaffEntriesWidth *= globalWidthFactor * measureWidthFactor;
+                this.setXLayoutWidthFactor(measures, globalWidthFactor * measureWidthFactor);
                 MusicSheetCalculator.setMeasuresMinStaffEntriesWidth(measures, minimumStaffEntriesWidth);
                 onMeasureProcessed?.(i + 1, total);
                 if (yielder.needsYield) { await yielder.yieldNow(); }
@@ -668,6 +682,76 @@ export abstract class MusicSheetCalculator {
                 }
             }
         }
+    }
+
+    /** What calculateXLayout() had for the measures of a column (key: the source measure) with accidentals that depend on whether
+     *  they start a system (GraphicalMeasure.AccidentalsAtSystemStart), to calculate their x layout again if they do. */
+    private xLayoutInputs: Map<SourceMeasure, XLayoutInputs> = new Map<SourceMeasure, XLayoutInputs>();
+
+    /** Before the x layout of a column: gives its notes the accidentals they get within a system. Which measures start one is
+     *  only known when the systems are built, see showAccidentalsAtSystemStart(). */
+    private showAccidentalsWithinSystem(measures: GraphicalMeasure[]): void {
+        if (!measures.some(measure => measure?.AccidentalsAtSystemStart.length > 0)) {
+            return;
+        }
+        for (const measure of measures) {
+            measure?.showAccidentalsAtSystemStart(false);
+        }
+        this.xLayoutInputs.set(measures.find(measure => measure).parentSourceMeasure,
+                               { measures: measures, state: this.getXLayoutState(), widthFactor: 1 });
+    }
+
+    private setXLayoutWidthFactor(measures: GraphicalMeasure[], widthFactor: number): void {
+        const inputs: XLayoutInputs = this.xLayoutInputs.get(measures.find(measure => measure)?.parentSourceMeasure);
+        if (inputs) {
+            inputs.widthFactor = widthFactor;
+        }
+    }
+
+    /**
+     * Gives the notes of a source measure the accidentals they get where the measure starts a system
+     * (GraphicalMeasure.AccidentalsAtSystemStart), and calculates its x layout and minimum width again with them.
+     * Called by the music system builder for the first measure of each system. The measure already didn't fit in the system before
+     * without these accidentals, so the room they take doesn't change where the system starts.
+     */
+    public showAccidentalsAtSystemStart(sourceMeasure: SourceMeasure): void {
+        const inputs: XLayoutInputs = this.xLayoutInputs.get(sourceMeasure);
+        if (!inputs) {
+            return;
+        }
+        const measures: GraphicalMeasure[] = inputs.measures;
+        const widthsBefore: number[] = measures.map(measure => measure?.minimumStaffEntriesWidth);
+        for (const measure of measures) {
+            measure?.showAccidentalsAtSystemStart(true);
+        }
+        const stateAfterLastMeasure: any = this.getXLayoutState();
+        this.setXLayoutState(inputs.state);
+        const width: number = this.calculateMeasureWidthFromStaffEntries(measures, this.calculateMeasureXLayout(measures));
+        this.setXLayoutState(stateAfterLastMeasure);
+        const hasFixedWidth: boolean = this.rules.FixedMeasureWidth &&
+            (this.rules.FixedMeasureWidthUseForPickupMeasures || !sourceMeasure.ImplicitMeasure);
+        const widthOfNotes: number = hasFixedWidth ? 0 : this.notesWidth(measures);
+        measures.forEach((measure, i) => {
+            if (measure) {
+                measure.minimumStaffEntriesWidth = hasFixedWidth ? widthsBefore[i] : width * inputs.widthFactor;
+                measure.widthOfNotesAtSystemStart = widthOfNotes;
+            }
+        });
+    }
+
+    /** The width (units) of the notes of a column after its x layout, not justified: with the accidentals before the first and up to the
+     *  head of the last. */
+    protected notesWidth(measures: GraphicalMeasure[]): number {
+        return 0;
+    }
+
+    /** A copy of what the x layout of a column takes over from the column before (e.g. how far its lyrics reach into the next one). */
+    protected getXLayoutState(): any {
+        return undefined;
+    }
+
+    protected setXLayoutState(state: any): void {
+        return;
     }
 
     public calculateMeasureWidthFromStaffEntries(measuresVertical: GraphicalMeasure[], oldMinimumStaffEntriesWidth: number): number {
@@ -1220,21 +1304,21 @@ export abstract class MusicSheetCalculator {
         const aboveBottom: number = aboveVerses.size ? Math.min(0, skyBottomLineCalculator.getSkyLineMin())
             - this.rules.LyricsYMarginToBottomLine - this.rules.VerticalBetweenLyricsDistance : 0;
         let aboveTop: number = 0;
+        const rowsOf: (chorus: boolean) => Map<string, number> = chorus => LyricRows.rowsOfVerses(staffLine, lyricsStaffEntriesList,
+            lyricVersesNumber.filter(verse => relevantVerseNumbers[verse] === chorus), this.musicSystems,
+            this.graphicalMusicSheet.ParentMusicSheet.SourceMeasures, this.rules.HorizontalBetweenLyricsDistance);
+        const verseRows: Map<string, number> = rowsOf(false);
+        const chorusRows: Map<string, number> = rowsOf(true);
         // iterate again through the Staffentries with LyricEntries
         len = lyricsStaffEntriesList.length;
         for (const staffEntry of lyricsStaffEntriesList) {
 
-            // Filter verse numbers
-            const filteredLyricVersesNumber: string[] = [];
+            // the rows of the chorus lines, or of the other verses
             let isChorus: boolean = true;
             for (let i: number = 0; i < staffEntry.LyricsEntries.length; i++) {
                 isChorus &&= staffEntry.LyricsEntries[i].LyricsEntry.IsChorus;
             }
-            for (const lyricVerseNumber of lyricVersesNumber){
-                if (relevantVerseNumbers[lyricVerseNumber] === isChorus) {
-                    filteredLyricVersesNumber.push(lyricVerseNumber);
-                }
-            }
+            const rows: Map<string, number> = isChorus ? chorusRows : verseRows;
 
             // set LyricEntryLabel RelativePosition
             const verseNumberLabels: GraphicalLabel[] = [];
@@ -1242,10 +1326,10 @@ export abstract class MusicSheetCalculator {
                 const lyricEntry: GraphicalLyricEntry = staffEntry.LyricsEntries[i];
                 const lyricsEntryLabel: GraphicalLabel = lyricEntry.GraphicalLabel;
 
-                // read the verseNumber and get index of this number in the sorted LyricVerseNumbersList of Instrument
-                // eg verseNumbers: 2,3,4,6 => 1,2,3,4
+                // read the verseNumber and get its row, following the sorted LyricVerseNumbersList of Instrument
+                // eg verseNumbers: 2,3,4,6 => 1,2,3,4 (see LyricRows.rowsOfVerses())
                 const verseNumber: string = lyricEntry.LyricsEntry.VerseNumber;
-                const sortedLyricVerseNumberIndex: number = filteredLyricVersesNumber.indexOf(verseNumber);
+                const verseRow: number = rows.get(verseNumber) ?? -1;
                 const firstPosition: number = lyricsStartYPosition + this.rules.LyricsHeight + this.rules.VerticalBetweenLyricsDistance +
                     this.rules.LyricsYOffsetToStaffHeight;
 
@@ -1253,13 +1337,13 @@ export abstract class MusicSheetCalculator {
                 const above: boolean = lyricEntry.LyricsEntry.placementAbove;
                 const position: number = above
                     ? aboveBottom - (aboveRows.length - 1 - aboveRows.indexOf(verseNumber)) * rowHeight - lyricEntry.HeightBelowVerseLine
-                    : firstPosition + rowHeight * sortedLyricVerseNumberIndex;
+                    : firstPosition + rowHeight * verseRow;
                 if (above) {
                     aboveTop = Math.min(aboveTop, position - rowHeight);
                 }
                 // TODO not sure what this leadsheet lyrics positioning was supposed to be, but it seems to ALWAYS put the lyrics inside the stafflines now.
                 // if (this.leadSheet) {
-                //     position = 3.4 + (this.rules.VerticalBetweenLyricsDistance + this.rules.LyricsHeight) * (sortedLyricVerseNumberIndex);
+                //     position = 3.4 + (this.rules.VerticalBetweenLyricsDistance + this.rules.LyricsHeight) * (verseRow);
                 // }
                 const previousRelativeX: number = lyricsEntryLabel.PositionAndShape.RelativePosition.x;
                 // the label is placed by its bottom: a lyric with line breaks starts on the line of its verse and goes on below it
@@ -1272,6 +1356,14 @@ export abstract class MusicSheetCalculator {
                 }
             }
             this.alignLyricVerseNumberLabels(staffLine, verseNumberLabels);
+        }
+
+        // the bottom line without the lyrics, for the lyrics above the next staff line (see LyricRows.raiseLyricsAbove())
+        const staffLines: StaffLine[] = staffLine.ParentMusicSystem.StaffLines;
+        const nextStaffLine: StaffLine = staffLines[staffLines.indexOf(staffLine) + 1];
+        const lyricsAbove: { left: number, right: number } = nextStaffLine ? LyricRows.rangeOfLyricsAbove(nextStaffLine) : undefined;
+        if (lyricsAbove) {
+            nextStaffLine.BottomLineOverLyricsAbove = skyBottomLineCalculator.getBottomLineMaxInRange(lyricsAbove.left, lyricsAbove.right);
         }
 
         // update BottomLine (on the whole StaffLine's length)
@@ -3303,6 +3395,7 @@ export abstract class MusicSheetCalculator {
         const musicSystemBuilder: MusicSystemBuilder = new MusicSystemBuilder();
         musicSystemBuilder.endWordsWidth = (sourceMeasure: SourceMeasure): number => this.endWordsWidth(sourceMeasure);
         musicSystemBuilder.lastMeasureWordsWidth = (measures: GraphicalMeasure[]): number => this.lastMeasureWordsWidth(measures);
+        musicSystemBuilder.showAccidentalsAtSystemStart = (sourceMeasure: SourceMeasure): void => this.showAccidentalsAtSystemStart(sourceMeasure);
         musicSystemBuilder.initialize(this.graphicalMusicSheet, visibleMeasureList, numberOfStaffLines);
         this.musicSystems = musicSystemBuilder.buildMusicSystems();
 
@@ -3609,6 +3702,7 @@ export abstract class MusicSheetCalculator {
         const musicSystemBuilder: MusicSystemBuilder = new MusicSystemBuilder();
         musicSystemBuilder.endWordsWidth = (sourceMeasure: SourceMeasure): number => this.endWordsWidth(sourceMeasure);
         musicSystemBuilder.lastMeasureWordsWidth = (measures: GraphicalMeasure[]): number => this.lastMeasureWordsWidth(measures);
+        musicSystemBuilder.showAccidentalsAtSystemStart = (sourceMeasure: SourceMeasure): void => this.showAccidentalsAtSystemStart(sourceMeasure);
         await step(() => musicSystemBuilder.initialize(this.graphicalMusicSheet, visibleMeasureList, numberOfStaffLines));
         await step(() => { this.musicSystems = musicSystemBuilder.buildMusicSystems(); }, 0.02);
 
@@ -7159,7 +7253,8 @@ export abstract class MusicSheetCalculator {
             );
         }
 
-        accidentalCalculator.doCalculationsAtEndOfMeasure();
+        accidentalCalculator.doCalculationsAtEndOfMeasure(
+            sourceMeasure.isFirstPartOfMeasureWith(sourceMeasure.getNextMeasure(this.graphicalMusicSheet.ParentMusicSheet.SourceMeasures)));
         this.updateActiveClefAtMeasureEnd(sourceMeasure, staffIndex, activeClefs);
         for (let idx: number = 0, len: number = sourceMeasure.StaffLinkedExpressions[staffIndex].length; idx < len; ++idx) {
             const multiExpression: MultiExpression = sourceMeasure.StaffLinkedExpressions[staffIndex][idx];
@@ -8080,8 +8175,12 @@ export abstract class MusicSheetCalculator {
         const startStaffEntry: GraphicalStaffEntry = lyricEntry.StaffEntryParent;
         const endStaffentry: GraphicalStaffEntry = nextLyricEntry.StaffEntryParent;
 
+        // the endings between them, which the verse doesn't sing: no dashes there, as between two systems
+        const skippedEndings: {first: GraphicalMeasure, next: GraphicalMeasure} = this.endingsSkippedByLyricWord(lyricEntry, nextLyricEntry);
+
         // if on the same StaffLine
-        if (lyricEntry.StaffEntryParent.parentMeasure.ParentStaffLine === nextLyricEntry.StaffEntryParent.parentMeasure.ParentStaffLine) {
+        if (!skippedEndings &&
+            lyricEntry.StaffEntryParent.parentMeasure.ParentStaffLine === nextLyricEntry.StaffEntryParent.parentMeasure.ParentStaffLine) {
             // start- and End margins from the text Labels
             const startX: number = startStaffEntry.parentMeasure.PositionAndShape.RelativePosition.x +
                 startStaffEntry.PositionAndShape.RelativePosition.x +
@@ -8120,20 +8219,28 @@ export abstract class MusicSheetCalculator {
                 lyricEntry.GraceXShift +
                 lyricEntry.GraphicalLabel.PositionAndShape.BorderMarginRight;
             const lastGraphicalMeasure: GraphicalMeasure = startStaffLine.Measures[startStaffLine.Measures.length - 1];
-            const endX: number = lastGraphicalMeasure.PositionAndShape.RelativePosition.x + lastGraphicalMeasure.PositionAndShape.Size.width;
+            let endX: number = lastGraphicalMeasure.PositionAndShape.RelativePosition.x + lastGraphicalMeasure.PositionAndShape.Size.width;
+            if (skippedEndings?.first.ParentStaffLine === startStaffLine) {
+                // up to the skipped ending, but at least the room of a dash after the syllable
+                endX = Math.max(skippedEndings.first.PositionAndShape.RelativePosition.x, startX + 0.8);
+            }
             let y: number = lyricEntry.VerseLineY;
 
             // calculate Dashes for the first StaffLine
             this.calculateDashes(startStaffLine, startX, endX, y);
 
-            // calculate Dashes for the second StaffLine (only if endStaffEntry isn't the first StaffEntry of the StaffLine)
+            // calculate Dashes for the second StaffLine (only if endStaffEntry isn't the first StaffEntry of the StaffLine),
+            //   or from the ending after the skipped ones
+            const secondMeasure: GraphicalMeasure = skippedEndings?.next.ParentStaffLine === nextStaffLine ?
+                skippedEndings.next : nextStaffLine.Measures[0];
             if (nextStaffLine && // check for undefined objects e.g. when drawingRange given
-                nextStaffLine.Measures[0] &&
-                nextStaffLine.Measures[0].staffEntries[0]?.PositionAndShape &&
+                secondMeasure &&
+                secondMeasure.staffEntries[0]?.PositionAndShape &&
                 endStaffentry.parentMeasure.ParentStaffLine &&
                 !(endStaffentry === endStaffentry.parentMeasure.staffEntries[0] &&
-                endStaffentry.parentMeasure === endStaffentry.parentMeasure.ParentStaffLine.Measures[0])) {
-                const secondStartX: number = nextStaffLine.Measures[0].staffEntries[0].PositionAndShape.RelativePosition.x;
+                endStaffentry.parentMeasure === secondMeasure)) {
+                const secondStartX: number = (secondMeasure === nextStaffLine.Measures[0] ? 0 : secondMeasure.PositionAndShape.RelativePosition.x) +
+                    secondMeasure.staffEntries[0].PositionAndShape.RelativePosition.x;
                 const secondEndX: number = endStaffentry.parentMeasure.PositionAndShape.RelativePosition.x +
                     endStaffentry.PositionAndShape.RelativePosition.x +
                     nextLyricEntry.GraceXShift +
@@ -8142,6 +8249,24 @@ export abstract class MusicSheetCalculator {
                 this.calculateDashes(nextStaffLine, secondStartX, secondEndX, y);
             }
         }
+    }
+
+    /** The endings between two syllables of a word that the verse doesn't sing (LyricRows.endingsSkipped()), on the staff of the
+     *  syllable. Dashes all the way read as a word sung through the 1st ending. Undefined if there are none. */
+    private endingsSkippedByLyricWord(lyricEntry: GraphicalLyricEntry, nextLyricEntry: GraphicalLyricEntry):
+        {first: GraphicalMeasure, next: GraphicalMeasure} {
+        const sourceMeasures: SourceMeasure[] = this.graphicalMusicSheet.ParentMusicSheet.SourceMeasures;
+        const skipped: { first: SourceMeasure, next: SourceMeasure } = LyricRows.endingsSkipped(
+            lyricEntry.StaffEntryParent.parentMeasure.parentSourceMeasure,
+            nextLyricEntry.StaffEntryParent.parentMeasure.parentSourceMeasure, sourceMeasures);
+        if (!skipped) {
+            return undefined;
+        }
+        const staffIndex: number = lyricEntry.StaffEntryParent.parentMeasure.ParentStaff.idInMusicSheet;
+        const measures: GraphicalMeasure[][] = this.graphicalMusicSheet.MeasureList;
+        const firstMeasure: GraphicalMeasure = measures[sourceMeasures.indexOf(skipped.first)]?.[staffIndex];
+        const nextMeasure: GraphicalMeasure = measures[sourceMeasures.indexOf(skipped.next)]?.[staffIndex];
+        return firstMeasure && nextMeasure ? { first: firstMeasure, next: nextMeasure } : undefined;
     }
 
     /**

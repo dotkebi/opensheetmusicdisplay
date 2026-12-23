@@ -757,6 +757,27 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     return required;
   }
 
+  protected notesWidth(measures: GraphicalMeasure[]): number {
+    for (const measure of measures) {
+      for (const voiceEntry of measure?.staffEntries[0]?.graphicalVoiceEntries ?? []) {
+        const contexts: VF.TickContext[] = ((voiceEntry as VexFlowVoiceEntry).vfStaveNote?.getTickContext() as any)?.tContexts;
+        if (contexts) {
+          return Math.max(...contexts.map(context => context.getX() + context.getMetrics().notePx)) / unitInPixels;
+        }
+      }
+    }
+    return 0;
+  }
+
+  protected getXLayoutState(): any {
+    return { chords: new Map(this.previousChordOverflowsByStaff), lyrics: new Map(this.previousLyricOverflowsByStaff) };
+  }
+
+  protected setXLayoutState(state: any): void {
+    this.previousChordOverflowsByStaff = new Map(state.chords);
+    this.previousLyricOverflowsByStaff = new Map(state.lyrics);
+  }
+
   protected calculateMeasureXLayout(measures: GraphicalMeasure[]): number {
     const visibleMeasures: GraphicalMeasure[] = [];
     for (const measure of measures) {

@@ -10,6 +10,7 @@ import {BoundingBox} from "./BoundingBox";
 import {Staff} from "../VoiceData/Staff";
 import {Instrument} from "../Instrument";
 import {PointF2D} from "../../Common/DataObjects/PointF2D";
+import { LyricRows } from "./LyricRows";
 import {StaffLine} from "./StaffLine";
 import {GraphicalLine} from "./GraphicalLine";
 import {GraphicalLabel} from "./GraphicalLabel";
@@ -49,6 +50,9 @@ export class MusicSystemBuilder {
     /** The width (units) of a measure ending its staff line that its words need
      *  (MusicSheetCalculator.lastMeasureWordsWidth()), set by the calculator. */
     public lastMeasureWordsWidth: (measures: GraphicalMeasure[]) => number;
+    /** Gives the notes of a measure starting a system the accidentals they get there, and its new minimum width
+     *  (MusicSheetCalculator.showAccidentalsAtSystemStart()), set by the calculator. */
+    public showAccidentalsAtSystemStart: (sourceMeasure: SourceMeasure) => void;
     /** How far the words after the final barline reach beyond the end of the current system's staff lines (see endWordsWidth). */
     protected systemEndOverhang: number = 0;
 
@@ -99,16 +103,23 @@ export class MusicSystemBuilder {
                 this.measureListIndex++;
                 continue; // previous measure was probably multi-rest, skip this one
             }
+            const sourceMeasure: SourceMeasure = graphicalMeasures[0].parentSourceMeasure;
+            const isSystemStartMeasure: boolean = this.currentSystemParams.IsSystemStartMeasure();
+            sourceMeasure.IsSystemStartMeasure = isSystemStartMeasure;
+            if (isSystemStartMeasure && graphicalMeasures.some(measure => measure?.AccidentalsAtSystemStart.length > 0)) {
+                // a measure that didn't fit in the system before comes here again as the first one of the next system
+                for (const measure of graphicalMeasures) {
+                    measure?.resetLayout(); // without the instructions it got in the system before
+                }
+                this.showAccidentalsAtSystemStart?.(sourceMeasure);
+            }
             for (let idx: number = 0, len: number = graphicalMeasures.length; idx < len; ++idx) {
                 // graphicalMeasures[idx].InitiallyActiveClef = this.activeClefs[idx]; // too early to know clef
                 graphicalMeasures[idx].resetLayout();
             }
-            const sourceMeasure: SourceMeasure = graphicalMeasures[0].parentSourceMeasure;
             // a multiple rest measure ends a part where its last measure does, with a final barline
             const sourceMeasureEndsPart: boolean = this.getLastMeasureOfMultiRest(sourceMeasure).HasEndLine;
             const sourceMeasureBreaksSystem: boolean = sourceMeasureEndsPart && this.rules.NewPartAndSystemAfterFinalBarline;
-            const isSystemStartMeasure: boolean = this.currentSystemParams.IsSystemStartMeasure();
-            sourceMeasure.IsSystemStartMeasure = isSystemStartMeasure;
             const isFirstSourceMeasure: boolean = sourceMeasure === this.graphicalMusicSheet.ParentMusicSheet.getFirstSourceMeasure();
             let currentMeasureBeginInstructionsWidth: number = this.rules.MeasureLeftMargin;
             let currentMeasureEndInstructionsWidth: number = 0;
@@ -279,7 +290,11 @@ export class MusicSystemBuilder {
         const labelWidth: number = params.maxLabelLength > 0 ? params.maxLabelLength + this.rules.SystemLabelsRightMargin : 0;
         // at the start of a system, the measure also gets the clefs and keys, like the current system's first measure
         const beginInstructionsWidth: number = system.StaffLines[0].Measures[0].beginInstructionsWidth;
-        if (beginInstructionsWidth + before.totalMeasureWidth + totalMeasureWidth + this.rules.MeasureLeftMargin + labelWidth >= systemMaxWidth) {
+        // and, as the second part of a measure, accidentals of the first part again (at most 1.5 units each)
+        const accidentalsWidth: number = 1.5 * before.measures.reduce((sum: number, measure: GraphicalMeasure) =>
+            sum + (measure?.AccidentalsAtSystemStart.filter(accidental => accidental.atSystemStart && !accidental.inSystem).length ?? 0), 0);
+        if (beginInstructionsWidth + before.totalMeasureWidth + accidentalsWidth + totalMeasureWidth + this.rules.MeasureLeftMargin + labelWidth >=
+            systemMaxWidth) {
             return false;
         }
         for (const staffLine of system.StaffLines) {
@@ -1456,6 +1471,26 @@ export class MusicSystemBuilder {
         return others < 1 ? undefined : { last: needed / last.minimumStaffEntriesWidth, others };
     }
 
+    /** The scaling factors of the system's first measure and of its other measures, except the `last` if given (which has its own),
+     *  instead of `scalingFactor` for all: where the first measure got accidentals again, they make it as wide as its notes
+     *  (GraphicalMeasure.widthOfNotesAtSystemStart), or as close to it as the others' minimum width allows. Otherwise its last note
+     *  could end up on the barline. The system keeps its width. Undefined where the notes fit already. */
+    protected firstMeasureScaleForAccidentals(scalingFactor: number, last?: GraphicalMeasure): { first: number, others: number } | undefined {
+        const first: GraphicalMeasure = this.currentSystemParams.currentSystem.StaffLines[0]?.Measures[0];
+        if (!first?.ShowsAccidentalsAtSystemStart || first.minimumStaffEntriesWidth <= 0.1 || scalingFactor <= 1 ||
+            first.widthOfNotesAtSystemStart <= first.minimumStaffEntriesWidth * scalingFactor) {
+            return undefined;
+        }
+        const othersWidth: number = this.currentSystemParams.currentSystemVarWidth - first.minimumStaffEntriesWidth -
+            (last?.minimumStaffEntriesWidth ?? 0);
+        if (othersWidth <= 0.1) {
+            return undefined;
+        }
+        const width: number = (first.minimumStaffEntriesWidth + othersWidth) * scalingFactor;
+        const others: number = Math.max((width - first.widthOfNotesAtSystemStart) / othersWidth, 1);
+        return { first: (width - others * othersWidth) / first.minimumStaffEntriesWidth, others };
+    }
+
     /**
      * Stretch the whole System so that no white space is left at the end.
      * @param systemEndsPart
@@ -1475,6 +1510,11 @@ export class MusicSystemBuilder {
             scalingFactor = lastMeasureScale.others;
         }
         const currentSystem: MusicSystem = this.currentSystemParams.currentSystem;
+        const firstMeasureScale: { first: number, others: number } = this.firstMeasureScaleForAccidentals(
+            scalingFactor, lastMeasureScale ? CollectionUtil.last(currentSystem.StaffLines[0].Measures) : undefined);
+        if (firstMeasureScale) {
+            scalingFactor = firstMeasureScale.others;
+        }
         for (let visStaffIdx: number = 0, len: number = currentSystem.StaffLines.length; visStaffIdx < len; ++visStaffIdx) {
             const staffLine: StaffLine = currentSystem.StaffLines[visStaffIdx];
             let currentXPosition: number = 0.0;
@@ -1482,8 +1522,8 @@ export class MusicSystemBuilder {
                 const measure: GraphicalMeasure = staffLine.Measures[measureIndex];
                 measure.setPositionInStaffline(currentXPosition);
                 const beginInstructionsWidth: number = measure.beginInstructionsWidth;
-                const measureScale: number = lastMeasureScale && measureIndex === staffLine.Measures.length - 1 ?
-                    lastMeasureScale.last : scalingFactor;
+                const measureScale: number = lastMeasureScale && measureIndex === staffLine.Measures.length - 1 ? lastMeasureScale.last :
+                    firstMeasureScale && measureIndex === 0 ? firstMeasureScale.first : scalingFactor;
                 // if (measureIndex === 0 && measure.staffEntries) {
                 //     if (!measure.parentSourceMeasure.hasLyrics) {
                 //         beginInstructionsWidth *= 1; // TODO the first measure in a system is always slightly too big. why? try e.g. 0.6
@@ -1636,6 +1676,7 @@ export class MusicSystemBuilder {
                 this.updateStaffLinesRelativePosition(musicSystem, i + 1, lowerStafflineYPos);
             }
         }
+        LyricRows.raiseLyricsAbove(musicSystem, this.rules);
         const firstStaffLine: StaffLine = musicSystem.StaffLines[0];
         musicSystem.PositionAndShape.BorderTop = firstStaffLine.PositionAndShape.RelativePosition.y + firstStaffLine.PositionAndShape.BorderTop;
         const lastStaffLine: StaffLine = musicSystem.StaffLines[musicSystem.StaffLines.length - 1];

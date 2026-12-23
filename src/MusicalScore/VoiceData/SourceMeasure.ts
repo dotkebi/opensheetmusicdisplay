@@ -290,6 +290,21 @@ export class SourceMeasure {
         return measures[this.measureListIndex + 1];
     }
 
+    /**
+     * Whether this measure and the next one are one measure of the time signature written as two, e.g. at the end of a line of
+     * a hymn's text: the next one is implicit="yes" in the XML, they last a measure together, and no repeat is between them.
+     * Not for a pickup measure at the start of the piece.
+     */
+    public isFirstPartOfMeasureWith(next: SourceMeasure): boolean {
+        if (!next?.ImplicitMeasureFromXml || this.measureListIndex === 0 && this.ImplicitMeasureFromXml ||
+            !this.ActiveTimeSignature || !next.ActiveTimeSignature?.Equals(this.ActiveTimeSignature) ||
+            !(this.Duration?.RealValue > 0 && next.Duration?.RealValue > 0) ||
+            this.endsWithLineRepetition() || next.beginsWithLineRepetition()) {
+            return false;
+        }
+        return Math.abs(this.Duration.RealValue + next.Duration.RealValue - this.ActiveTimeSignature.RealValue) < 1e-6;
+    }
+
     public getPreviousMeasure(measures: SourceMeasure[]): SourceMeasure {
         if (this.measureListIndex > 0) {
             return measures[this.measureListIndex - 1];
