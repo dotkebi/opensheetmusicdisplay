@@ -153,6 +153,27 @@ describe("Expression dashes", () => {
         expect(staffLines(await render(dashesInLaterMeasure(4, "dolce")))[0].ExpressionDashes.length, "dolce").to.equal(0);
     });
 
+    it("continues the dashes over a tuplet number at the start of the next system (Reger, Suite Op.131d No.1 I m23)", async () => {
+        const tuplet: (position: number) => string = (position: number): string =>
+            "<note><pitch><step>D</step><octave>5</octave></pitch><duration>2</duration><type>eighth</type><time-modification>" +
+            "<actual-notes>2</actual-notes><normal-notes>3</normal-notes></time-modification><stem>down</stem>" +
+            (position === 0 ? "<beam number=\"1\">begin</beam>" : "<beam number=\"1\">end</beam>") + "<notations>" +
+            (position === 0 ? "<tuplet type=\"start\" placement=\"above\" bracket=\"yes\"/>" : "<tuplet type=\"stop\"/>") +
+            "</notations></note>";
+        const start: string = "<direction placement=\"above\"><direction-type><words font-style=\"italic\">rit.</words></direction-type>" +
+            "<direction-type><dashes type=\"start\" number=\"1\"/></direction-type></direction>";
+        const stop: string = "<direction placement=\"above\"><direction-type><dashes type=\"stop\" number=\"1\"/></direction-type></direction>";
+        const osmd: OpenSheetMusicDisplay = await render(singleStaffScore(filler, start,
+            `<measure number="3"><print new-system="yes"/>${tuplet(0)}${tuplet(1)}` +
+            `<note><rest/><duration>8</duration><type>half</type></note>${stop}</measure>`), o => {
+            o.EngravingRules.NewSystemAtXMLNewSystemAttribute = true;
+        });
+        const second: StaffLine = staffLines(osmd, 1)[0];
+        expect(second.ExpressionDashes.length).to.equal(1);
+        const dashes: GraphicalExpressionDashes = second.ExpressionDashes[0];
+        expect(dashes.End.x).to.be.greaterThan(staffEntryX(second, 3, 2)); // over the whole measure, not cut at the number
+    });
+
     it("continues the dashes over a system break", async () => {
         const words: string = "<direction placement=\"above\"><direction-type><words>rit.</words></direction-type>" +
             "<direction-type><dashes type=\"start\" number=\"1\"/></direction-type></direction>";

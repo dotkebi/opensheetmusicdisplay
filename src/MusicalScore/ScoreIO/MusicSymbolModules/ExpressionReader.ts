@@ -141,6 +141,7 @@ export class ExpressionReader {
      *  that start in dashesMeasure before any word of it. */
     private lastWordExpressions: Map<PlacementEnum, {word: WordExpressionPosition, measureIndex: number}> = new Map();
     private dashesMeasureIndex: number;
+    private static readonly gradualWords: RegExp = /\b(cresc|decresc|dim|rit\b|ritard|riten|rall|accel|string|smorz|morendo|calando)/i;
     /** Unicode text for SMuFL note symbols between words, e.g. metNote8thUp in "Fast (Straight ♪)".
      *  Notes use the text's font or a fallback font. Stem-down variants use the same note value's stem-up character.
      *  Unsupported names are omitted without removing the surrounding words. */
@@ -2035,7 +2036,8 @@ export class ExpressionReader {
     private wordExpressionBeforeDashesMeasure(placement: PlacementEnum): AbstractExpression {
         const last: {word: WordExpressionPosition, measureIndex: number} = this.lastWordExpressions.get(placement);
         const expression: AbstractExpression = last?.word.expression;
-        const isGradual: boolean = expression instanceof ContinuousDynamicExpression || expression instanceof ContinuousTempoExpression;
+        const isGradual: boolean = expression instanceof ContinuousDynamicExpression || expression instanceof ContinuousTempoExpression ||
+            expression instanceof UnknownExpression && ExpressionReader.gradualWords.test(expression.Label); // "poco a poco sempre rit."
         return last && this.dashesMeasureIndex - last.measureIndex <= (isGradual ? 2 : 1) ? expression : undefined;
     }
 
