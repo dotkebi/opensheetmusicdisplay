@@ -414,6 +414,16 @@
    }
 
    // VexFlowPatch: the place getYPosition() was, without the y offset (options.y_offset)
+   // VexFlowPatch: the notes the tuplet's place goes by. Of a tuplet with notes and rests of two staves, drawn with the one its
+   //   number is at (osmdStave, set by VexFlowMeasure.applyTupletStaveBound()), only that staff's: the other staff's may still stand
+   //   where the layout had them, and the number went to the top of the page (Brahms, Sonata Op. 120 No. 2 I, piano m117: a
+   //   rest in the upper staff, the two notes in the lower one). All of them if none is of that staff (a beam crossing the
+   //   staves gives its notes the stave of its first one). As in osmd-dart (VexFlowTuplet.placingNotes()).
+   placingNotes() {
+     const own = this.osmdStave ? this.notes.filter(note => note.getStave() === this.osmdStave) : [];
+     return own.length > 0 ? own : this.notes;
+   }
+
    ownYPosition() {
      // offset the tuplet for any nested tuplets between
      // it and the notes:
@@ -424,16 +434,17 @@
  
      // now iterate through the notes and find our highest
      // or lowest locations, to form a base y_pos
-     const first_note = this.notes[0];
+     const notes = this.placingNotes();
+     const first_note = notes[0];
      let y_pos;
      if (this.location === Tuplet.LOCATION_TOP) {
        y_pos = first_note.getStave().getYForLine(0) - 15;
        // y_pos = first_note.getStemExtents().topY - 10;
  
-       for (let i = 0; i < this.notes.length; ++i) {
-         const top_y = this.notes[i].getStemDirection() === Stem.UP
-           ? this.notes[i].getStemExtents().topY - 10
-           : this.notes[i].getStemExtents().baseY - 20;
+       for (let i = 0; i < notes.length; ++i) {
+         const top_y = notes[i].getStemDirection() === Stem.UP
+           ? notes[i].getStemExtents().topY - 10
+           : notes[i].getStemExtents().baseY - 20;
  
          if (top_y < y_pos) {
            y_pos = top_y;
@@ -444,7 +455,7 @@
          //   to the staff to an articulation drawn at the staff: the 3 went 4.5 spaces over the staff over staccatos inside
          //   it, 7.4 over an up-bow on G3, and a slur from G3 to a note with a down stem went under the notes for it
          //   (Prokofiev, Violin Concerto No. 1 I, violin m58). As osmd-dart (VexFlowTuplet.getYPosition()).
-         const note = this.notes[i];
+         const note = notes[i];
          if (note.hasStem() || note.isRest()) {
            if (Tuplet.hasTextLineModifiers(note, true)) {
              const mod_lines = Tuplet.modifierTextLines(note).top;
@@ -465,7 +476,7 @@
        //   articulations' ink (see the top case)
        let line_check = 4;
        let ink_bottom = -Infinity;
-       for (const note of this.notes) {
+       for (const note of notes) {
          if (Tuplet.hasTextLineModifiers(note, false)) {
            line_check = Math.max(line_check, Tuplet.modifierTextLines(note).bottom + 1);
          } else {
@@ -477,10 +488,10 @@
        }
        y_pos = Math.max(first_note.getStave().getYForLine(line_check) + 20, ink_bottom);
  
-       for (let i = 0; i < this.notes.length; ++i) {
-         const bottom_y = this.notes[i].getStemDirection() === Stem.UP
-           ? this.notes[i].getStemExtents().baseY + 20
-           : this.notes[i].getStemExtents().topY + 10;
+       for (let i = 0; i < notes.length; ++i) {
+         const bottom_y = notes[i].getStemDirection() === Stem.UP
+           ? notes[i].getStemExtents().baseY + 20
+           : notes[i].getStemExtents().topY + 10;
          if (bottom_y > y_pos) {
            y_pos = bottom_y;
          }

@@ -2421,6 +2421,8 @@ export class VexFlowMeasure extends GraphicalMeasure {
      * number and one bracket over all its notes, as engravers print it: the measure of the topmost staff of its notes
      * when its number goes above, of the bottommost when it goes below. Each staff drew its own share of the notes as
      * a tuplet of its own, so the number appeared once per staff. This measure when that one isn't in its column.
+     * The rests don't count beside notes: a rest in the upper staff and two notes in the lower one (Brahms, Sonata Op. 120
+     * No. 2 I, piano m117) get their number at the notes.
      */
     private crossStaffTupletOwner(tuplet: Tuplet): VexFlowMeasure {
         const column: GraphicalMeasure[] = this.parentSourceMeasure?.VerticalMeasureList;
@@ -2429,8 +2431,12 @@ export class VexFlowMeasure extends GraphicalMeasure {
         }
         let top: number = -1;
         let bottom: number = -1;
+        const onlyRests: boolean = tuplet.Notes.every(notes => notes.every(note => note.isRest()));
         for (const notes of tuplet.Notes) {
             for (const note of notes) {
+                if (note.isRest() && !onlyRests) {
+                    continue;
+                }
                 const index: number = column.findIndex((measure: GraphicalMeasure) => measure?.ParentStaff === note.ParentStaffEntry?.ParentStaff);
                 if (index < 0) {
                     continue;
@@ -2443,7 +2449,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 }
             }
         }
-        if (top < 0 || top === bottom) {
+        if (top < 0) {
             return this;
         }
         const owner: GraphicalMeasure = column[tuplet.tupletLabelNumberPlacement === PlacementEnum.Below ? bottom : top];
@@ -3433,10 +3439,15 @@ export class VexFlowMeasure extends GraphicalMeasure {
     }
 
     /** Whether the graphical voice entries hold every voice entry of the tuplet's notes (a tuplet crossing the staves is
-     *  complete once both staves' measures brought theirs, see createVfTuplet()). */
+     *  complete once both staves' measures brought theirs, see createVfTuplet()). Not a hidden note's or rest's: it isn't given
+     *  to its tuplet (MusicSheetCalculator.handleStaffEntries()), and waiting for it left the tuplet without its number
+     *  (Joachim, Hebräische Melodien Op.9 I, piano m60: two eighth rests and a hidden one under a 3). */
     private static coversTupletVoiceEntries(tuplet: Tuplet, entries: VexFlowVoiceEntry[]): boolean {
         for (const notes of tuplet.Notes) {
             for (const note of notes) {
+                if (!note.isVisible() && !note.sharesNoteheadWithVisibleUnisonNote()) {
+                    continue;
+                }
                 if (!entries.some((entry: VexFlowVoiceEntry) => entry.parentVoiceEntry === note.ParentVoiceEntry)) {
                     return false;
                 }
@@ -4359,6 +4370,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
      * staff. As in osmd-dart.
      */
     private applyTupletStaveBound(vftuplet: any): void {
+        vftuplet.osmdStave = this.stave; // see VexFlowPatch tuplet.js placingNotes()
         const applied: number = vftuplet.staveBoundShift || 0;
         vftuplet.options.y_offset = (vftuplet.options.y_offset || 0) - applied;
         vftuplet.staveBoundShift = 0;
