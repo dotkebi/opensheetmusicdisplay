@@ -1183,13 +1183,105 @@ export class VexFlowMeasure extends GraphicalMeasure {
         }
     }
 
+    /** Takes back what alignRestsInARow() did, before the rests are placed again. */
+    private undoRestAlignment(): void {
+        for (const staffEntry of this.staffEntries) {
+            for (const gve of staffEntry.graphicalVoiceEntries) {
+                const rest: any = (gve as VexFlowVoiceEntry).vfStaveNote;
+                if (rest?.osmdAlignedRestLines) {
+                    rest.setKeyLine(0, rest.getKeyLine(0) - rest.osmdAlignedRestLines);
+                    rest.osmdAlignedRestLines = undefined;
+                }
+            }
+        }
+    }
+
+    /**
+     * Rests of a voice in a row, while another voice of the staff sounds, stand on one line, as engraved: the line of the one
+     * that is furthest out. Each was only moved clear of the notes at its own time, so of three rests over a held note the
+     * first stood over the staff, and the others in it, on the held note's tie (Glazunov, Elegie Op. 44, piano m71-72, and
+     * m101, m103, where they went up in steps). Quarter rests and shorter ones, not those the MusicXML puts on a line
+     * (display-step), nor under a beam; at most three lines out of the staff. Same as osmd-dart (alignRestsInARow()).
+     */
+    private alignRestsInARow(): void {
+        const entriesOfVoice: Map<Voice, GraphicalVoiceEntry[]> = new Map();
+        const sounding: { voice: Voice, start: number, end: number }[] = [];
+        for (const staffEntry of this.staffEntries) {
+            for (const gve of staffEntry.graphicalVoiceEntries) {
+                const note: any = (gve as VexFlowVoiceEntry).vfStaveNote;
+                if (!note?.getKeyProps || !note.setKeyLine || gve.parentVoiceEntry.IsGrace || gve.notes.length === 0) {
+                    continue;
+                }
+                const voice: Voice = gve.parentVoiceEntry.ParentVoice;
+                if (!entriesOfVoice.has(voice)) {
+                    entriesOfVoice.set(voice, []);
+                }
+                entriesOfVoice.get(voice).push(gve);
+                if (!note.isRest() && !note.osmdInvisible && note.getStave() === this.stave) {
+                    const start: number = gve.parentVoiceEntry.Timestamp.RealValue;
+                    sounding.push({ voice: voice, start: start, end: start + gve.notes[0].sourceNote.Length.RealValue });
+                }
+            }
+        }
+        const margin: number = 0.0001;
+        for (const [voice, entries] of entriesOfVoice) {
+            let run: any[] = [];
+            const end: () => void = (): void => {
+                const rests: any[] = run;
+                run = [];
+                if (rests.length < 2) {
+                    return;
+                }
+                const lines: number[] = rests.map(rest => rest.getKeyLine(0));
+                const highest: number = Math.max(...lines);
+                const lowest: number = Math.min(...lines);
+                if (highest === lowest) {
+                    return;
+                }
+                // on both sides of the middle line: to the side of the voice
+                const up: boolean = lowest >= 3 || (highest > 3 && (rests[0].restSide ?? rests[0].getStemDirection()) === VF.Stem.UP);
+                const target: number = up ? Math.min(highest, 8) : Math.max(lowest, -2);
+                rests.forEach((rest, i) => {
+                    const move: number = target - lines[i];
+                    if (up ? move > 0 : move < 0) {
+                        rest.setKeyLine(0, target);
+                        rest.osmdAlignedRestLines = move;
+                    }
+                });
+            };
+            for (let i: number = 0; i < entries.length; i++) {
+                const rest: any = (entries[i] as VexFlowVoiceEntry).vfStaveNote;
+                if (!rest.isRest()) {
+                    end();
+                    continue;
+                }
+                const start: number = entries[i].parentVoiceEntry.Timestamp.RealValue;
+                const length: number = entries[i].notes[0].sourceNote.Length.RealValue;
+                const noteOf: (list: GraphicalVoiceEntry[]) => any = (list: GraphicalVoiceEntry[]): any =>
+                    list.map(entry => (entry as VexFlowVoiceEntry).vfStaveNote).find(note => !note.isRest());
+                const beam: any = noteOf(entries.slice(0, i).reverse())?.beam;
+                if (length > 0.375 || /^(w|h|1|2|1\/2)$/.test(rest.getDuration()) ||
+                    rest.osmdExplicitRest || rest.osmdInvisible || rest.isCenterAligned() || rest.getStave() !== this.stave ||
+                    beam && beam === noteOf(entries.slice(i + 1))?.beam ||
+                    !sounding.some(note => note.voice !== voice && note.start < start + length - margin && note.end > start + margin)) {
+                    end();
+                    continue;
+                }
+                run.push(rest);
+            }
+            end();
+        }
+    }
+
     /** Draws this measure's note content. */
     private drawNotes(ctx: Vex.IRenderContext): void {
         this.postFormatBeams();
+        this.undoRestAlignment();
         this.clearRestsOfTheirBeams();
         this.clearRestsOfHeldNotes();
         this.separateRestsFromCenteredMeasureRests();
         this.moveCenteredRestsClearOfSlurs();
+        this.alignRestsInARow();
         this.alignTremoloPairStems();
         // Draw all voices
         for (const voiceID in this.vfVoices) {
@@ -1837,10 +1929,12 @@ export class VexFlowMeasure extends GraphicalMeasure {
     public applyDrawSideEffects(): void {
         if (!this.MeasureRepeat) { // draw() draws the repeat sign instead of the notes then, see drawNotes()
             this.postFormatBeams();
+            this.undoRestAlignment();
             this.clearRestsOfTheirBeams();
             this.clearRestsOfHeldNotes();
             this.separateRestsFromCenteredMeasureRests();
             this.moveCenteredRestsClearOfSlurs();
+            this.alignRestsInARow();
             this.alignTremoloPairStems();
             this.refreshCrossStaffBeamNoteYs();
         }
