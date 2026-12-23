@@ -7048,7 +7048,8 @@ export abstract class MusicSheetCalculator {
             );
         }
 
-        accidentalCalculator.doCalculationsAtEndOfMeasure();
+        accidentalCalculator.doCalculationsAtEndOfMeasure(
+            sourceMeasure.isFirstPartOfMeasureWith(sourceMeasure.getNextMeasure(this.graphicalMusicSheet.ParentMusicSheet.SourceMeasures)));
         this.updateActiveClefAtMeasureEnd(sourceMeasure, staffIndex, activeClefs);
         for (let idx: number = 0, len: number = sourceMeasure.StaffLinkedExpressions[staffIndex].length; idx < len; ++idx) {
             const multiExpression: MultiExpression = sourceMeasure.StaffLinkedExpressions[staffIndex][idx];
