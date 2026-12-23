@@ -8,6 +8,7 @@ import { MusicSheetDrawer } from "../MusicSheetDrawer";
 import { RectangleF2D } from "../../../Common/DataObjects/RectangleF2D";
 import { VexFlowMeasure } from "./VexFlowMeasure";
 import { CrossStaffBeam } from "./CrossStaffBeam";
+import { CrossStaffChord } from "./CrossStaffChord";
 import { CrossStaffCurve, CrossStaffCurveDrawGeometry } from "./CrossStaffCurve";
 import { ClearanceBox, CrossStaffExpressionClearance } from "./CrossStaffExpressionClearance";
 import { AbstractGraphicalExpression } from "../AbstractGraphicalExpression";
@@ -53,6 +54,8 @@ import { VexFlowGraphicalNote } from "./VexFlowGraphicalNote";
 import { VexFlowConverter } from "./VexFlowConverter";
 import { VexFlowVibratoBracket } from "./VexFlowVibratoBracket";
 import { Note, TremoloBetweenNotes } from "../../VoiceData/Note";
+import { StemDirectionType, VoiceEntry } from "../../VoiceData/VoiceEntry";
+import { GraphicalVoiceEntry } from "../GraphicalVoiceEntry";
 import { SkyBottomLineCalculator } from "../SkyBottomLineCalculator";
 import { EngravingRules } from "../EngravingRules";
 import { CollectionUtil } from "../../../Util/CollectionUtil";
@@ -576,6 +579,9 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
             (measure.crossStaffBeams ?? []).forEach(beam => beams.add(beam));
         }
         const tremolos: { ink: PointF2D[][], stems: number[] } = VexFlowMusicSheetDrawer.crossStaffTremoloInk(measures, this.rules);
+        const chordStems: { ink: PointF2D[][], stems: number[] } = VexFlowMusicSheetDrawer.crossStaffChordStemInk(measures, this.rules);
+        tremolos.ink.push(...chordStems.ink);
+        tremolos.stems.push(...chordStems.stems);
         let clearance: CrossStaffExpressionClearance | undefined;
         if (curves.size > 0 || beams.size > 0 || tremolos.ink.length > 0) {
             try {
@@ -891,6 +897,7 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
         try {
             this.prepareCrossStaffBeams(measure);
             this.prepareCrossStaffTremoloStems(measure);
+            this.prepareCrossStaffChordStems(measure);
             measure.draw(this.backend.getContext());
             this.drawCrossStaffBeams(measure);
             this.drawCrossStaffCurves(measure);
@@ -1209,15 +1216,102 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
         }
     }
 
+    /** The two ends of the stem between the staves of a chord on several staves (CrossStaffChord), for its part other than the
+     *  one at the stem's end: in units on the page, its x, the part's notehead nearest the other staff and the farthest notehead
+     *  of the next part. Undefined if the voice entry is not such a part, or a staff of the chord isn't drawn in this system. */
+    public static crossStaffChordStem(part: GraphicalVoiceEntry, rules: EngravingRules): { x: number, from: number, to: number } {
+        const source: VoiceEntry = part.parentVoiceEntry;
+        const next: VoiceEntry = CrossStaffChord.nextPart(source);
+        if (!next) {
+            return undefined;
+        }
+        const up: boolean = CrossStaffChord.stemDirection(source) === StemDirectionType.Up;
+        const own: VexFlowGraphicalNote = rules.GNote(source.Notes[0]) as VexFlowGraphicalNote;
+        const other: VexFlowGraphicalNote = rules.GNote(next.Notes[0]) as VexFlowGraphicalNote;
+        const ownLine: StaffLine = own?.parentVoiceEntry?.parentStaffEntry?.parentMeasure?.ParentStaffLine;
+        const otherLine: StaffLine = other?.parentVoiceEntry?.parentStaffEntry?.parentMeasure?.ParentStaffLine;
+        const vfOwn: any = own?.vfnote?.[0];
+        const vfOther: any = other?.vfnote?.[0];
+        if (!ownLine || !otherLine || ownLine.ParentMusicSystem !== otherLine.ParentMusicSystem ||
+            !(vfOwn instanceof VF.StaveNote) || !(vfOther instanceof VF.StaveNote)) {
+            return undefined;
+        }
+        const ownFrame: ITremoloNoteFrame = VexFlowMusicSheetDrawer.staffLineNoteFrame(own);
+        const otherFrame: ITremoloNoteFrame = VexFlowMusicSheetDrawer.staffLineNoteFrame(other);
+        const ownYs: number[] = (vfOwn as any).getYs();
+        const otherYs: number[] = (vfOther as any).getYs();
+        const ownOrigin: PointF2D = ownLine.PositionAndShape.AbsolutePosition;
+        return {
+            x: ownOrigin.x + ownFrame.x((vfOwn as any).getStemX()),
+            from: ownOrigin.y + ownFrame.y(up ? Math.min(...ownYs) : Math.max(...ownYs)),
+            to: otherLine.PositionAndShape.AbsolutePosition.y + otherFrame.y(up ? Math.max(...otherYs) : Math.min(...otherYs))
+        };
+    }
+
+    /** The ink of the stems between the staves of these measures' chords on several staves (crossStaffChordStem()), as
+     *  crossStaffTremoloInk(). */
+    public static crossStaffChordStemInk(measures: VexFlowMeasure[], rules: EngravingRules): { ink: PointF2D[][], stems: number[] } {
+        const ink: PointF2D[][] = [];
+        const stems: number[] = [];
+        const reach: number = VexFlowMusicSheetDrawer.CrossStaffTremoloStemReach;
+        for (const measure of measures) {
+            for (const staffEntry of measure.staffEntries) {
+                for (const gve of staffEntry.graphicalVoiceEntries) {
+                    const stem: { x: number, from: number, to: number } = VexFlowMusicSheetDrawer.crossStaffChordStem(gve, rules);
+                    if (!stem) {
+                        continue;
+                    }
+                    stems.push(stem.x);
+                    const top: number = Math.min(stem.from, stem.to);
+                    const bottom: number = Math.max(stem.from, stem.to);
+                    ink.push([new PointF2D(stem.x - reach, top), new PointF2D(stem.x + reach, top),
+                              new PointF2D(stem.x + reach, bottom), new PointF2D(stem.x - reach, bottom)]);
+                }
+            }
+        }
+        return { ink, stems };
+    }
+
+    /** Lengthens the stems of this measure's parts of chords on several staves to the noteheads of the chord's next part
+     *  (crossStaffChordStem()), before the measure draws its notes. Same as osmd-dart. */
+    private prepareCrossStaffChordStems(measure: VexFlowMeasure): void {
+        if (measure.isTabMeasure || measure.NotesAreAbbreviated) {
+            return;
+        }
+        for (const staffEntry of measure.staffEntries) {
+            for (const gve of staffEntry.graphicalVoiceEntries) {
+                try {
+                    const stem: { x: number, from: number, to: number } = VexFlowMusicSheetDrawer.crossStaffChordStem(gve, this.rules);
+                    if (!stem) {
+                        continue;
+                    }
+                    const vfNote: any = (gve.notes[0] as VexFlowGraphicalNote).vfnote[0];
+                    const direction: number = stem.to < stem.from ? VF.Stem.UP : VF.Stem.DOWN;
+                    if (vfNote.getStemDirection() !== direction) {
+                        vfNote.setStemDirection(direction);
+                    }
+                    VexFlowMusicSheetDrawer.stemToPageY(gve.notes[0] as VexFlowGraphicalNote, stem.to);
+                } catch (ex) {
+                    log.warn("VexFlowMusicSheetDrawer.prepareCrossStaffChordStems", ex);
+                }
+            }
+        }
+    }
+
     /** Sets the stem of a note of a tremolo between the staves to end at the far edge of the strokes (the top edge for a stem up). */
     private static stemToCrossStaffTremoloBlock(gNote: VexFlowGraphicalNote, block: ICrossStaffTremoloBlock, isStart: boolean): void {
+        const up: boolean = (gNote.vfnote[0] as any).getStemDirection() === VF.Stem.UP;
+        const top: number = isStart ? block.startTop : block.stopTop;
+        VexFlowMusicSheetDrawer.stemToPageY(gNote, (up ? top : top + block.totalStrokesHeight) +
+            block.anchorStaffLine.PositionAndShape.AbsolutePosition.y);
+    }
+
+    /** Sets the stem of the note to end at pageY (units on the page). */
+    private static stemToPageY(gNote: VexFlowGraphicalNote, pageY: number): void {
         const vfNote: any = gNote.vfnote[0];
         const ownLine: StaffLine = gNote.parentVoiceEntry.parentStaffEntry.parentMeasure.ParentStaffLine;
         const up: boolean = vfNote.getStemDirection() === VF.Stem.UP;
-        const top: number = isStart ? block.startTop : block.stopTop;
-        // the edge in the note's own staffline: moved by the distance of the two stafflines (units)
-        const edge: number = (up ? top : top + block.totalStrokesHeight) +
-            block.anchorStaffLine.PositionAndShape.AbsolutePosition.y - ownLine.PositionAndShape.AbsolutePosition.y;
+        const edge: number = pageY - ownLine.PositionAndShape.AbsolutePosition.y; // in the note's own staffline
         const tip: number = VexFlowMusicSheetDrawer.staffLineNoteFrame(gNote).y(vfNote.getStemExtents().topY);
         const lengthen: number = up ? tip - edge : edge - tip;
         if (Math.abs(lengthen) < 0.01) {
