@@ -96,6 +96,11 @@ function mergeableUnison(a, b, staggerSameWholeNotes) {
   return true;
 }
 
+// VexFlowPatch (OSMD): whether a notehead of one note is a second (half a staff space) from a notehead of the other.
+function headsASecondApart(a, b) {
+  return a.note.getKeyProps().some(keyA => b.note.getKeyProps().some(keyB => Math.abs(keyA.line - keyB.line) === 0.5));
+}
+
 // VexFlowPatch (OSMD): whether a note carries an articulation or an ornament (a fermata, a trill, an accent, ...), drawn
 //   above or below its head. A fermata or an aspiration stacked beyond an ornament (articulation.js) counts too.
 function carriesSymbols(note) {
@@ -606,6 +611,15 @@ export class StaveNote extends StemmableNote {
               //   notes share or interleave keys (gap <= 0): only 4 px apart, the two heads of a key both have, or of a
               //   second, would overlap.
               noteU.note.setXShift(4);
+            } else if (gap <= 0 && !noteU.note.osmdInvisible && !noteL.note.osmdInvisible && headsASecondApart(noteU, noteL)) {
+              // VexFlowPatch: the keys of the two chords interleave, with a head of the one a second from a head of the
+              //   other, e.g. a stem-up G3+E4 around a stem-down D4: in one column, those heads covered each other. The
+              //   stem-down notes stay left (Behind Bars p. 54, as for a second between crossed voices above), and the
+              //   stem-up notes move right, clear of the dots of the stem-down ones. The accidentals of both stay left of
+              //   the two columns. Moved right, the stem-down head would stand at the stem of the other chord, like a
+              //   displaced head of it. Same columns as osmd-dart (VoiceUnisonFormatter), which moves the lower voice left.
+              const dotRoom = noteL.note.dots > 0 ? noteL.note.dots * 6 + 2 : 0;
+              noteU.note.setXShift(voiceXShift + 2 + dotRoom);
             }
           }
           //Very close whole notes
