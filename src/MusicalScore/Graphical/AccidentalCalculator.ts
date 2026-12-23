@@ -15,11 +15,22 @@ export class AccidentalCalculator {
     private keySignatureNoteAlterationsDict: Dictionary<number, AccidentalEnum> = new Dictionary<number, AccidentalEnum>();
     private currentInMeasureNoteAlterationsDict: Dictionary<number, AccidentalEnum> = new Dictionary<number, AccidentalEnum>();
     /** The last note of each pitch in the current measure that got an accidental, except grace notes (see isAccidentalDrawnAtSameTime()) */
-    private lastNoteWithAccidentalDict: Dictionary<number, GraphicalNote> = new Dictionary<number, GraphicalNote>();
+    private lastNoteWithAccidentalDict: Dictionary<number, { note: GraphicalNote, accidental: AccidentalEnum }> =
+        new Dictionary<number, { note: GraphicalNote, accidental: AccidentalEnum }>();
     /** The notes whose head isn't drawn (print-object="no" or notehead="none") sharing a visible unison note's head that
      * would have got an accidental, by pitch key: see addAccidental(). */
     private hiddenNoteWithAccidentalDict: Dictionary<number, { note: GraphicalNote, accidental: AccidentalEnum }> =
         new Dictionary<number, { note: GraphicalNote, accidental: AccidentalEnum }>();
+    /** In the second part of a measure written as two: the alterations at the end of the first part, by pitch key, of the pitches
+     *  that the second part hasn't had yet. */
+    private firstPartNoteAlterationsDict: Dictionary<number, AccidentalEnum> = new Dictionary<number, AccidentalEnum>();
+    private inSecondPartOfMeasure: boolean = false;
+    /** In the second part of a measure written as two: the accidentals it gets where it starts a system, read by the key signature
+     *  alone, like any measure's (see GraphicalMeasure.AccidentalsAtSystemStart). It only finds them, it doesn't add them to the notes. */
+    private calculatorAtSystemStart: AccidentalCalculator;
+    private isCalculatorAtSystemStart: boolean = false;
+    /** The pitch whose accidental the last checkAccidental() added, undefined for none. */
+    private addedAccidental: Pitch;
     private activeKeyInstruction: KeyInstruction;
     public Transpose: number; // set in MusicSheetCalculator
 
@@ -30,14 +41,42 @@ export class AccidentalCalculator {
     public set ActiveKeyInstruction(value: KeyInstruction) {
         this.activeKeyInstruction = value;
         this.reactOnKeyInstructionChange();
+        if (this.calculatorAtSystemStart) {
+            this.calculatorAtSystemStart.ActiveKeyInstruction = value;
+        }
     }
 
     /**
      * This method is called after each Measure
      * It clears the in-measure alterations dict for the next measure
      * and pre-loads with the alterations of the key signature
+     * @param isFirstPartOfMeasure whether the measure and the next one are one measure written as two
+     *   (SourceMeasure.isFirstPartOfMeasureWith()): the next one doesn't repeat the accidentals of this one that hold on in it,
+     *   unless the XML writes them (<accidental>), as printed in hymns (Lahee, Nativity, m3; Redner, St. Louis, m16).
+     *   Where the next one starts a system, it is read without this one and does repeat them (GraphicalMeasure.AccidentalsAtSystemStart).
      */
-    public doCalculationsAtEndOfMeasure(): void {
+    public doCalculationsAtEndOfMeasure(isFirstPartOfMeasure: boolean = false): void {
+        // the second part of a measure is no first part, also when it lasts a measure with the measure after it
+        this.inSecondPartOfMeasure = isFirstPartOfMeasure && !this.inSecondPartOfMeasure;
+        const firstPartAlterations: [number, AccidentalEnum][] = this.inSecondPartOfMeasure ?
+            this.currentInMeasureNoteAlterationsDict.keys().map(key => [key, this.currentInMeasureNoteAlterationsDict.getValue(key)]) : [];
+        this.resetAlterations();
+        for (const [key, alteration] of firstPartAlterations) {
+            this.firstPartNoteAlterationsDict.setValue(key, alteration);
+        }
+        this.calculatorAtSystemStart = undefined;
+        if (this.inSecondPartOfMeasure && this.Transpose === 0) { // (accidentals hold on only without transposition, see checkAccidental())
+            this.calculatorAtSystemStart = new AccidentalCalculator();
+            this.calculatorAtSystemStart.isCalculatorAtSystemStart = true;
+            this.calculatorAtSystemStart.Transpose = this.Transpose;
+            if (this.activeKeyInstruction) {
+                this.calculatorAtSystemStart.ActiveKeyInstruction = this.activeKeyInstruction;
+            }
+        }
+    }
+
+    private resetAlterations(): void {
+        this.firstPartNoteAlterationsDict.clear();
         this.currentInMeasureNoteAlterationsDict.clear();
         this.lastNoteWithAccidentalDict.clear();
         this.hiddenNoteWithAccidentalDict.clear();
@@ -50,6 +89,20 @@ export class AccidentalCalculator {
         if (!pitch) {
             return;
         }
+        this.addedAccidental = undefined;
+        this.checkAccidentalInMeasure(graphicalNote, pitch);
+        if (this.calculatorAtSystemStart) {
+            this.calculatorAtSystemStart.checkAccidental(graphicalNote, pitch);
+            const inSystem: Pitch = this.addedAccidental;
+            const atSystemStart: Pitch = this.calculatorAtSystemStart.addedAccidental;
+            if (inSystem?.Accidental !== atSystemStart?.Accidental || inSystem?.AccidentalXml !== atSystemStart?.AccidentalXml) {
+                graphicalNote.parentVoiceEntry.parentStaffEntry.parentMeasure.AccidentalsAtSystemStart.push(
+                    { atSystemStart: atSystemStart, inSystem: inSystem, note: graphicalNote });
+            }
+        }
+    }
+
+    private checkAccidentalInMeasure(graphicalNote: GraphicalNote, pitch: Pitch): void {
         const pitchKey: number = <number>pitch.FundamentalNote + pitch.Octave * 12;
         /*let pitchKeyGivenInMeasureDict: boolean = this.currentInMeasureNoteAlterationsDict.containsKey(pitchKey);
         if (
@@ -91,6 +144,14 @@ export class AccidentalCalculator {
                 }
                 return;
             }
+        }
+
+        // The first note of its pitch in the second part of a measure written as two: an accidental of the first part holds on.
+        //   (A note altered otherwise, or with an <accidental>, is drawn as at the start of a measure.)
+        const firstPartAlteration: number = this.firstPartNoteAlterationsDict.remove(pitchKey);
+        if (firstPartAlteration === pitch.AccidentalHalfTones && !pitch.AccidentalXml && this.Transpose === 0) {
+            this.currentInMeasureNoteAlterationsDict.setValue(pitchKey, pitch.AccidentalHalfTones);
+            return;
         }
 
         // A note with an editorial accidental mark outside <ornaments> and no <accidental>: its sign is printed above (or
@@ -213,9 +274,12 @@ export class AccidentalCalculator {
             this.hiddenNoteWithAccidentalDict.setValue(pitchKey, { note: graphicalNote, accidental: pitch.Accidental });
             return;
         }
-        graphicalNote.rules.SymbolFactory.addGraphicalAccidental(graphicalNote, pitch);
+        this.addedAccidental = pitch;
+        if (!this.isCalculatorAtSystemStart) {
+            graphicalNote.rules.SymbolFactory.addGraphicalAccidental(graphicalNote, pitch);
+        }
         if (!graphicalNote.parentVoiceEntry.parentVoiceEntry.IsGrace) {
-            this.lastNoteWithAccidentalDict.setValue(pitchKey, graphicalNote);
+            this.lastNoteWithAccidentalDict.setValue(pitchKey, { note: graphicalNote, accidental: pitch.Accidental });
         }
     }
 
@@ -226,11 +290,11 @@ export class AccidentalCalculator {
      * Grace notes are drawn at their own position, so they are not counted.
      */
     private isAccidentalDrawnAtSameTime(graphicalNote: GraphicalNote, pitch: Pitch, pitchKey: number): boolean {
-        const noteWithAccidental: GraphicalNote = this.lastNoteWithAccidentalDict.getValue(pitchKey);
-        return noteWithAccidental !== undefined &&
+        const last: { note: GraphicalNote, accidental: AccidentalEnum } = this.lastNoteWithAccidentalDict.getValue(pitchKey);
+        return last !== undefined &&
             !graphicalNote.parentVoiceEntry.parentVoiceEntry.IsGrace &&
-            noteWithAccidental.parentVoiceEntry.parentStaffEntry === graphicalNote.parentVoiceEntry.parentStaffEntry &&
-            noteWithAccidental.DrawnAccidental === pitch.Accidental;
+            last.note.parentVoiceEntry.parentStaffEntry === graphicalNote.parentVoiceEntry.parentStaffEntry &&
+            last.accidental === pitch.Accidental;
     }
 
     /** Whether a note of the same pitch at the same time whose head isn't drawn left this accidental to the visible note
@@ -266,6 +330,6 @@ export class AccidentalCalculator {
                 this.keySignatureNoteAlterationsDict.setValue(<number>noteEnums[i] + octave * 12, Pitch.HalfTonesFromAccidental(keyAccidentalType));
             }
         }
-        this.doCalculationsAtEndOfMeasure();
+        this.resetAlterations();
     }
 }

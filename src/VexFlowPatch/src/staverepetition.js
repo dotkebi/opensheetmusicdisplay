@@ -111,7 +111,11 @@ export class Repetition extends StaveModifier {
 
   drawSignoFixed(stave, x) {
     const y = stave.getYForTopText(stave.options.num_lines) + this.y_shift;
-    Glyph.renderGlyph(stave.context, this.x + x + this.x_shift, y + 25, 30, 'v8c', true);
+    // VexFlowPatch: in a measure without clef, key or time signature x is 0, so that the glyph, which is centered on its x,
+    //   stood on the barline before the measure: it starts 0.4 staff spaces after it (it is 1.6 wide), as a coda sign there
+    //   (VexFlowMusicSheetCalculator.calculateSegnoSigns()).
+    const center_x = Math.max(this.x + x, stave.getX() + 12);
+    Glyph.renderGlyph(stave.context, center_x + this.x_shift, y + 25, 30, 'v8c', true);
     return this;
   }
 

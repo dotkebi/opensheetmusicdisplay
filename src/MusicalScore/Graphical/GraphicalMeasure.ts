@@ -14,6 +14,8 @@ import {SystemLinesEnum} from "./SystemLinesEnum";
 import {BoundingBox} from "./BoundingBox";
 import {PointF2D} from "../../Common/DataObjects/PointF2D";
 import { CollectionUtil } from "../../Util/CollectionUtil";
+import { GraphicalNote } from "./GraphicalNote";
+import { Pitch } from "../../Common/DataObjects/Pitch";
 
 /**
  * Represents a measure in the music sheet (one measure in one staff line)
@@ -73,6 +75,18 @@ export abstract class GraphicalMeasure extends GraphicalObject {
      * Also see SourceMeasure.allRests, which is not the same, because a source measure can have multiple staffs/graphicalMeasures.
      */
     public hasOnlyRests: boolean = false;
+    /**
+     * In the second part of a measure written as two: the notes whose accidental depends on whether the measure starts a system,
+     * with the pitch whose accidental they get there and elsewhere (undefined for none). In the system of the first part, the
+     * accidentals of that part hold on and aren't repeated. At the start of a system, the measure is read by its key signature
+     * alone, so they are drawn again. Found by the AccidentalCalculator, applied by showAccidentalsAtSystemStart().
+     */
+    public AccidentalsAtSystemStart: { note: GraphicalNote, inSystem: Pitch, atSystemStart: Pitch }[] = [];
+    /** Whether the measure's notes have their accidentals for the start of a system now (see AccidentalsAtSystemStart). */
+    public ShowsAccidentalsAtSystemStart: boolean = false;
+    /** With these accidentals: the width (units) its notes need up to the last one's head. The minimum width may be less, the one of an
+     *  implicit measure only grows by a part of the accidentals' width (see MusicSystemBuilder.firstMeasureScaleForAccidentals()). */
+    public widthOfNotesAtSystemStart: number = 0;
 
     private parentStaff: Staff;
     private parentMusicSystem: MusicSystem;
@@ -92,6 +106,12 @@ export abstract class GraphicalMeasure extends GraphicalObject {
     /** Whether a backend replaces this measure's note content with a repeat sign. */
     public get NotesAreAbbreviated(): boolean {
         return false;
+    }
+
+    /** Gives the notes the accidentals they get at the start of a system, or those they get elsewhere (see AccidentalsAtSystemStart).
+     *  The measure's x layout has to be calculated (again) afterwards. */
+    public showAccidentalsAtSystemStart(atSystemStart: boolean): void {
+        this.ShowsAccidentalsAtSystemStart = atSystemStart;
     }
 
     public get ParentStaff(): Staff {
