@@ -766,6 +766,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
                         } else { //otherwise, we are higher. Need to adjust prev
                             (nextStaveModifier as any).y_shift = vexFlowVoltaHeight * unitInPixels;
                             prevMeasure.ParentStaffLine.SkyBottomLineCalculator.updateSkyLineInRange(prevStart, prevEnd, newSkylineValueForMeasure);
+                            this.raiseVoltasBefore(prevMeasure, vexFlowVoltaHeight * unitInPixels, newSkylineValueForMeasure);
                         }
                     }
                 }
@@ -779,6 +780,38 @@ export class VexFlowMeasure extends GraphicalMeasure {
             const volta: VF.StaveModifier = CollectionUtil.getLastElement(this.stave.getModifiers());
             VexFlowConverter.setVexFlowTextFontFamily((volta as any).font, this.rules);
             skyBottomLineCalculator.updateSkyLineInRange(start, end, newSkylineValueForMeasure);
+        }
+    }
+
+    /**
+     * Raises the voltas of the measures before the given one to its volta's height, back to the first measure without one:
+     * they were aligned with it, and a volta over several measures is drawn in one piece per measure, so it would be broken
+     * where only its last measure is raised, by the next volta (Mendelssohn, Auf Flügeln des Gesanges Op.34 No.2, voice part
+     * m25-27: a word over m28 raised the second volta, m27, and with it m26, but not m25, where the first volta starts).
+     * Same as osmd-dart.
+     * @param measure the measure whose volta was raised.
+     * @param yShift the height of its volta, in pixels.
+     * @param skyline the skyline over it, in units.
+     */
+    private raiseVoltasBefore(measure: VexFlowMeasure, yShift: number, skyline: number): void {
+        const measures: GraphicalMeasure[] = measure.ParentStaffLine.Measures;
+        for (let i: number = measures.indexOf(measure) - 1; i >= 0; i--) {
+            const previous: GraphicalMeasure = measures[i];
+            if (!(previous instanceof VexFlowMeasure)) {
+                return;
+            }
+            const voltas: VF.StaveModifier[] = previous.stave.getModifiers().filter(modifier => modifier.hasOwnProperty("volta"));
+            if (voltas.length === 0) {
+                return;
+            }
+            for (const volta of voltas) {
+                (volta as any).y_shift = yShift;
+            }
+            const start: number = previous.PositionAndShape.AbsolutePosition.x + previous.PositionAndShape.BorderMarginLeft + 0.4;
+            const end: number = Math.max(
+                previous.PositionAndShape.AbsolutePosition.x + previous.PositionAndShape.BorderMarginRight,
+                start + 0.4);
+            previous.ParentStaffLine.SkyBottomLineCalculator.updateSkyLineInRange(start, end, skyline);
         }
     }
 
@@ -1871,7 +1904,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
             return false;
         }
         const stave: VF.Stave = this.getVFStave();
-        const justifyWidth: number = stave.getNoteEndX() - stave.getNoteStartX() - 10; // the width VF.Formatter.formatToStave() formats to
+        const justifyWidth: number = (stave as any).getNoteJustifyWidth(); // the width VF.Formatter.formatToStave() formats to
         const lastFormat: IVerticalMeasureFormat = lastFormats.get(sourceMeasure);
         if (lastFormat?.formatVoices === this.formatVoices && lastFormat.justifyWidth === justifyWidth) {
             return true;

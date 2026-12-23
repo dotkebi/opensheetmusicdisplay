@@ -47,6 +47,7 @@ comment out unnecessary error thrown, which prevents the fix to
 fix x set to NaN when totalTicks = 0 (bugfix for some tab scores, not sure if fixed in vexflow 4)
 preFormat(): in an overfull measure, put the next tick context clear of a head moved right to stagger it (x_shift),
   not on it (Tchaikovsky Op.35 I m211, cadenza)
+formatToStave(): justify to stave.getNoteJustifyWidth() (custom addition, see stave.js)
 
 glyph.js (custom addition):
 cache outline bounding boxes, glyph widths and scaled outline segments, and hand outlines to OSMD's geometric skyline context directly (performance, #1681, #1704, #1712, #1713, #1786)
@@ -102,6 +103,8 @@ stave.js (merged/fixed vexflow 4):
 prevent a bug where a modifier width is NaN, leading to a VexFlow error (fixed vexflow 4)
 stave.setSection(section, y, xOffset = 0, fontSize = 12):
 add xOffset, fontSize arguments (see stavesection.js) (merged vexflow 4.x)
+getNoteJustifyWidth(): the width Formatter.formatToStave() justifies to, without the room of an end repeat's dots, which
+  the last note was drawn on (custom addition)
 draw(): draw the lines in a group of their own, class vf-stave (merged vexflow 4), which has their style
   (e.g. stroke="#000000"), so that its stroke colors them (custom addition, see svgcontext.js)
 
