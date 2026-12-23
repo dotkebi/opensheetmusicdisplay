@@ -492,8 +492,17 @@ export class Beam extends Element {
     let bestSlope = 0;
     let yShift = 0;
 
+    // VexFlowPatch: a long beam rises or falls no more than its outer stem tips, or two staff spaces (20 px). The cost below
+    //   leaves out the first note's stem and counts a slope the same over any length, so in a wide measure a bass note before
+    //   higher ones gave a beam across the whole staff (Wolf, Fussreise m7, left hand of the full score: 10 spaces where the
+    //   outer tips are 2 apart; the print's beams are almost level). Beams up to 8 spaces long keep the whole range.
+    //   Same as vexflow-dart Beam.calculateSlope().
+    const length = Math.abs(notes[notes.length - 1].getStemX() - firstNote.getStemX());
+    const maxRise = Math.max(Math.abs(initialSlope * length), 20);
+
     // iterate through slope values to find best weighted fit
     for (let slope = min_slope; slope <= max_slope; slope += increment) {
+      if (length > 0 && Math.abs(slope) * length > maxRise + 1e-6) continue; // VexFlowPatch, see above
       let totalStemExtension = 0;
       let yShiftTemp = 0;
 
