@@ -180,6 +180,13 @@ describe("Arpeggio across voices and staves", () => {
         }
     });
 
+    it("(i) a single note's arpeggio is drawn, also beside the other staff's chord", () => {
+        const strokes: FoundStroke[] = strokesIn(7);
+        expect(strokes.map(s => s.staff).sort()).to.deep.equal([0, 1]);
+        const single: any = strokes.find(s => s.staff === 0).stroke;
+        expect([single.drawn_top_y, single.drawn_bot_y]).to.deep.equal([ys(7, 0, 1)[0], ys(7, 0, 1)[0]]);
+    });
+
     it("(g) the two chords of m6 are one Arpeggio model object", () => {
         const arpeggios: Set<Arpeggio> = arpeggiosIn(5);
         expect(arpeggios.size).to.equal(1);

@@ -3892,7 +3892,8 @@ export class VexFlowMeasure extends GraphicalMeasure {
             if (arpeggio.parentVoiceEntry !== voiceEntry.parentVoiceEntry) {
                 return;
             }
-            if (arpeggio.notes.length > 1) {
+            // (also of a single note, e.g. the right hand's in a chord rolled in both hands)
+            if (arpeggio.notes.length > 0) {
                 const type: VF.Stroke.Type = VexFlowConverter.StrokeTypeFromArpeggioType(arpeggio.type);
                 const strokeOptions: any = { // VexFlowPatch strokes.js: span_notes_resolver is not in the vexflow typings
                     all_voices: this.rules.ArpeggiosGoAcrossVoices,
@@ -3904,8 +3905,6 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 if (this.rules.RenderArpeggios) {
                     (voiceEntry as VexFlowVoiceEntry).vfStaveNote.addStroke(0, stroke);
                 }
-            } else {
-                log.debug(`[OSMD] arpeggio in measure ${this.MeasureNumber} has only one note, not drawn.`);
             }
         }
     }
