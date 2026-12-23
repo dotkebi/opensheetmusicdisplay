@@ -110,7 +110,7 @@ describe("A slur in a bracketed tuplet", () => {
             note("G", 4, 0, "end", `<slur number="1" type="stop"/><tuplet number="1" type="stop"/>${staccato}`) +
             "</measure></part></score-partwise>";
         const div: HTMLElement = TestUtils.getDivElement(document);
-        div.style.width = "360px";
+        div.style.width = "260px";
         const osmd: OpenSheetMusicDisplay = new OpenSheetMusicDisplay(div, { autoResize: false, backend: "svg" });
         await osmd.load(xml);
         osmd.render();
