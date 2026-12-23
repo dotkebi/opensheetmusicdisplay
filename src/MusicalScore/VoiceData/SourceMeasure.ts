@@ -692,6 +692,15 @@ export class SourceMeasure {
         return undefined;
     }
 
+    /** Whether a staff changes its key inside this measure and goes on with it in the next, where another staff only then
+     *  gets it: the key change isn't at the barline between them (Brahms, Viola Sonata Op. 120 No. 2 II m138: the piano
+     *  changes at beat 3, the resting viola at m139). */
+    public changesKeyBefore(next: SourceMeasure): boolean {
+        return this.verticalSourceStaffEntryContainers.some(container => container.Timestamp.RealValue > 0 &&
+            container.StaffEntries.some((staffEntry, staffIndex) =>
+                staffEntry?.Instructions.some(instruction => instruction instanceof KeyInstruction) && !next.getKeyInstruction(staffIndex)));
+    }
+
     /**
      * Return the first non-null [[SourceStaffEntry]] at the given InstrumentIndex.
      * @param instrumentIndex
