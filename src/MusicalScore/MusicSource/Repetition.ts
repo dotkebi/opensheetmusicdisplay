@@ -55,7 +55,9 @@ export class Repetition extends PartListEntry /*implements IRepetition*/ {
     public get DefaultNumberOfRepetitions(): number {
         let defaultNumber: number = 2;
         if (this.virtualOverallRepetition) { defaultNumber = 1; }
-        return Math.max(defaultNumber, Object.keys(this.endingIndexDict).length, this.checkRepetitionForMultipleLyricVerses());
+        // Only a repeat sign is played once per lyric verse: a D.C. or D.S. is taken once, e.g. to its Fine, however many verses there are.
+        const lyricVerses: number = this.fromWords ? 0 : this.checkRepetitionForMultipleLyricVerses();
+        return Math.max(defaultNumber, Object.keys(this.endingIndexDict).length, lyricVerses);
     }
     public get UserNumberOfRepetitions(): number {
         return this.userNumberOfRepetitions;

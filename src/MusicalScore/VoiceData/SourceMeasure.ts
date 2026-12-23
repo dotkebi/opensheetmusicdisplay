@@ -89,6 +89,15 @@ export class SourceMeasure {
     public isStaffHidden(staffIndex: number): boolean {
         return this.HiddenStaffIndices.indexOf(staffIndex) >= 0;
     }
+
+    /** Whether the hidden staff would be drawn as an empty measure in a system that shows it because the staff is left out of
+     * the print there: no rest is printed in it, and it has no notes. Hidden notes are played in a staff that goes on
+     * (Canon in D in osmd-dart: the viola's staff has print-object="no" in all measures, its notes from m7 on are drawn). */
+    public isHiddenStaffEmpty(staffIndex: number): boolean {
+        return this.isStaffHidden(staffIndex) && !this.verticalSourceStaffEntryContainers.some(container =>
+            container.StaffEntries[staffIndex]?.VoiceEntries.some(voiceEntry => voiceEntry.Notes.some(note => note.PrintObject || !note.isRest())));
+    }
+
     /** Whether the MusicXML says to print a new page (page break). See OSMDOptions.newPageFromXML */
     public printNewPageXml: boolean = false;
     public IsSystemStartMeasure: boolean = false;
