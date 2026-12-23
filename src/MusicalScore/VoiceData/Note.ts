@@ -251,6 +251,10 @@ export class Note {
      *  The tie is drawn into the note from the left, like the part of a tie continued in the next system.
      */
     public TieStopWithoutStartDirection: PlacementEnum;
+    /** If the note is let ring (<tied type="let-ring">, l.v.), e.g. at the end of a cue: the direction of its open tie, given in
+     *  the MusicXML (PlacementEnum.NotYetDefined if none). Undefined if there is none. A short tie is drawn to the right of the
+     *  note, see VexFlowMusicSheetCalculator.layoutLetRingTie(). */
+    public LetRingDirection: PlacementEnum;
     public get NoteSlurs(): Slur[] {
         return this.slurs;
     }

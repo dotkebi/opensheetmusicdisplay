@@ -60,6 +60,8 @@ draw the slash in the note's group (vf-stavenote) after its modifiers, in drawMo
 gracenotegroup.js (custom addition, needs check if necessary in vexflow 4):
 check for gracenotegroup.spacing set, to allow e.g. spacing = 0 by default.
 (with previous default 4, spacing is way too large unnecessarily, in most cases)
+alignSubNotesWithNote(): start after a clef or key before the note (NoteSubGroup), which was drawn over the grace notes, unless
+  it follows them (NoteSubGroup.after_grace_notes, set by OSMD)
 
 keysignature.js (merged vexflow 4):
 open group to get SVG group+class for key signature
@@ -169,6 +171,8 @@ stavetie.js (merged vexflow 4.x):
 context opens group for stavetie, can get stavetie SVG element via getAttribute("el")
 name the group after the note the tie starts at ("<id>-tie"), set with setStartNoteId(), by default the first note:
   the part of a tie continued in the next system has no first note, and was named "vf-undefined-tie" (custom addition)
+render_options.open_length: a tie without a last note is that long, e.g. of a note let ring, instead of going on to the end
+  of the stave (custom addition)
 renderText(): set the font before measuring the text (e.g. H, P, sl. of tab ties and slides) to center it, instead of
   measuring it in the context's current font (custom fix, vexflow 5 still measures first)
 
@@ -182,6 +186,8 @@ strokes.js (custom addition):
 option span_notes_resolver: the stroke spans the Y range of its note and of the notes the resolver returns
   (other voices, other stave), starting at the leftmost head; drawn_x/drawn_top_y/drawn_bot_y record the drawn extent.
   OSMD: arpeggio spread over several voice entries (VexFlowMeasure.createArpeggio).
+type NON_ARPEGGIATE (8), option bracket_notes_resolver: the bracket before a chord that isn't arpeggiated, from its highest to
+  its lowest end note, which the resolver returns as [note, key index] (VexFlowMeasure.createNonArpeggiateBracket)
 
 stem.js (fixed vexflow 4 (or earlier)):
 able to give an id+class to the stem node in SVG

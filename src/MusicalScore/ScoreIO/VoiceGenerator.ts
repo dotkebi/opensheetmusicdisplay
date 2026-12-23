@@ -309,6 +309,20 @@ export class VoiceGenerator {
           }
           currentArpeggio.addNote(this.currentNote);
         }
+        const nonArpeggiateNode: IXmlElement = notationNode.element("non-arpeggiate");
+        if (nonArpeggiateNode !== undefined) {
+          // The end notes of a bracket (type top and bottom), like the notes of an arpeggio: in a chord, or spread over voices
+          //   (joined here) or over the staves of the instrument (joined after the measure is read, see
+          //   InstrumentReader.linkNonArpeggiatesAcrossStaves()).
+          const bracketNumber: string = nonArpeggiateNode.attribute("number")?.value;
+          const ownEntry: VoiceEntry = this.currentVoiceEntry;
+          if (!ownEntry.NonArpeggiateNotes) {
+            ownEntry.NonArpeggiateNotes = this.currentStaffEntry?.VoiceEntries.find(entry => entry.NonArpeggiateNotes &&
+              entry.IsGrace === ownEntry.IsGrace && entry.NonArpeggiateXmlNumber === bracketNumber)?.NonArpeggiateNotes ?? [];
+            ownEntry.NonArpeggiateXmlNumber = bracketNumber;
+          }
+          ownEntry.NonArpeggiateNotes.push(this.currentNote);
+        }
         // check for Ties - must be the last check
         const tiedNodeList: IXmlElement[] = notationNode.elements("tied");
         if (tiedNodeList.length > 0) {
@@ -1399,6 +1413,15 @@ export class VoiceGenerator {
 
   private addTie(tieNodeList: IXmlElement[], measureStartAbsoluteTimestamp: Fraction, maxTieNoteFraction: Fraction, tieType: TieTypes): void {
     if (tieNodeList) {
+      if (tieType === TieTypes.SIMPLE) {
+        // <tied type="let-ring">: an open tie of the note alone, also next to a stop (a note tied into and then let ring)
+        for (const tieNode of tieNodeList) {
+          if (tieNode.attribute("type")?.value === "let-ring") {
+            this.currentNote.LetRingDirection = this.getTieDirection(tieNode);
+          }
+        }
+        tieNodeList = tieNodeList.filter(tieNode => tieNode.attribute("type")?.value !== "let-ring");
+      }
       if (tieNodeList.length === 1) {
         const tieNode: IXmlElement = tieNodeList[0];
         if (tieNode !== undefined && tieNode.attributes()) {

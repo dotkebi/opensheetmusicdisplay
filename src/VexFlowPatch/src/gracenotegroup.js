@@ -252,6 +252,26 @@ export class GraceNoteGroup extends Modifier {
     return false;
   }
 
+  /**
+   * vexflowpatch: VexFlow formats a clef (or key) before the note, a NoteSubGroup, left of the grace notes, but draws both from
+   * the leftmost modifier position: they overlapped (Elgar, Romance Op. 62, bassoon m1: the G clef and the cue's grace A3).
+   * The grace notes start after its room; a clef that follows them (after_grace_notes) is moved itself, see OSMD
+   * VexFlowMeasure.drawClefAfterGraceNotes(). Same as osmd-dart VexFlowGraceNoteGroup.instructionRoom.
+   */
+  static instructionRoom(note) {
+    const groups = (note.modifierContext && note.modifierContext.getModifiers('notesubgroup')) || [];
+    return groups.reduce((room, group) => (group.after_grace_notes ? room : room + group.getWidth()), 0);
+  }
+
+  // vexflowpatch: see instructionRoom()
+  alignSubNotesWithNote(subNotes, note) {
+    const spacing = this.getSpacingFromNextModifier();
+    this.setSpacingFromNextModifier(spacing +
+      (this.position === Modifier.Position.LEFT ? GraceNoteGroup.instructionRoom(note) : 0));
+    super.alignSubNotesWithNote(subNotes, note);
+    this.setSpacingFromNextModifier(spacing);
+  }
+
   draw() {
     this.checkContext();
 
