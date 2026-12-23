@@ -222,6 +222,7 @@ export class InstrumentReader {
     }
     let currentFraction: Fraction = new Fraction(0, 1);
     let previousFraction: Fraction = new Fraction(0, 1);
+    let movedSinceNote: boolean = false; // a <backup> or <forward> came after the last note: previousFraction isn't the note before
     this.measureEndFraction = new Fraction(0, 1);
     this.pizzicatoChanges = [];
     this.pizzicatoNotes = [];
@@ -264,6 +265,7 @@ export class InstrumentReader {
       for (let xmlNodeIndex: number = 0; xmlNodeIndex < xmlMeasureListArr.length; xmlNodeIndex++) {
         const xmlNode: IXmlElement = xmlMeasureListArr[xmlNodeIndex];
         if (xmlNode.name === "note" || xmlNode.name === "forward" || xmlNode.name === "backup") {
+          movedSinceNote = xmlNode.name !== "note";
           figuredBassOffset = new Fraction(0, 1);
         }
         if (xmlNodeIndex > 0) {
@@ -715,7 +717,10 @@ export class InstrumentReader {
                    // Grace notes at this timestamp — use currentFraction and track which entries are covered
                    endVoiceEntryCount = this.currentStaffEntry.VoiceEntries.length;
                    endFraction = currentFraction.clone();
-                 } else if (!this.hasStaffEntryInMeasure(octaveStaffNumber)) {
+                 } else if (movedSinceNote || !this.hasStaffEntryInMeasure(octaveStaffNumber)) {
+                   // A stop after a <backup> (voices written in the order of time) ends the shift before its own position: the
+                   //   note before it in the file is of another voice (Fauré, Élégie Op. 24 m35-37: the 8va ended after the
+                   //   first sixteenths, the notes after it drawn an octave high).
                    // A stop before the measure's first note of its staff ends the shift with the previous measure, not at that
                    //   note (Saint-Saëns, Bassoon Sonata Op. 168 I m50: the B4 after the 8va was drawn an octave low).
                    endFraction = Fraction.minus(currentFraction, oneDivision);

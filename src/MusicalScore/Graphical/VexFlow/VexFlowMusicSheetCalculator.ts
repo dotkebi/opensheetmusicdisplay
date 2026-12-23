@@ -6321,6 +6321,21 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     }
   }
 
+  /** On a dashed line's later systems, the line keeps clear of the numbers' ink: their sides reserved above ended it at its start
+   *  (Reger, Suite Op.131d No.1 I m23: the "2" of the first beat under the line of "rit." from m22). Same as osmd-dart. */
+  protected outermostTupletNumberY(staffLine: StaffLine, startX: number, endX: number, below: boolean): number {
+    const side: number = VexFlowMeasure.TupletNumberSideClearance;
+    let y: number;
+    for (const measure of staffLine.Measures) {
+      for (const ink of measure instanceof VexFlowMeasure ? measure.TupletNumberInk : []) {
+        if (ink.above !== below && ink.left - side < endX && ink.right + side > startX) {
+          y = below ? Math.max(y ?? ink.bottom, ink.bottom) : Math.min(y ?? ink.top, ink.top);
+        }
+      }
+    }
+    return y;
+  }
+
   /**
    * For a slur placed above whose two notes lie on one staff while its voice's notes between them lie on the staff
    * above (Bellini, Sogno d'infanzia m36 and 41 more, L'allegro marinaro m33-41: the left hand's E3 to its G3 over the

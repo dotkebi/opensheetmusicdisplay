@@ -128,6 +128,52 @@ describe("Expression dashes", () => {
         expect(line.ExpressionDashes[0].Start.x).to.be.greaterThan(labelRight(unknown));
     });
 
+    /** A word in measure 2, its dashes in the measure given, stopping at the end of that measure. */
+    function dashesInLaterMeasure(startMeasure: number, word: string = "cresc."): string {
+        const dashes: (type: string) => string = (type: string): string =>
+            `<direction placement="below"><direction-type><dashes type="${type}" number="1"/></direction-type></direction>`;
+        const words: string = "<direction placement=\"below\"><direction-type><words font-style=\"italic\">" + word +
+            "</words></direction-type></direction>";
+        const measures: string = [3, 4].map(number =>
+            `<measure number="${number}">${number === startMeasure ? dashes("start") + filler + dashes("stop") : filler}</measure>`).join("");
+        return singleStaffScore(m17Notes.replace("__WORDS__", words), "", measures);
+    }
+
+    it("draws dashes that start in the measure after the words (Reger, Suite Op.131d No.1 I m7-8)", async () => {
+        const osmd: OpenSheetMusicDisplay = await render(dashesInLaterMeasure(3));
+        const line: StaffLine = staffLines(osmd)[0];
+        expect(line.ExpressionDashes.length).to.equal(1);
+        const measure3: GraphicalMeasure = line.Measures.find(m => m.MeasureNumber === 3);
+        expect(line.ExpressionDashes[0].Start.x, "from the word in m2").to.be.lessThan(measure3.PositionAndShape.RelativePosition.x);
+        expect(line.ExpressionDashes[0].End.x, "into m3").to.be.greaterThan(staffEntryX(line, 3, 0));
+    });
+
+    it("draws dashes two measures after words only for a gradual change (Reger, Suite Op.131d No.1 II m96-100)", async () => {
+        expect(staffLines(await render(dashesInLaterMeasure(4)))[0].ExpressionDashes.length, "cresc.").to.equal(1);
+        expect(staffLines(await render(dashesInLaterMeasure(4, "dolce")))[0].ExpressionDashes.length, "dolce").to.equal(0);
+    });
+
+    it("continues the dashes over a tuplet number at the start of the next system (Reger, Suite Op.131d No.1 I m23)", async () => {
+        const tuplet: (position: number) => string = (position: number): string =>
+            "<note><pitch><step>D</step><octave>5</octave></pitch><duration>2</duration><type>eighth</type><time-modification>" +
+            "<actual-notes>2</actual-notes><normal-notes>3</normal-notes></time-modification><stem>down</stem>" +
+            (position === 0 ? "<beam number=\"1\">begin</beam>" : "<beam number=\"1\">end</beam>") + "<notations>" +
+            (position === 0 ? "<tuplet type=\"start\" placement=\"above\" bracket=\"yes\"/>" : "<tuplet type=\"stop\"/>") +
+            "</notations></note>";
+        const start: string = "<direction placement=\"above\"><direction-type><words font-style=\"italic\">rit.</words></direction-type>" +
+            "<direction-type><dashes type=\"start\" number=\"1\"/></direction-type></direction>";
+        const stop: string = "<direction placement=\"above\"><direction-type><dashes type=\"stop\" number=\"1\"/></direction-type></direction>";
+        const osmd: OpenSheetMusicDisplay = await render(singleStaffScore(filler, start,
+            `<measure number="3"><print new-system="yes"/>${tuplet(0)}${tuplet(1)}` +
+            `<note><rest/><duration>8</duration><type>half</type></note>${stop}</measure>`), o => {
+            o.EngravingRules.NewSystemAtXMLNewSystemAttribute = true;
+        });
+        const second: StaffLine = staffLines(osmd, 1)[0];
+        expect(second.ExpressionDashes.length).to.equal(1);
+        const dashes: GraphicalExpressionDashes = second.ExpressionDashes[0];
+        expect(dashes.End.x).to.be.greaterThan(staffEntryX(second, 3, 2)); // over the whole measure, not cut at the number
+    });
+
     it("continues the dashes over a system break", async () => {
         const words: string = "<direction placement=\"above\"><direction-type><words>rit.</words></direction-type>" +
             "<direction-type><dashes type=\"start\" number=\"1\"/></direction-type></direction>";
