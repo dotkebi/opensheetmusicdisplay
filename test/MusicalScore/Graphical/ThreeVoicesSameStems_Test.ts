@@ -5,13 +5,16 @@ import { VexFlowVoiceEntry } from "../../../src/MusicalScore/Graphical/VexFlow/V
 
 /**
  * Three and more voices on a staff, two or more of them with their stems the same way:
- * - m1: E3, G2, C2, all stems up (Bach, Cello Suite No. 5, Gavotte I m4): each voice a little to the right of the one above.
+ * - m1: E3, G2, C2, all stems up (Bach, Cello Suite No. 5, Gavotte I m4): a chord, one stem.
  * - m2: F4, A3, D3 with stems up, and a beamed C3 with its stem down (Violin Sonata No. 2, Fuga m107).
  * - m3: A3 and C2, stems down, under beamed eighths (Debussy, Harmonie du soir m33): one stem from the A3 to the C2.
  * - m4: the same with a chord (Franz, Im Sommer m25).
  * - m5: a quarter and a half an octave and more apart, stems down: no common stem.
- * - m6: dotted quarters, all stems up (Cello Suite No. 5, Allemande m38): the dots to the right of all the stems, in one column.
+ * - m6: dotted quarters, all stems up (Cello Suite No. 5, Allemande m38): one stem, the dots in one column.
  * - m7: a beamed dotted eighth over two eighths with flags (Violin Sonata No. 2, Grave m3): the dot to the right of the flags.
+ * - m8: two quarters over a dotted quarter, all stems up (Cello Suite No. 5, Allemande m7): each voice keeps its stem and
+ *   stands a little to the right of the one above.
+ * - m9: four eighths with flags, all stems up, a third and more apart (Cello Suite No. 5, Prelude m217): one stem and one flag.
  * Same as the osmd-dart test/three_voices_same_stems_test.dart.
  */
 describe("Three voices with stems the same way", () => {
@@ -42,13 +45,28 @@ describe("Three voices with stems the same way", () => {
         check("second render");
     };
 
-    it("places three voices with stems up each a little to the right of the one above", () => {
+    it("places three voices of different durations each a little to the right of the one above", () => {
         onEveryRender(render => {
-            const voices: any[] = notes(0);
-            expect(voices.map(note => note.keys[0]), render).to.deep.equal(["en/3", "gn/2", "cn/2"]);
+            const voices: any[] = notes(7);
+            expect(voices.map(note => note.keys[0]), render).to.deep.equal(["dn/4", "fn/3", "bn/2"]);
             expect(voices.map(note => note.getXShift()), render).to.deep.equal([0, 4, 8]);
             expect(voices.map(note => note.getStemDirection()), render).to.deep.equal([1, 1, 1]);
             expect(voices.map(note => note.getStemLength()), render).to.deep.equal([35, 35, 35]);
+        });
+    });
+
+    it("draws three and more voices of the same duration with one stem and one flag", () => {
+        onEveryRender(render => {
+            for (const [measure, count] of [[0, 3], [1, 3], [5, 3], [8, 4]]) {
+                const where: string = `${render}, m${measure + 1}`;
+                const voices: any[] = notes(measure).slice(0, count);
+                expect(voices.map(note => note.getStemDirection()), where).to.deep.equal(voices.map(() => 1));
+                expect(voices.map(note => note.getXShift()), where).to.deep.equal(voices.map(() => 0));
+                expect(voices[0].getStemLength(), where).to.equal(35);
+                voices.slice(1).forEach((note, i) =>
+                    expect(note.getStemExtents().topY, `${where}, end of stem ${i + 2}`).to.be.closeTo(voices[i].getYs()[0], 0.01));
+                expect(voices.map(note => note.renderFlag), where).to.deep.equal(voices.map((note, i) => i === 0));
+            }
         });
     });
 
@@ -56,8 +74,7 @@ describe("Three voices with stems the same way", () => {
         onEveryRender(render => {
             const voices: any[] = notes(1);
             expect(voices.map(note => note.keys[0]), render).to.deep.equal(["fn/4", "an/3", "dn/3", "cn/3"]);
-            expect(voices.slice(0, 3).map(note => note.getXShift()), render).to.deep.equal([0, 4, 8]);
-            expect(voices[3].getXShift(), render).to.be.closeTo(8 + voices[2].getGlyphWidth(), 0.01);
+            expect(voices[3].getXShift(), render).to.be.closeTo(voices[2].getGlyphWidth(), 0.01);
             expect(voices.map(note => note.getStemDirection()), render).to.deep.equal([1, 1, 1, -1]);
         });
     });
@@ -73,7 +90,7 @@ describe("Three voices with stems the same way", () => {
         });
     });
 
-    it("places the dots to the right of the lower voices' stems and flags", () => {
+    it("places the dots in one column, to the right of the lower voices' stems and flags", () => {
         const dotXs: (voices: any[]) => number[] = voices => voices.flatMap(note => note.getModifiers()
             .filter((modifier: any) => modifier.getCategory() === "dots")
             .map((dot: any) => note.getModifierStartXY(2, 0, { forceFlagRight: true }).x + dot.x_shift)); // 2: RIGHT

@@ -69,5 +69,25 @@
       <backup><duration>2</duration></backup>
       <note><pitch><step>B</step><octave>2</octave></pitch><duration>2</duration><voice>3</voice><type>eighth</type><stem>up</stem></note>
     </measure>
+    <measure number="8">
+      <attributes><time><beats>3</beats><beat-type>8</beat-type></time></attributes>
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type><stem>up</stem></note>
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>eighth</type><stem>up</stem></note>
+      <backup><duration>6</duration></backup>
+      <note><pitch><step>F</step><octave>3</octave></pitch><duration>4</duration><voice>2</voice><type>quarter</type><stem>up</stem></note>
+      <note><pitch><step>F</step><octave>3</octave></pitch><duration>2</duration><voice>2</voice><type>eighth</type><stem>up</stem></note>
+      <backup><duration>6</duration></backup>
+      <note><pitch><step>B</step><octave>2</octave></pitch><duration>6</duration><voice>3</voice><type>quarter</type><dot/><stem>up</stem></note>
+    </measure>
+    <measure number="9">
+      <attributes><time><beats>1</beats><beat-type>8</beat-type></time></attributes>
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>eighth</type><stem>up</stem></note>
+      <backup><duration>2</duration></backup>
+      <note><pitch><step>B</step><octave>3</octave></pitch><duration>2</duration><voice>2</voice><type>eighth</type><stem>up</stem></note>
+      <backup><duration>2</duration></backup>
+      <note><pitch><step>G</step><octave>3</octave></pitch><duration>2</duration><voice>3</voice><type>eighth</type><stem>up</stem></note>
+      <backup><duration>2</duration></backup>
+      <note><pitch><step>C</step><octave>3</octave></pitch><duration>2</duration><voice>4</voice><type>eighth</type><stem>up</stem></note>
+    </measure>
   </part>
 </score-partwise>
