@@ -2120,7 +2120,12 @@ export class GraphicalSlur extends GraphicalCurve {
         //   half of the staff it hung well below (above) them (Tchaikovsky, Violin Concerto Op.35 II m27, the solo violin's
         //   two grace notes after the last note of the measure, the slur below them at the staff's bottom line). osmd-dart
         //   has no clamp.
-        if (this.onHeadSideAmongVoices(slurStartNote, slurEndNote) || GraphicalSlur.betweenGraceNotes(slurStartNote, slurEndNote)) {
+        // Nor a slur with an end that would go more than a space off its note, or that stays at a note beyond the staff on the
+        //   other side while the other end is pulled: the ends hung up to two and a half spaces off the notes, or one of them
+        //   only (Reger, Suites Op.131d, alto clef: No.2 II m51, E3-F#3 above, IV m17, No.3 III m5 and m27).
+        if (this.onHeadSideAmongVoices(slurStartNote, slurEndNote) || GraphicalSlur.betweenGraceNotes(slurStartNote, slurEndNote) ||
+            slurStartNote && slurEndNote && [startY, endY].some(y => this.placement === PlacementEnum.Above ?
+                y > 1.5 + GraphicalSlur.endPointMaxPull : y < staffLine.StaffHeight - 1.5 - GraphicalSlur.endPointMaxPull)) {
             // (stays at its notes)
         } else if (this.placement === PlacementEnum.Above) {
             startY = GraphicalSlur.clampEndPointAbove(startY, staffLine.StaffHeight);
@@ -2240,6 +2245,9 @@ export class GraphicalSlur extends GraphicalCurve {
         }
         return 0;
     }
+
+    /** How far (in units) an end point goes off its note at most to keep out of the middle of the staff. */
+    private static readonly endPointMaxPull: number = 1;
 
     /** Y of a slur-above end point: no lower than 1.5 while the point is within the staff. A point on the bottom line
      *  is at a note below the staff, as one under it. */

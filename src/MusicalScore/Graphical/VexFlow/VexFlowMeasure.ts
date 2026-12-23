@@ -1183,7 +1183,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
         }
     }
 
-    /** Takes back what alignRestsInARow() did, before the rests are placed again. */
+    /** Takes back what clearRestsOfCueNotes() and alignRestsInARow() did, before the rests are placed again. */
     private undoRestAlignment(): void {
         for (const staffEntry of this.staffEntries) {
             for (const gve of staffEntry.graphicalVoiceEntries) {
@@ -1194,6 +1194,55 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 }
             }
         }
+    }
+
+    /**
+     * A quarter or shorter rest of a full-size voice at a cue note of another voice, which it would lie on, goes to the side
+     * of the cue note's head away from its stem, just clear of it. Cue notes are GraceNotes in VexFlow, outside the collisions
+     * of StaveNote.format(), so the rest stayed on its line in the staff, over the cue note's head or stem (Bruch, Romanze
+     * Op. 85, viola m36, m93-95, m100, m101). One that touches nothing keeps its line, as do rests the MusicXML puts on a line.
+     * Same as osmd-dart (clearRestsOfCueNotes()).
+     */
+    private clearRestsOfCueNotes(): void {
+        for (const staffEntry of this.staffEntries) {
+            const entries: VexFlowVoiceEntry[] = (staffEntry.graphicalVoiceEntries as VexFlowVoiceEntry[])
+                .filter(gve => !gve.parentVoiceEntry.IsGrace && gve.notes[0]?.sourceNote.PrintObject && gve.vfStaveNote);
+            const cues: any[] = entries.filter(gve => gve.notes[0].sourceNote.IsCueNote && !gve.notes[0].sourceNote.isRest())
+                .map(gve => gve.vfStaveNote);
+            if (cues.length !== 1) {
+                continue;
+            }
+            const cue: any = cues[0];
+            const lines: number[] = cue.getKeyProps().map((key: any) => key.line);
+            for (const gve of entries) {
+                const rest: any = gve.vfStaveNote;
+                if (!rest.isRest() || gve.notes[0].sourceNote.IsCueNote || gve.notes[0].sourceNote.Length.RealValue > 0.375 ||
+                    rest.osmdExplicitRest || rest.osmdInvisible || rest.isCenterAligned() || rest.getStave() !== cue.getStave()) {
+                    continue;
+                }
+                const isQuarter: boolean = rest.getDuration() === "4" || rest.getDuration() === "q";
+                const move: number = VexFlowMeasure.moveOffCueNote(rest.getKeyLine(0), isQuarter ? 1.5 : 1,
+                    Math.min(...lines), Math.max(...lines), cue.getStemDirection() === VF.Stem.UP);
+                if (move) {
+                    rest.setKeyLine(0, rest.getKeyLine(0) + move);
+                    rest.osmdAlignedRestLines = (rest.osmdAlignedRestLines ?? 0) + move;
+                }
+            }
+        }
+    }
+
+    /** The lines a rest on line, reaching reach lines above and below it, moves off a cue note with its heads from low to high
+     *  and its stem up or down. */
+    public static moveOffCueNote(line: number, reach: number, low: number, high: number, stemUp: boolean): number {
+        const head: number = 0.75; // half a cue note's head, and a quarter line of room
+        const stem: number = 2.5;
+        const bottom: number = low - (stemUp ? head : stem);
+        const top: number = high + (stemUp ? stem : head);
+        if (line + reach <= bottom || line - reach >= top) {
+            return 0;
+        }
+        // to a whole or half line, away from the note
+        return stemUp ? Math.floor((bottom - reach) * 2) / 2 - line : Math.ceil((top + reach) * 2) / 2 - line;
     }
 
     /**
@@ -1217,7 +1266,8 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     entriesOfVoice.set(voice, []);
                 }
                 entriesOfVoice.get(voice).push(gve);
-                if (!note.isRest() && !note.osmdInvisible && note.getStave() === this.stave) {
+                // (cue notes: clearRestsOfCueNotes() places the rests at them)
+                if (!note.isRest() && !note.osmdInvisible && !gve.notes[0].sourceNote.IsCueNote && note.getStave() === this.stave) {
                     const start: number = gve.parentVoiceEntry.Timestamp.RealValue;
                     sounding.push({ voice: voice, start: start, end: start + gve.notes[0].sourceNote.Length.RealValue });
                 }
@@ -1235,7 +1285,8 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 const lines: number[] = rests.map(rest => rest.getKeyLine(0));
                 const highest: number = Math.max(...lines);
                 const lowest: number = Math.min(...lines);
-                if (highest === lowest) {
+                // (half a line apart reads as one row: Bellini, Sogno d'infanzia m39, whose rests stay on the lines decided for them)
+                if (highest - lowest < 1) {
                     return;
                 }
                 // on both sides of the middle line: to the side of the voice
@@ -1245,7 +1296,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     const move: number = target - lines[i];
                     if (up ? move > 0 : move < 0) {
                         rest.setKeyLine(0, target);
-                        rest.osmdAlignedRestLines = move;
+                        rest.osmdAlignedRestLines = (rest.osmdAlignedRestLines ?? 0) + move;
                     }
                 });
             };
@@ -1281,6 +1332,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
         this.clearRestsOfHeldNotes();
         this.separateRestsFromCenteredMeasureRests();
         this.moveCenteredRestsClearOfSlurs();
+        this.clearRestsOfCueNotes();
         this.alignRestsInARow();
         this.alignTremoloPairStems();
         // Draw all voices
@@ -1934,6 +1986,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
             this.clearRestsOfHeldNotes();
             this.separateRestsFromCenteredMeasureRests();
             this.moveCenteredRestsClearOfSlurs();
+            this.clearRestsOfCueNotes();
             this.alignRestsInARow();
             this.alignTremoloPairStems();
             this.refreshCrossStaffBeamNoteYs();

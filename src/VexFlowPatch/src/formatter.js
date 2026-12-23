@@ -555,12 +555,45 @@ export class Formatter {
         });
     });
 
+    if (remainingX < 0) this.keepLastNoteBeforeBarline(contextList, contextMap, justifyWidth);
+
     // Just one context. Done formatting.
     if (contextList.length === 1) return;
 
     this.justifyWidth = justifyWidth;
     this.lossHistory = [];
     this.evaluate();
+  }
+
+  // VexFlowPatch: in an overfull measure each tick keeps clear of the head before it (preFormat()), which moves the ticks after
+  //   it right: the last note ended on the barline or past it (Fauré, Élégie Op. 24 m41: 32nds with a clef change every beat).
+  //   Going back from the last tick, take the space from where ticks are farther apart than a head's width. The width formatted
+  //   to ends 10 px before the barline (Stave.getNoteJustifyWidth()), and notes are drawn Note.STAVEPADDING (12 px) right of their
+  //   tick's x: the last head ends 3 px before the barline.
+  keepLastNoteBeforeBarline(contextList, contextMap, justifyWidth) {
+    const staggeredShift = context => Math.max(0, ...context.getTickables().map(tickable => tickable.x_shift || 0));
+    const contexts = contextList.map(tick => contextMap[tick]);
+    const clearance = contexts.map((context, i) => i === 0 ? 0 :
+      contexts[i - 1].getMetrics().notePx + staggeredShift(contexts[i - 1]) + context.getMetrics().extraLeftPx);
+    const last = contexts.length - 1;
+    const endX = justifyWidth - 5 - contexts[last].getMetrics().notePx - staggeredShift(contexts[last]);
+    if (last < 1 || contexts[last].getX() <= endX) return;
+    let maxX = endX;
+    const minX = [contexts[0].getX()];
+    for (let i = 1; i <= last; i++) {
+      minX.push(minX[i - 1] + Math.min(clearance[i], contexts[i].getX() - contexts[i - 1].getX()));
+    }
+    for (let i = last; i > 0 && contexts[i].getX() > maxX; i--) {
+      contexts[i].setX(Math.max(minX[i], maxX));
+      maxX = contexts[i].getX() - clearance[i];
+    }
+    // No such space (left): take it from all ticks alike, so that a head goes under the one before it by at most a tenth of its
+    //   width, less visible than the last note on the barline.
+    const lastX = contexts[last].getX();
+    if (lastX > endX) {
+      const factor = Math.max(0.9, endX / lastX);
+      contexts.forEach(context => context.setX(context.getX() * factor));
+    }
   }
 
   // Calculate the total cost of this formatting decision.

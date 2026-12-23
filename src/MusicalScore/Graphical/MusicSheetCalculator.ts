@@ -1588,7 +1588,7 @@ export abstract class MusicSheetCalculator {
                 }
                 groups.push(...byFont);
             }
-            for (const entries of groups) {
+            for (const entries of MusicSheetCalculator.boldWordsOutermost(groups)) {
                 if (!entries.some(MultiExpression.isMoodOrUnknownEntry)) {
                     // a verbal dynamic alone on its side ("cresc." below "allarg."): drawn as a dynamic (calculateDynamicExpressions())
                     continue;
@@ -1596,6 +1596,23 @@ export abstract class MusicSheetCalculator {
                 this.calculateMoodAndUnknownExpressionEntries(multiExpression, entries, measureIndex, staffIndex);
             }
         }
+    }
+
+    /** The words of one time, by font (wordsGroupsByFont()), in the order they are placed in, each beyond the ones before: bold
+     *  words above the staff (a tempo: "Molto sostenuto.") after the italic ones there ("espress."), as a tempo is printed above
+     *  the expression of its first note (Reger, Suites Op. 131d No. 1: I m1, II m54). Same as osmd-dart. */
+    public static boldWordsOutermost(groups: MultiExpressionEntry[][]): MultiExpressionEntry[][] {
+        const isAbove: (entries: MultiExpressionEntry[], style: FontStyles) => boolean = (entries, style): boolean =>
+            entries.length > 0 && MultiExpression.getPlacementOfEntry(entries[0]) === PlacementEnum.Above &&
+            MultiExpression.getFontstyleOfEntry(entries[0]) === style;
+        const lastItalic: number = groups.map(entries => isAbove(entries, FontStyles.Italic)).lastIndexOf(true);
+        const moved: MultiExpressionEntry[][] = groups.filter((entries, i) => i < lastItalic && isAbove(entries, FontStyles.Bold));
+        if (moved.length === 0) {
+            return groups;
+        }
+        const rest: MultiExpressionEntry[][] = groups.filter(entries => !moved.includes(entries));
+        rest.splice(rest.indexOf(groups[lastItalic]) + 1, 0, ...moved);
+        return rest;
     }
 
     /** Whether a measure ending in style (double, final, repeat barline) keeps its words before that barline
@@ -5360,6 +5377,13 @@ export abstract class MusicSheetCalculator {
                                                                         staffLine,
                                                                         staffLine.isPartOfMultiStaffInstrument(),
                                                                         firstVisibleMeasureX);
+            // at its own staff, a time only the other staff of its instrument has a note at: that note's x, as for other words
+            //   (the interpolation from the staff's entry in the measure before put the piano's "a tempo" in the middle of the
+            //   measure: Fauré, Élégie Op. 24 m30, the first 32nd of the upper staff's voice written on the lower one)
+            const otherStaffX: number = onOwnStaff ? this.otherStaffSameTimeX(measures, verticalIndex, absoluteTimestamp) : undefined;
+            if (otherStaffX !== undefined) {
+                relative = new PointF2D(otherStaffX, relative.y);
+            }
             const xFromStaff: number = relative.x;
 
             // also placement Above (for this layout only, see InstantaneousTempoExpression.placeAboveSystemForLayout())
@@ -5418,6 +5442,15 @@ export abstract class MusicSheetCalculator {
                 }
                 const fontStyle: FontStyles = entry.Expression.fontStyle ?? multiTempoExpression.getFontstyleOfFirstEntry();
                 const dashesEndX: number = this.expressionDashesEndX(entry.Expression, staffLine, verticalIndex);
+                // tempo words don't start left of their measure either (see keepWordsBeforeStrongBarline()): centered on their note,
+                //   long ones over the barline read as the measure's before (Reger, Suites Op.131d: No.1 II m96 "poco a poco
+                //   sempre rit.", No.1 IV m61 "sempre rit."; Fauré, Élégie Op.24 m23 "sempre molto adagio.")
+                const x: number = relative.x;
+                if (textAlignment === TextAlignmentEnum.CenterBottom && tempoMeasure?.ParentStaffLine === staffLine &&
+                    tempoMeasure !== staffLine.Measures[0]) {
+                    relative.x = Math.max(relative.x, tempoMeasure.PositionAndShape.RelativePosition.x -
+                        this.wordsLabelExtent(entry.label, fontStyle, entry.Expression.Placement, this.rules.UnknownTextHeight)[0]);
+                }
                 // tempo words below their staff at the time of a dynamic there go beside it, as other words: "p rit.", "p a tempo",
                 //   "mf calando" (Glazunov, Élégie Op.44 m34, m35, m71)
                 const besideDynamic: GraphicalLabel = onOwnStaff && entry.Expression.Placement === PlacementEnum.Below ?
@@ -5432,6 +5465,7 @@ export abstract class MusicSheetCalculator {
                                                                        textAlignment,
                                                                        this.rules.TempoYSpacing,
                                                                        dashesEndX);
+                relative.x = x;
                 if (besideDynamic) {
                     const box: BoundingBox = besideDynamic.PositionAndShape;
                     staffLine.SkyBottomLineCalculator.updateBottomLineInRange(box.RelativePosition.x + box.BorderMarginLeft,
