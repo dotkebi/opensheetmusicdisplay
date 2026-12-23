@@ -120,6 +120,11 @@ export class ExpressionReader {
      *  later time, `readAt`). A start before that time closes at the stop, once the measure is read (addWedge(),
      *  pendingWedgeStops); the rest are forgotten at the measure's end. */
     private orphanWedgeStops: {numberXml: number, measure: SourceMeasure, readAt: Fraction, endOffset: Fraction}[] = [];
+    /** Wedges of the current measure written with a stop before them at their own time ("stop, start" at one beat with no wedge
+     *  open; Schumann op. 41 no. 3, Elgar op. 83): their end is lost in the file. One that gets no stop of its own in the measure
+     *  ends with the measure, or earlier at the next dynamic or at the next wedge of its number (the value here, once that is
+     *  read), see resolvePendingWedgeStops(). Same as osmd-dart. */
+    private wedgesWithLostStop: Map<ContinuousDynamicExpression, Fraction> = new Map();
     private WedgeYPosXml: number;
     private openPedal: Pedal;
     private openWavyLine: WavyLine;
@@ -1485,8 +1490,9 @@ export class ExpressionReader {
 
     /** Closes the wedges whose stop had an <offset> (see interpretWedge()), once the notes of their measure are read: each ends
      *  under the last staff entry of this staff before the stop, and its StopTimestamp is the stop with its offset.
-     *  Called by the InstrumentReader at the end of every measure. Same as osmd-dart. */
-    public resolvePendingWedgeStops(): void {
+     *  Called by the InstrumentReader at the end of every measure, with the end of its notes. Same as osmd-dart. */
+    public resolvePendingWedgeStops(measureEnd: Fraction): void {
+        this.endWedgesWithLostStop(measureEnd);
         for (const pending of this.pendingWedgeStops) {
             const end: Fraction = this.wedgeStopTimestamp(pending.measure, pending.stopAt, new Fraction(0, 1));
             pending.wedge.EndOffsetFraction = pending.endOffset;
@@ -1495,6 +1501,25 @@ export class ExpressionReader {
         }
         this.pendingWedgeStops = [];
         this.orphanWedgeStops = [];
+    }
+    /** Gives the wedges whose stop is lost (wedgesWithLostStop) their end. */
+    private endWedgesWithLostStop(measureEnd: Fraction): void {
+        this.wedgesWithLostStop.forEach((nextWedgeStart, wedge) => {
+            if (!nextWedgeStart && !this.openContinuousDynamicExpressions.includes(wedge)) {
+                return; // closed by a stop that followed it in the measure
+            }
+            const measure: SourceMeasure = wedge.parentMeasure;
+            const start: Fraction = wedge.StartMultiExpression.Timestamp;
+            let end: Fraction = nextWedgeStart ?? measureEnd;
+            for (const multi of measure.StaffLinkedExpressions[this.globalStaffIndex] ?? []) {
+                if (multi.InstantaneousDynamic && multi.Timestamp.gt(start) && multi.Timestamp.lt(end)) {
+                    end = multi.Timestamp;
+                }
+            }
+            this.openContinuousDynamicExpressions = this.openContinuousDynamicExpressions.filter(dyn => dyn !== wedge);
+            this.pendingWedgeStops.push({ wedge, measure, stopAt: end.clone(), endOffset: new Fraction(0, 1) });
+        });
+        this.wedgesWithLostStop.clear();
     }
     /** Where a wedge stop read at the very start of a measure (`readAt` 0, no later <offset>) ends: at the last staff entry of
      *  this staff in the previous measure, if the wedge started before this measure. Such a stop closes the wedge at the barline
@@ -1662,6 +1687,12 @@ export class ExpressionReader {
                             numberXml);
                     this.lastWedge = continuousDynamicExpression;
                     this.lastWedge.YPosXml = this.WedgeYPosXml;
+                    // (a wedge of this number whose stop is lost ends where this one starts)
+                    for (const open of this.openContinuousDynamicExpressions.filter(dyn => dyn.NumberXml === numberXml &&
+                        this.wedgesWithLostStop.has(dyn) && this.directionTimestamp.gt(dyn.StartMultiExpression.Timestamp))) {
+                        this.wedgesWithLostStop.set(open, this.directionTimestamp.clone());
+                        this.openContinuousDynamicExpressions = this.openContinuousDynamicExpressions.filter(dyn => dyn !== open);
+                    }
                     this.openContinuousDynamicExpressions.push(continuousDynamicExpression);
                     let multiExpression: MultiExpression = this.getMultiExpression;
                     if (!multiExpression) {
@@ -1674,15 +1705,24 @@ export class ExpressionReader {
                         this.activeInstantaneousDynamic = undefined;
                     }
                     // a stop of this number read before the start in this measure, at a later time: the start's stop, closed
-                    //   at the measure's end like a stop with an <offset>, when the note it ends under is known
+                    //   at the measure's end like a stop with an <offset>, when the note it ends under is known. "Later" is
+                    //   against the wedge's own position (directionTimestamp), not the last note's: a stop at the same time
+                    //   cannot be its end, the end is lost (wedgesWithLostStop)
                     const orphanStop: {numberXml: number, measure: SourceMeasure, readAt: Fraction, endOffset: Fraction} =
                         this.orphanWedgeStops.find(stop => stop.numberXml === numberXml && stop.measure === currentMeasure &&
-                            stop.readAt.gt(inSourceMeasureCurrentFraction));
+                            stop.readAt.gt(this.directionTimestamp));
                     if (orphanStop) {
                         this.orphanWedgeStops = this.orphanWedgeStops.filter(stop => stop !== orphanStop);
                         this.openContinuousDynamicExpressions = this.openContinuousDynamicExpressions.filter(dyn => dyn !== continuousDynamicExpression);
                         this.pendingWedgeStops.push({ wedge: continuousDynamicExpression, measure: currentMeasure, stopAt: orphanStop.readAt,
                             endOffset: orphanStop.endOffset });
+                    } else {
+                        const atStart: number = this.orphanWedgeStops.findIndex(stop => stop.numberXml === numberXml &&
+                            stop.measure === currentMeasure && stop.readAt.Equals(this.directionTimestamp));
+                        if (atStart >= 0) {
+                            this.orphanWedgeStops.splice(atStart, 1);
+                            this.wedgesWithLostStop.set(continuousDynamicExpression, undefined);
+                        }
                     }
                 } else if (type === "stop") {
                     let closedOne: boolean = false;
