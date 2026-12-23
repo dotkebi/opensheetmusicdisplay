@@ -460,7 +460,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     if (note.NoteTuplets.some((tuplet: Tuplet): boolean => tuplet.Notes.some((group: Note[]): boolean => group.some(escapes)))) {
       return true;
     }
-    if (note.Arpeggio?.notes.some(escapes)) {
+    if (note.Arpeggio?.notes.some(escapes) || note.ParentVoiceEntry?.NonArpeggiateNotes?.some(escapes)) {
       return true;
     }
     if (note.NoteSlurs?.some((slur: Slur): boolean => slur.HasUnattachedEnd || escapes(slur.StartNote) || escapes(slur.EndNote))) {
@@ -2262,6 +2262,26 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       endNote.sourceNote.TieStopWithoutStartDirection
     );
     (endNote.parentVoiceEntry.parentStaffEntry.parentMeasure as VexFlowMeasure).vfTies.push(vfTie);
+  }
+
+  /**
+   * Lays out the open tie of a note that is let ring (see Note.LetRingDirection): a short tie to the right of the note.
+   * @param note The note that is let ring.
+   */
+  protected layoutLetRingTie(note: GraphicalNote): void {
+    const vfNote: VF.StemmableNote = (note as VexFlowGraphicalNote).vfnote?.[0];
+    if (!vfNote) {
+      return;
+    }
+    const vfTie: VF.StaveTie = this.createStaveTie(
+      {
+        first_indices: [(note as VexFlowGraphicalNote).vfnote[1]],
+        first_note: vfNote
+      },
+      note.sourceNote.LetRingDirection
+    );
+    (vfTie as any).render_options.open_length = this.rules.LetRingTieLength * unitInPixels; // VexFlowPatch: stavetie.js
+    (note.parentVoiceEntry.parentStaffEntry.parentMeasure as VexFlowMeasure).vfTies.push(vfTie);
   }
 
   protected calculateDynamicExpressionsForMultiExpression(multiExpression: MultiExpression, measureIndex: number, staffIndex: number): void {

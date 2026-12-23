@@ -236,7 +236,10 @@ export class StaveTie extends Element {
       stem_direction = last_note.getStemDirection();
       last_ys = last_note.getYs();
     } else {
-      last_x_px = first_note.getStave().getTieEndX();
+      // VexFlowPatch: render_options.open_length (px): a tie of that length from the note, e.g. of a note let ring,
+      //   instead of one to the end of the stave
+      last_x_px = this.render_options.open_length > 0 ?
+        first_x_px + this.render_options.open_length : first_note.getStave().getTieEndX();
       last_ys = first_note.getYs();
       this.last_indices = this.first_indices;
     }

@@ -3480,6 +3480,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
 
                     // add Arpeggio
                     this.createArpeggio(voiceEntry);
+                    this.createNonArpeggiateBracket(voiceEntry);
                 }
 
                 this.vfVoices[voice.VoiceId].addTickable(vexFlowVoiceEntry.vfStaveNote);
@@ -3495,6 +3496,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 this.createStringNumber(graceGVoiceEntry);
             }
             this.createArpeggio(graceGVoiceEntry);
+            this.createNonArpeggiateBracket(graceGVoiceEntry);
         }
         this.createArticulations();
         this.createOrnaments();
@@ -3509,6 +3511,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
      */
     private static drawClefAfterGraceNotes(clefGroup: NoteSubGroup): void {
         const group: any = clefGroup;
+        group.after_grace_notes = true; // VexFlowPatch: gracenotegroup.js
         const draw: () => void = group.draw;
         group.draw = function (): void {
             let graceRoom: number = 0;
@@ -3588,7 +3591,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     all_voices: this.rules.ArpeggiosGoAcrossVoices,
                     // default: false. This causes arpeggios to always go across all voices, which is often unwanted.
                     // also, this can cause infinite height of stroke, see #546
-                    span_notes_resolver: () => this.arpeggioSpanNotes(voiceEntry as VexFlowVoiceEntry, arpeggio)
+                    span_notes_resolver: () => this.arpeggioSpanNotes(voiceEntry as VexFlowVoiceEntry, arpeggio.notes)
                 };
                 const stroke: VF.Stroke = new VF.Stroke(type, strokeOptions);
                 if (this.rules.RenderArpeggios) {
@@ -3600,13 +3603,33 @@ export class VexFlowMeasure extends GraphicalMeasure {
         }
     }
 
+    /** Adds the bracket before a chord that isn't arpeggiated (see VoiceEntry.NonArpeggiateNotes) to the voice entry of its
+     *  first note. It takes the place of an arpeggio's line. */
+    private createNonArpeggiateBracket(voiceEntry: GraphicalVoiceEntry): void {
+        const notes: Note[] = voiceEntry.parentVoiceEntry?.NonArpeggiateNotes;
+        if (!this.rules.RenderArpeggios || !(notes?.length > 1) || notes[0].ParentVoiceEntry !== voiceEntry.parentVoiceEntry) {
+            return;
+        }
+        const strokeOptions: any = { // VexFlowPatch strokes.js: not in the vexflow typings
+            all_voices: false,
+            bracket_notes_resolver: () => {
+                const ownNote: StemmableNote = (voiceEntry as VexFlowVoiceEntry).vfStaveNote;
+                const otherNotes: StemmableNote[] = this.arpeggioSpanNotes(voiceEntry as VexFlowVoiceEntry, notes);
+                return notes.map(note => (this.rules.GNote(note) as VexFlowGraphicalNote)?.vfnote)
+                    .filter(vfnote => vfnote && (vfnote[0] === ownNote || otherNotes.includes(vfnote[0])));
+            }
+        };
+        const nonArpeggiateType: VF.Stroke.Type = 8 as any; // Stroke.Type.NON_ARPEGGIATE in VexFlowPatch strokes.js
+        (voiceEntry as VexFlowVoiceEntry).vfStaveNote?.addStroke(0, new VF.Stroke(nonArpeggiateType, strokeOptions));
+    }
+
     /** The VexFlow notes of the arpeggio's other participating voice entries (the stroke's own note is left out),
      *  resolved when the stroke is drawn, so that notes of other voices and of the other staff exist and are formatted.
      *  While the measure is drawn for its skyline/bottom line, notes of other staves are left out: the wavy line's part
      *  in the other staff is not this staff's ink (it would push this staff's bottom line down to the other staff). */
-    private arpeggioSpanNotes(ownEntry: VexFlowVoiceEntry, arpeggio: Arpeggio): VF.StaveNote[] {
+    private arpeggioSpanNotes(ownEntry: VexFlowVoiceEntry, notes: Note[]): VF.StaveNote[] {
         const spanNotes: VF.StaveNote[] = [];
-        for (const note of arpeggio.notes) {
+        for (const note of notes) {
             if (note.ParentVoiceEntry === ownEntry.parentVoiceEntry) {
                 continue;
             }

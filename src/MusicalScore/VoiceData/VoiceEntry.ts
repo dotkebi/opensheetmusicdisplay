@@ -63,6 +63,13 @@ export class VoiceEntry {
     private extendOnlyLyricVerses: string[] = [];
     /** The Arpeggio consisting of this VoiceEntry's notes. Undefined if no arpeggio exists. */
     private arpeggio: Arpeggio;
+    /** The end notes of a bracket before a chord that is played together, not arpeggiated (<non-arpeggiate>, usually the top and
+     *  the bottom note). They may belong to other voices, or to the other staff of the instrument (Elgar, Romance Op. 62, piano
+     *  m4: from the right hand's C4 down to the left hand's D3): their voice entries share this list, and the bracket is drawn
+     *  once, at the first note's, see VexFlowMeasure.createNonArpeggiateBracket(). Undefined if there is none. */
+    public NonArpeggiateNotes: Note[];
+    /** MusicXML <non-arpeggiate number="n">, undefined if not given. Only used while reading, to group the notes. */
+    public NonArpeggiateXmlNumber: string;
     private ornamentContainer: OrnamentContainer;
     /** The <accidental-mark>s directly in the note's <notations>, not in <ornaments>: editorial accidentals drawn above or
      *  below the note (Saint-Saëns, Bassoon Sonata Op. 168: an accidental printed over the note). Those in <ornaments> belong

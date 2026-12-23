@@ -1131,6 +1131,14 @@ export abstract class MusicSheetCalculator {
     }
 
     /**
+     * Lays out the open tie of a note that is let ring (see Note.LetRingDirection).
+     * @param note The note that is let ring.
+     */
+    protected layoutLetRingTie(note: GraphicalNote): void {
+        throw new Error(this.abstractNotImplementedErrorMessage);
+    }
+
+    /**
      * Calculate the Lyrics YPositions for a single [[StaffLine]].
      * @param staffLine
      * @param lyricVersesNumber
@@ -7833,6 +7841,9 @@ export abstract class MusicSheetCalculator {
                                 for (const graphicalNote of graphicalVoiceEntry.notes) {
                                     if (graphicalNote.sourceNote.TieStopWithoutStartDirection !== undefined) {
                                         this.layoutTieWithoutStartNote(graphicalNote);
+                                    }
+                                    if (graphicalNote.sourceNote.LetRingDirection !== undefined) {
+                                        this.layoutLetRingTie(graphicalNote);
                                     }
                                 }
                             }
