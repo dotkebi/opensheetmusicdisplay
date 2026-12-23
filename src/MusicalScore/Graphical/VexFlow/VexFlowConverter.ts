@@ -47,6 +47,7 @@ import { GraphicalLyricEntry } from "../GraphicalLyricEntry";
 import { GraphicalMeasure } from "../GraphicalMeasure";
 import { Staff } from "../../VoiceData/Staff";
 import { VexFlowStaffEntry } from "./VexFlowStaffEntry";
+import { CrossStaffChord } from "./CrossStaffChord";
 import { VexFlowVoiceEntry } from "./VexFlowVoiceEntry";
 import { CollectionUtil } from "../../../Util/CollectionUtil";
 
@@ -215,7 +216,9 @@ export class VexFlowConverter {
                 octaveOffset = 2;
             }
             if (clef.ClefType === ClefEnum.C) {
-                octaveOffset = 2;
+                // The line of the rest's display position on this clef. Upstream's two octaves put it four lines too high
+                //   on the alto clef and three on the tenor clef (Saint-Saens, Le Cygne, cello m28). As osmd-dart.
+                pitch = VexFlowConverter.restToNotePitch(pitch, clef);
             }
             // TODO the pitch for rests will be the start position, for eights rests it will be the bottom point
             // maybe we want to center on the display position instead of having the bottom there?
@@ -1237,7 +1240,8 @@ export class VexFlowConverter {
             const tremoloInfo: TremoloInfo = notes[i].sourceNote.TremoloInfo;
             const tremoloStrokes: number = tremoloInfo?.tremoloStrokes;
             const isTremoloBetweenNotes: boolean = tremoloInfo?.tremoloBetweenNotesStart || tremoloInfo?.tremoloBetweenNotesStop;
-            if (tremoloStrokes > 0 && !isTremoloBetweenNotes) {
+            // (a chord on several staves has its strokes once, at its stem's end)
+            if (tremoloStrokes > 0 && !isTremoloBetweenNotes && !CrossStaffChord.isTailPart(gve.parentVoiceEntry)) {
                 const tremolo: VF.Tremolo = new VF.Tremolo(tremoloStrokes);
                 (tremolo as any).extra_stroke_scale = rules.TremoloStrokeScale;
                 (tremolo as any).y_spacing_scale = rules.TremoloYSpacingScale;
@@ -1262,6 +1266,7 @@ export class VexFlowConverter {
             }
         }
         if (tremoloBetweenNotes?.strokes > 0 && !gve.parentVoiceEntry.IsGrace && vfnote.hasStem()) {
+            (vfnote as any).osmdTremoloBetweenNotes = true; // see VexFlowPatch/src/stavenote.js joinParallelStems()
             const strokesHeight: number = tremoloBetweenNotes.strokes * rules.TremoloBetweenNotesStrokeThickness +
                 (tremoloBetweenNotes.strokes - 1) * rules.TremoloBetweenNotesStrokeGap;
             // strokes + padding towards notehead and stem tip + half notehead height (the strokes region starts at the notehead's edge):
@@ -1327,12 +1332,40 @@ export class VexFlowConverter {
         return false;
     }
 
+    /**
+     * The note gNote's articulation is drawn at: gNote, but of a chord on several staves with one stem the marks on the
+     * stem's side go to the stem's end, on another staff (Schumann, Piano Quartet Op. 47 III, piano m75-76: the staccatos of
+     * the notes on the lower staff were drawn on the chord's notehead on the upper staff, where that part's stem goes to).
+     * Undefined if the chord has the same mark there. Same as osmd-dart.
+     */
+    private static crossStaffChordMarkNote(gNote: GraphicalNote, articulation: Articulation, position: number,
+                                           rules: EngravingRules): GraphicalNote {
+        const source: VoiceEntry = gNote.sourceNote.ParentVoiceEntry;
+        if (!CrossStaffChord.isTailPart(source)) {
+            return gNote;
+        }
+        const stemSide: number = CrossStaffChord.stemDirection(source) === StemDirectionType.Down ?
+            VF.Modifier.Position.BELOW : VF.Modifier.Position.ABOVE;
+        if (position !== stemSide) {
+            return gNote;
+        }
+        const tip: VoiceEntry = CrossStaffChord.tipPart(source);
+        if (tip.Articulations.some(other => other.printObject !== false && other.articulationEnum === articulation.articulationEnum)) {
+            return undefined;
+        }
+        return rules.GNote(tip.Notes[0]) ?? gNote;
+    }
+
     public static generateArticulations(vfnote: VF.StemmableNote, gNote: GraphicalNote,
                                         rules: EngravingRules): void {
         if (!vfnote || vfnote.getAttribute("type") === "GhostNote") {
             return;
         }
 
+        const ownMarks: VF.Modifier[] = (gNote.parentVoiceEntry as VexFlowVoiceEntry).crossStaffChordMarks ?? [];
+        for (const mark of ownMarks.splice(0)) {
+            (vfnote as StaveNote).addModifier(0, mark);
+        }
         // While another voice sounds in the staff, a mark at the note head faces it, e.g. the accent above a stem-down A4
         //   lands on the head of a stem-up C5 of the other voice. Two parts sharing a staff put their marks at the stem end
         //   instead (Gould, Behind Bars, pp. 117-118). A beamed group is placed as a whole, at the stem end if another voice
@@ -1412,7 +1445,8 @@ export class VexFlowConverter {
                             }
                         }
                     }
-                    VexFlowConverter.keepArticulationClearOfOtherVoices(vfArt, gNote);
+                    VexFlowConverter.keepArticulationClearOfOtherVoices(
+                        vfArt, VexFlowConverter.crossStaffChordMarkNote(gNote, articulation, vfArtPosition, rules) ?? gNote);
                     (vfArt as any).render_options = {
                         ...(vfArt as any).render_options,
                         extra_left_px: 0,
@@ -1541,7 +1575,8 @@ export class VexFlowConverter {
                     break;
                 }
             }
-            if (vfArt) {
+            const markNote: GraphicalNote = VexFlowConverter.crossStaffChordMarkNote(gNote, articulation, vfArtPosition, rules);
+            if (vfArt && markNote) { // (no markNote: the chord's end has the same mark)
                 vfArt.setPosition(vfArtPosition);
                 if (GraphicalSlur.goesOutsideSlurs(articulationEnum)) {
                     // an accent or a marcato goes beyond a slur on its side (VexFlowMusicSheetCalculator.layoutFermatasOverSlurs())
@@ -1549,9 +1584,15 @@ export class VexFlowConverter {
                 }
                 // "(𝄐)": an optional fermata, drawn by the patched VexFlow articulation
                 (vfArt as any).parentheses = articulation.parentheses;
-                (vfnote as StaveNote).addModifier(0, vfArt);
+                const markEntry: VexFlowVoiceEntry = markNote.parentVoiceEntry as VexFlowVoiceEntry;
+                const markVfNote: any = markNote === gNote ? vfnote : markEntry.vfStaveNote;
+                if (markVfNote) {
+                    markVfNote.addModifier(0, vfArt);
+                } else {
+                    markEntry.crossStaffChordMarks.push(vfArt);
+                }
                 if (articulationEnum === ArticulationEnum.fermata || articulationEnum === ArticulationEnum.invertedfermata) {
-                    VexFlowConverter.stackOutsideOrnament(vfArt, gNote);
+                    VexFlowConverter.stackOutsideOrnament(vfArt, markNote);
                 }
             }
         }
@@ -1658,12 +1699,12 @@ export class VexFlowConverter {
         }
         const art: any = vfArt;
         const draw: () => void = art.draw;
-        // the shift added by the last draw: a y shift set by others is kept, and the clearance isn't added twice
-        let appliedShift: number = 0;
+        // otherVoicesYShift: the shift added by the last draw: a y shift set by others is kept, and the clearance isn't added
+        //   twice. Unset where a re-render restores the y shift (VexFlowMusicSheetCalculator.calculateMeasureXLayout()).
         art.draw = function (): void {
-            const baseShift: number = (this.y_shift ?? 0) - appliedShift;
-            appliedShift = VexFlowConverter.otherVoicesArticulationShift(this, ownEntry, staffEntry, baseShift);
-            this.y_shift = baseShift + appliedShift;
+            const baseShift: number = (this.y_shift ?? 0) - (this.otherVoicesYShift ?? 0);
+            this.otherVoicesYShift = VexFlowConverter.otherVoicesArticulationShift(this, ownEntry, staffEntry, baseShift);
+            this.y_shift = baseShift + this.otherVoicesYShift;
             draw.call(this);
         };
     }

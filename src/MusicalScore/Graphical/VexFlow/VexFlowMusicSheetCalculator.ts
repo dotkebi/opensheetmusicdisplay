@@ -460,7 +460,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     if (note.NoteTuplets.some((tuplet: Tuplet): boolean => tuplet.Notes.some((group: Note[]): boolean => group.some(escapes)))) {
       return true;
     }
-    if (note.Arpeggio?.notes.some(escapes)) {
+    if (note.Arpeggio?.notes.some(escapes) || note.ParentVoiceEntry?.NonArpeggiateNotes?.some(escapes)) {
       return true;
     }
     if (note.NoteSlurs?.some((slur: Slur): boolean => slur.HasUnattachedEnd || escapes(slur.StartNote) || escapes(slur.EndNote))) {
@@ -922,6 +922,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
               }
               if (modifier.osmdInitialYShift !== undefined) { // an articulation's or an ornament's
                 modifier.setYShift(modifier.osmdInitialYShift);
+                modifier.otherVoicesYShift = 0; // part of the y shift, see VexFlowConverter.keepArticulationClearOfOtherVoices()
               }
             }
           }
@@ -2265,6 +2266,26 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       endNote.sourceNote.TieStopWithoutStartDirection
     );
     (endNote.parentVoiceEntry.parentStaffEntry.parentMeasure as VexFlowMeasure).vfTies.push(vfTie);
+  }
+
+  /**
+   * Lays out the open tie of a note that is let ring (see Note.LetRingDirection): a short tie to the right of the note.
+   * @param note The note that is let ring.
+   */
+  protected layoutLetRingTie(note: GraphicalNote): void {
+    const vfNote: VF.StemmableNote = (note as VexFlowGraphicalNote).vfnote?.[0];
+    if (!vfNote) {
+      return;
+    }
+    const vfTie: VF.StaveTie = this.createStaveTie(
+      {
+        first_indices: [(note as VexFlowGraphicalNote).vfnote[1]],
+        first_note: vfNote
+      },
+      note.sourceNote.LetRingDirection
+    );
+    (vfTie as any).render_options.open_length = this.rules.LetRingTieLength * unitInPixels; // VexFlowPatch: stavetie.js
+    (note.parentVoiceEntry.parentStaffEntry.parentMeasure as VexFlowMeasure).vfTies.push(vfTie);
   }
 
   protected calculateDynamicExpressionsForMultiExpression(multiExpression: MultiExpression, measureIndex: number, staffIndex: number): void {
@@ -4815,16 +4836,16 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       }
       let belowBaseline: number = undefined;
       if (placement.below) {
-        // under what is below the staff there, and the place reserved: the glyph reaches about 2.7 units above its
-        //   baseline and 0.6 below
+        // under what is below the staff there, and the place reserved: the glyph (v8c at 30pt, v4d is smaller)
+        //   reaches 1.05 units above and below its y
         const left: number = measure.PositionAndShape.RelativePosition.x + anchorX;
         const calculator: SkyBottomLineCalculator = measure.ParentStaffLine.SkyBottomLineCalculator;
         let bottom: number = calculator.getBottomLineMaxInRange(left, left + 1.6);
         if (!isFinite(bottom) || bottom < 4) {
           bottom = 4;
         }
-        belowBaseline = bottom + 0.5 + 2.7;
-        calculator.updateBottomLineInRange(left, left + 1.6, belowBaseline + 0.6);
+        belowBaseline = bottom + 0.5 + 1.05;
+        calculator.updateBottomLineInRange(left, left + 1.6, belowBaseline + 1.05);
       }
       if (anchorX !== undefined) {
         (repetition as any).anchorX = anchorX;

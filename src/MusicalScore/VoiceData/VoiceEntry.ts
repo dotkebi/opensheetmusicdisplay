@@ -63,6 +63,13 @@ export class VoiceEntry {
     private extendOnlyLyricVerses: string[] = [];
     /** The Arpeggio consisting of this VoiceEntry's notes. Undefined if no arpeggio exists. */
     private arpeggio: Arpeggio;
+    /** The end notes of a bracket before a chord that is played together, not arpeggiated (<non-arpeggiate>, usually the top and
+     *  the bottom note). They may belong to other voices, or to the other staff of the instrument (Elgar, Romance Op. 62, piano
+     *  m4: from the right hand's C4 down to the left hand's D3): their voice entries share this list, and the bracket is drawn
+     *  once, at the first note's, see VexFlowMeasure.createNonArpeggiateBracket(). Undefined if there is none. */
+    public NonArpeggiateNotes: Note[];
+    /** MusicXML <non-arpeggiate number="n">, undefined if not given. Only used while reading, to group the notes. */
+    public NonArpeggiateXmlNumber: string;
     private ornamentContainer: OrnamentContainer;
     /** The <accidental-mark>s directly in the note's <notations>, not in <ornaments>: editorial accidentals drawn above or
      *  below the note (Saint-Saëns, Bassoon Sonata Op. 168: an accidental printed over the note). Those in <ornaments> belong
@@ -153,6 +160,25 @@ export class VoiceEntry {
     }
     public set GraceSlurPlacement(value: PlacementEnum) {
         this.graceSlurPlacement = value;
+    }
+    private chordPartOf: VoiceEntry;
+    private chordParts: VoiceEntry[] = [];
+    /** The chord this voice entry is a part of: a chord with notes on several staves (<chord/> with another <staff>) has a voice
+     *  entry per staff, and those after the first refer to it (VoiceGenerator.continueChordInStaffEntry()). Undefined for any
+     *  other voice entry, also for one of the same voice at the same time on another staff after a <backup>. */
+    public get ChordPartOf(): VoiceEntry {
+        return this.chordPartOf;
+    }
+    public set ChordPartOf(value: VoiceEntry) {
+        if (this.chordPartOf) {
+            this.chordPartOf.chordParts = this.chordPartOf.chordParts.filter(part => part !== this);
+        }
+        this.chordPartOf = value;
+        value?.chordParts.push(this);
+    }
+    /** The parts of this chord on other staves than its first note's, see ChordPartOf. */
+    public get ChordParts(): VoiceEntry[] {
+        return this.chordParts;
     }
     public get Articulations(): Articulation[] {
         return this.articulations;

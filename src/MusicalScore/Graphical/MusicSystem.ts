@@ -23,6 +23,10 @@ import {Staff} from "../VoiceData/Staff";
 import { Label } from "../Label";
 import { UnknownExpression } from "../VoiceData/Expressions/UnknownExpression";
 
+/** A part group drawn with a bracket from the first to the last staffline of `range`, in a column left of the staves, see
+ *  MusicSystem.groupColumns(). */
+interface GroupColumn { group: InstrumentalGroup, range: StaffLine[], column: number }
+
 /** Which labels [[MusicSystem.createMusicSystemLabel]] creates left of a system's staves. */
 export enum SystemLabelsEnum {
     /** The part and part-group names on the first system, their abbreviations on later systems. */
@@ -69,6 +73,10 @@ export abstract class MusicSystem extends GraphicalObject {
     protected graphicalComments: GraphicalComment[] = [];
     protected systemLines: SystemLine[] = [];
     public breaksPage: boolean = false;
+    /** The parts whose first staves of the piece are in this later system: hidden by the MusicXML in all systems before it
+     *  (<staff-details print-object="no">). Without an abbreviation they get their name, see createMusicSystemLabel().
+     *  Set by MusicSystemBuilder. */
+    public PartsShownFirst: Set<Instrument> = new Set<Instrument>();
     /** The voice leading guide lines of this system, as of its last draw (they are calculated at draw time,
      *  when all stafflines have their final positions). */
     public VoiceLeadingGuides: GraphicalVoiceLeadingGuide[] = [];
@@ -110,12 +118,14 @@ export abstract class MusicSystem extends GraphicalObject {
      * Labels the system again from its stafflines not hidden in it (StaffLine.hiddenInSystem), so a part taken out of
      * the system (removeHiddenStaffLines) leaves no room for its label before the staves (Nielsen Op. 57: the first
      * system indented by the names of the percussion staves hidden in it).
+     * @param relabelAnyway label it also when no staffline is hidden in it, e.g. for other PartsShownFirst
      * @returns whether it did
      */
     public relabelWithoutHiddenStaffLines(instrumentLabelTextHeight: number, systemLabelsRightMargin: number,
-                                          labelMarginBorderFactor: number, isFirstSystem: boolean): boolean {
+                                          labelMarginBorderFactor: number, isFirstSystem: boolean,
+                                          relabelAnyway: boolean = false): boolean {
         const shown: StaffLine[] = this.staffLines.filter(line => !line.hiddenInSystem);
-        if (shown.length === 0 || shown.length === this.staffLines.length) {
+        if (shown.length === 0 || shown.length === this.staffLines.length && !relabelAnyway) {
             return false;
         }
         this.createMusicSystemLabel(instrumentLabelTextHeight, systemLabelsRightMargin, labelMarginBorderFactor,
@@ -390,7 +400,8 @@ export abstract class MusicSystem extends GraphicalObject {
 
     /**
      * Create a GroupBracket for each [[InstrumentalGroup]] with a group symbol (MusicXML group-symbol: a group without one
-     * draws nothing), and for the groups nested in it, which stand a column further left (EngravingRules.GroupBracketColumnDistance).
+     * draws nothing), and for the groups nested in it, which stand a column further left (EngravingRules.GroupBracketColumnDistance)
+     * - except in a group with a brace, whose nested groups stand inside of the brace (see groupColumns()).
      * The bracket goes from the group's first staffline in the system down to its last one, so the bracket of a group ending
      * with a piano takes in both of the piano's staves: a part hidden in the system (removeHiddenStaffLines()) is not in it, so
      * the bracket joins the parts left, if there are two or more of them (see groupBracketRange()). Same as osmd-dart.
@@ -400,23 +411,41 @@ export abstract class MusicSystem extends GraphicalObject {
      *   group, and so on (the brackets drawn around the groups)
      */
     public createGroupBrackets(instrumentGroups: InstrumentalGroup[], staffHeight: number, column: number): void {
-        for (let idx: number = 0, len: number = instrumentGroups.length; idx < len; ++idx) {
-            const instrumentGroup: InstrumentalGroup = instrumentGroups[idx];
-            if (instrumentGroup.InstrumentalGroups.length < 1) {
-                continue;
-            }
-            const staffLines: StaffLine[] = instrumentGroup.GroupSymbol !== GroupSymbol.None ?
-                this.groupBracketRange(instrumentGroup, this.staffLines) : undefined;
-            if (staffLines) {
-                this.createGroupBracket(staffLines[0], staffLines[1], column, instrumentGroup.GroupSymbol);
-            }
-            this.createGroupBrackets(instrumentGroup.InstrumentalGroups, staffHeight, staffLines ? column + 1 : column);
+        for (const drawn of this.groupColumns(instrumentGroups, column, this.staffLines)) {
+            this.createGroupBracket(drawn.range[0], drawn.range[1], drawn.column, drawn.group.GroupSymbol);
         }
     }
 
     /**
+     * The groups with a bracket among the given stafflines (see groupBracketRange()), an outer group before the groups nested
+     * in it, with the column of each bracket (see createGroupBrackets()): a nested group stands a column further left than the
+     * group around it. A brace is the outermost symbol, though (Gould, Behind Bars, p. 516): it stands a column further left
+     * than the brackets nested in its group, e.g. "Orchestra" with a brace around four parts and a bracket around the first
+     * three of them. In the column right of the bracket's, the brace went through the bracket. Same as osmd-dart.
+     */
+    private groupColumns(groups: InstrumentalGroup[], column: number, staffLines: StaffLine[]): GroupColumn[] {
+        const columns: GroupColumn[] = [];
+        for (const group of groups) {
+            if (group.InstrumentalGroups.length < 1) {
+                continue;
+            }
+            const range: StaffLine[] = group.GroupSymbol !== GroupSymbol.None ? this.groupBracketRange(group, staffLines) : undefined;
+            const isBrace: boolean = group.GroupSymbol === GroupSymbol.Brace;
+            const nested: GroupColumn[] = this.groupColumns(group.InstrumentalGroups, range && !isBrace ? column + 1 : column, staffLines);
+            if (range) {
+                const braceColumn: number = Math.max(column, ...nested.map((inner: GroupColumn): number => inner.column + 1));
+                columns.push({ group, range, column: isBrace ? braceColumn : column });
+            }
+            columns.push(...nested);
+        }
+        return columns;
+    }
+
+    /**
      * Create the system's labels left of its staves: the part names on the first system, the part abbreviations on later
-     * systems, and the names or abbreviations of part groups. Labels created before are replaced. All of the system's
+     * systems, and the names or abbreviations of part groups. A part whose first staves of the piece are in a later system
+     * (PartsShownFirst) shows its name there if it has no abbreviation to show: before, nothing said whose staff it is (Handel,
+     * Giulio Cesare: Cesare's staff, hidden up to his entry). Labels created before are replaced. All of the system's
      * stafflines are moved to the right of the labels; whether the system has a single staff (part abbreviations) is judged
      * on all of them.
      * @param instrumentLabelTextHeight
@@ -464,6 +493,7 @@ export abstract class MusicSystem extends GraphicalObject {
         for (let idx: number = 0, len: number = labelled.length; idx < len; ++idx) {
             const instrument: Instrument = labelled[idx].ParentStaff.ParentInstrument;
             let instrNameLabel: Label;
+            let isName: boolean = useNames;
             if (useNames) {
                 instrNameLabel = instrument.NameLabel;
                 if (!this.rules.RenderPartNames || !instrNameLabel?.print || !instrNameLabel.text?.trim()) {
@@ -474,14 +504,20 @@ export abstract class MusicSystem extends GraphicalObject {
                     instrNameLabel = Object.assign(new Label(), instrNameLabel, { text: text });
                 }
             } else {
-                if (!this.rules.RenderPartAbbreviations || !this.rules.RenderPartNames // don't render abbreviations if we don't render part names
+                const noAbbreviations: boolean =
+                    !this.rules.RenderPartAbbreviations || !this.rules.RenderPartNames // don't render abbreviations if we don't render part names
                     // a later system with one staff shows no abbreviation by default (the first system shows the name
                     //   there, or the abbreviation if the name leaves its measures too little room)
-                    || (!isFirstSystem && this.staffLines.length === 1 && !this.rules.RenderPartAbbreviationsForSingleStaff)) {
+                    || (!isFirstSystem && this.staffLines.length === 1 && !this.rules.RenderPartAbbreviationsForSingleStaff);
+                if (noAbbreviations && !labelled.some(line => this.showsNameAtFirstStaff(line.ParentStaff.ParentInstrument))) {
                     this.updateMusicSystemStaffLineXPosition(0); // e.g. after part names that left too little room
                     return;
                 }
-                const labelText: string = this.abbreviationAtSystemStart(instrument);
+                let labelText: string = noAbbreviations ? undefined : this.abbreviationAtSystemStart(instrument);
+                if (!labelText?.trim() && !isFirstSystem && this.showsNameAtFirstStaff(instrument)) {
+                    labelText = instrument.NameLabel.text;
+                    isName = true;
+                }
                 if (!labelText?.trim()) {
                     // no abbreviation to show for this part (none, blank, print-object "no"): no label, but the other parts
                     //   still get theirs
@@ -495,7 +531,7 @@ export abstract class MusicSystem extends GraphicalObject {
                 const graphicalLabel: GraphicalLabel = new GraphicalLabel(
                     instrNameLabel, instrumentLabelTextHeight, TextAlignmentEnum.LeftCenter, this.rules, this.boundingBox
                 );
-                graphicalLabel.SVGClass = useNames ? "osmd-part-name" : "osmd-part-abbreviation";
+                graphicalLabel.SVGClass = isName ? "osmd-part-name" : "osmd-part-abbreviation";
                 graphicalLabel.setLabelPositionAndShapeBorders();
                 this.labels.setValue(instrument, graphicalLabel);
                 // X is set after all group and part label widths are known; Y is set after staff spacing.
@@ -543,6 +579,12 @@ export abstract class MusicSystem extends GraphicalObject {
             this.maxLabelLength += this.groupBracketsReachBeyondPartBrace(labelled);
         }
         this.updateMusicSystemStaffLineXPosition(systemLabelsRightMargin);
+    }
+
+    /** Whether the part shows its name at its first staves of the piece, in this later system (see PartsShownFirst). */
+    private showsNameAtFirstStaff(instrument: Instrument): boolean {
+        return this.PartsShownFirst.has(instrument) && this.rules.RenderPartNames && instrument.NameLabel?.print &&
+            instrument.NameLabel.text?.trim().length > 0;
     }
 
     /** Removes the system's part and part-group labels, also from its bounding box. */
@@ -818,25 +860,16 @@ export abstract class MusicSystem extends GraphicalObject {
      */
     private groupBracketsReachBeyondPartBrace(staffLines: StaffLine[]): number {
         let reach: number = 0;
-        const reachOfGroups: (groups: InstrumentalGroup[], column: number) => void = (groups: InstrumentalGroup[], column: number): void => {
-            for (const group of groups) {
-                if (group.InstrumentalGroups.length < 1) {
-                    continue;
-                }
-                const drawn: boolean = group.GroupSymbol !== GroupSymbol.None && this.groupBracketRange(group, staffLines) !== undefined;
-                if (drawn) {
-                    reach = Math.max(reach, this.groupBracketReach(group.GroupSymbol, column));
-                    const lines: StaffLine[] = this.staffLinesForGroup(group, staffLines);
-                    const hasBracedPart: boolean = lines.some((line: StaffLine, index: number): boolean =>
-                        index > 0 && lines[index - 1].ParentStaff.ParentInstrument === line.ParentStaff.ParentInstrument);
-                    if (hasBracedPart) { // a part with two or more staves in the system: its brace stands a column further left
-                        reach = Math.max(reach, this.partBraceReach(column + 1));
-                    }
-                }
-                reachOfGroups(group.InstrumentalGroups, drawn ? column + 1 : column);
+        const groups: InstrumentalGroup[] = staffLines[0]?.ParentStaff.ParentInstrument.GetMusicSheet.InstrumentalGroups ?? [];
+        for (const drawn of this.groupColumns(groups, 0, staffLines)) {
+            reach = Math.max(reach, this.groupBracketReach(drawn.group.GroupSymbol, drawn.column));
+            const lines: StaffLine[] = this.staffLinesForGroup(drawn.group, staffLines);
+            const hasBracedPart: boolean = lines.some((line: StaffLine, index: number): boolean =>
+                index > 0 && lines[index - 1].ParentStaff.ParentInstrument === line.ParentStaff.ParentInstrument);
+            if (hasBracedPart) { // a part with two or more staves in the system: its brace stands a column further left
+                reach = Math.max(reach, this.partBraceReach(drawn.column + 1));
             }
-        };
-        reachOfGroups(staffLines[0]?.ParentStaff.ParentInstrument.GetMusicSheet.InstrumentalGroups ?? [], 0);
+        }
         return Math.max(0, reach - this.partBraceReach(0));
     }
 

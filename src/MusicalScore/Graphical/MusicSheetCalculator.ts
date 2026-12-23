@@ -1,5 +1,6 @@
 import { OtherTechnical } from "../VoiceData/OtherTechnical";
 import { CrossStaffBeam } from "./VexFlow/CrossStaffBeam";
+import { CrossStaffChord } from "./VexFlow/CrossStaffChord";
 import { VexFlowHarmonicGlyph } from "./VexFlow/VexFlowHarmonicGlyph";
 import { VexFlowThumbPositionGlyph } from "./VexFlow/VexFlowThumbPositionGlyph";
 import { CrossStaffExpressionClearance } from "./VexFlow/CrossStaffExpressionClearance";
@@ -1129,6 +1130,14 @@ export abstract class MusicSheetCalculator {
      * @param endNote The note the tie ends at.
      */
     protected layoutTieWithoutStartNote(endNote: GraphicalNote): void {
+        throw new Error(this.abstractNotImplementedErrorMessage);
+    }
+
+    /**
+     * Lays out the open tie of a note that is let ring (see Note.LetRingDirection).
+     * @param note The note that is let ring.
+     */
+    protected layoutLetRingTie(note: GraphicalNote): void {
         throw new Error(this.abstractNotImplementedErrorMessage);
     }
 
@@ -5747,7 +5756,11 @@ export abstract class MusicSheetCalculator {
         const stemDirectionXmlApplies: boolean =
             voiceEntry.StemDirectionXml !== StemDirectionType.Up && voiceEntry.StemDirectionXml !== StemDirectionType.Down ||
             !this.leftOutVoicePresentInMeasure(voiceEntry);
-        if (voiceEntry.StemDirectionXml !== StemDirectionType.Undefined &&
+        // the parts of a chord on several staves share one stem (CrossStaffChord)
+        const chordStem: StemDirectionType = CrossStaffChord.stemDirection(voiceEntry);
+        if (chordStem !== undefined) {
+            voiceEntry.WantedStemDirection = chordStem;
+        } else if (voiceEntry.StemDirectionXml !== StemDirectionType.Undefined &&
             this.rules.SetWantedStemDirectionByXml &&
             voiceEntry.StemDirectionXml !== undefined &&
             stemDirectionXmlApplies) {
@@ -7890,6 +7903,9 @@ export abstract class MusicSheetCalculator {
                                 for (const graphicalNote of graphicalVoiceEntry.notes) {
                                     if (graphicalNote.sourceNote.TieStopWithoutStartDirection !== undefined) {
                                         this.layoutTieWithoutStartNote(graphicalNote);
+                                    }
+                                    if (graphicalNote.sourceNote.LetRingDirection !== undefined) {
+                                        this.layoutLetRingTie(graphicalNote);
                                     }
                                 }
                             }

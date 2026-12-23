@@ -19,6 +19,9 @@ export class VexFlowVoiceEntry extends GraphicalVoiceEntry {
     /** A grace note that no main note follows in its staff entry (e.g. the only note of its voice there), drawn as its own
      *  tickable of the voice. Unlike a grace note after its main note (VoiceEntry.GraceAfterMainNote), it keeps its timestamp. */
     public isStandAloneGrace: boolean = false;
+    /** Articulations of the other parts of this chord on several staves that go to this part's stem end, made before
+     *  vfStaveNote (VexFlowConverter.generateArticulations() adds them). */
+    public crossStaffChordMarks: VF.Modifier[] = [];
 
     constructor(parentVoiceEntry: VoiceEntry, parentStaffEntry: GraphicalStaffEntry, rules?: EngravingRules) {
         super(parentVoiceEntry, parentStaffEntry, rules);
@@ -90,9 +93,9 @@ export class VexFlowVoiceEntry extends GraphicalVoiceEntry {
     public set vfStaveNote(value: VF.StemmableNote) {
         this.mVexFlowStaveNote = value;
         const entry: VoiceEntry = this.parentVoiceEntry;
-        if (value && entry && !entry.IsGrace && entry.Notes.length === 1 && entry.Notes[0].PrintObject &&
+        if (value && entry && !entry.IsGrace && entry.Notes.length > 0 && entry.Notes.every((note: Note): boolean => note.PrintObject) &&
             (entry.StemDirectionXml === StemDirectionType.Up || entry.StemDirectionXml === StemDirectionType.Down) &&
-            entry.ParentSourceStaffEntry?.VoiceEntries.length === 2) {
+            entry.ParentSourceStaffEntry?.VoiceEntries.length > 1) {
             (value as any).explicitStemEntry = entry.ParentSourceStaffEntry;
         }
     }

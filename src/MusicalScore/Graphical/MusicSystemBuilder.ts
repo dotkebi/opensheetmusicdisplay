@@ -383,12 +383,38 @@ export class MusicSystemBuilder {
         //   leave without them)
         const musicSystem: MusicSystem = this.currentSystemParams.currentSystem;
         this.removeStaffLinesHiddenInSystem(musicSystem);
+        // (a part can also first be shown by a later measure of the system)
+        const partsShownFirst: Set<Instrument> = this.partsShownFirst(musicSystem, line => !line.hiddenInSystem);
+        const otherPartsShownFirst: boolean = partsShownFirst.size !== musicSystem.PartsShownFirst.size ||
+            Array.from(partsShownFirst).some(part => !musicSystem.PartsShownFirst.has(part));
+        musicSystem.PartsShownFirst = partsShownFirst;
         if (musicSystem.relabelWithoutHiddenStaffLines(this.rules.InstrumentLabelTextHeight, this.rules.SystemLabelsRightMargin,
-                                                       this.rules.LabelMarginBorderFactor, musicSystem === this.musicSystems[0])) {
+                                                       this.rules.LabelMarginBorderFactor, musicSystem === this.musicSystems[0],
+                                                       otherPartsShownFirst)) {
             this.currentSystemParams.maxLabelLength = musicSystem.MaxLabelLength;
         }
         this.stretchMusicSystem(systemEndsPart);
         this.systemEndOverhang = 0;
+    }
+
+    /**
+     * The parts with a staffline shown in the system, but in none of the systems before it (see MusicSystem.PartsShownFirst).
+     * @param isShown whether a staffline of the system is shown in it
+     */
+    protected partsShownFirst(musicSystem: MusicSystem, isShown: (staffLine: StaffLine) => boolean): Set<Instrument> {
+        const parts: Set<Instrument> = new Set<Instrument>();
+        const systemsBefore: MusicSystem[] = this.musicSystems.slice(0, this.musicSystems.indexOf(musicSystem));
+        if (systemsBefore.length === 0) {
+            return parts; // the first system shows all names
+        }
+        for (const staffLine of musicSystem.StaffLines) {
+            const part: Instrument = staffLine.ParentStaff.ParentInstrument;
+            if (isShown(staffLine) && !systemsBefore.some(system =>
+                system.StaffLines.some(line => line.ParentStaff.ParentInstrument === part && !line.hiddenInSystem))) {
+                parts.add(part);
+            }
+        }
+        return parts;
     }
 
     /** Whether `measures` (the last ones added to the current system) are those of the piece's last source measure. */
@@ -554,6 +580,9 @@ export class MusicSystemBuilder {
                 break;
             }
         }
+        // (the system's measures fit in the room beside the labels: the first measure mostly tells which parts it shows)
+        const firstMeasure: SourceMeasure = musicSystem.firstSourceMeasure;
+        musicSystem.PartsShownFirst = this.partsShownFirst(musicSystem, line => !firstMeasure?.isStaffHidden(line.ParentStaff.idInMusicSheet));
         musicSystem.createMusicSystemLabel(
             this.rules.InstrumentLabelTextHeight,
             this.rules.SystemLabelsRightMargin,
