@@ -289,6 +289,7 @@ export class GraphicalSlur extends GraphicalCurve {
         this.IsBetweenVoices = false;
         const underRests: RestsOverSlur = headToHead || this.underRestsFallback ? undefined : this.restsOverSlur(slurStartNote, slurEndNote);
         this.restsPassedUnder = underRests?.entries ?? new Set();
+        this.continues = !slurStartNote || !slurEndNote;
         const startEndPoints: {startX: number, startY: number, endX: number, endY: number} = headToHead ?
             this.calculateHeadToHeadStartAndEnd(slurStartNote, slurEndNote) :
             this.calculateStartAndEnd(slurStartNote, slurEndNote, staffLine, rules, skyBottomLineCalculator, between !== undefined);
@@ -397,9 +398,10 @@ export class GraphicalSlur extends GraphicalCurve {
                                                                 this.fingeringsRunInto?.start, toNextNote);
             const end: PointF2D = this.placePastEndFingerings(slurEndNote, false, endX, endY, endUpperLeft.x, startX,
                                                               this.fingeringsRunInto?.end, toNextNote);
-            const beside: boolean = start.x !== startX || end.x !== endX;
+            const startBeside: boolean = start.x !== startX;
+            const beside: boolean = startBeside || end.x !== endX;
             if (beside) {
-                this.fingeringsRunInto.besideStart = start.x !== startX;
+                this.fingeringsRunInto.besideStart = startBeside;
                 this.fingeringsRunInto.besideEnd = end.x !== endX;
                 // the sky line points stay between the start and the end
                 startUpperRight.x = Math.max(startUpperRight.x, start.x);
@@ -413,7 +415,8 @@ export class GraphicalSlur extends GraphicalCurve {
             points = headToHead ? [] : this.calculateTopPoints(startUpperRight, endUpperLeft, staffLine, skyBottomLineCalculator,
                                                                        new PointF2D(startX, startY), new PointF2D(endX, endY));
             const obstacles: PointF2D[] = this.getObstacles(points, skyBottomLineCalculator) // without the point added if there is none
-                .concat(this.getStartDotCorners(headToHead ? undefined : slurStartNote), this.articulationCorners, this.getMeasureNumberCorners(staffLine));
+                .concat(this.getStartDotCorners(headToHead || startBeside ? undefined : slurStartNote), this.articulationCorners,
+                        this.getMeasureNumberCorners(staffLine));
 
             if (points.length === 0) {
                 const pointF: PointF2D = new PointF2D((endUpperLeft.x - startUpperRight.x) / 2 + startUpperRight.x,
@@ -640,9 +643,10 @@ export class GraphicalSlur extends GraphicalCurve {
                                                                 this.fingeringsRunInto?.start, toNextNote);
             const end: PointF2D = this.placePastEndFingerings(slurEndNote, false, endX, endY, endLowerLeft.x, startX,
                                                               this.fingeringsRunInto?.end, toNextNote);
-            const beside: boolean = start.x !== startX || end.x !== endX;
+            const startBeside: boolean = start.x !== startX;
+            const beside: boolean = startBeside || end.x !== endX;
             if (beside) {
-                this.fingeringsRunInto.besideStart = start.x !== startX;
+                this.fingeringsRunInto.besideStart = startBeside;
                 this.fingeringsRunInto.besideEnd = end.x !== endX;
                 // the sky line points stay between the start and the end
                 startLowerRight.x = Math.max(startLowerRight.x, start.x);
@@ -661,7 +665,7 @@ export class GraphicalSlur extends GraphicalCurve {
             const obstacles: PointF2D[] = this.getObstacles(points.filter(point => point.y !== staffLine.BottomLineOffset ||
                                                                                    this.insideStaffPoints.has(point)),
                                                             skyBottomLineCalculator)
-                .concat(this.getStartDotCorners(headToHead ? undefined : slurStartNote), this.articulationCorners);
+                .concat(this.getStartDotCorners(headToHead || startBeside ? undefined : slurStartNote), this.articulationCorners);
 
             if (points.length === 0) {
                 const pointF: PointF2D = new PointF2D((endLowerLeft.x - startLowerRight.x) / 2 + startLowerRight.x,
@@ -1541,6 +1545,8 @@ export class GraphicalSlur extends GraphicalCurve {
 
     /** The other voices' rests the slur being calculated goes under, see restsOverSlur(). */
     private restsPassedUnder: Set<GraphicalVoiceEntry> = new Set();
+    /** Whether the slur being calculated goes on from or to another system. */
+    private continues: boolean = false;
     /** Set while calculateCurve() runs again without restsOverSlur() after the curve didn't fit under the rests. */
     private underRestsFallback: boolean = false;
     /** The least depth (in units) of a slur flattened to go under rests; a slur that is flatter anyway stays as deep as it is. */
@@ -3237,6 +3243,8 @@ export class GraphicalSlur extends GraphicalCurve {
 
     /** The space (in units) a slur's start or end keeps from another voice's rest it goes past (see getRestsBeyondEnd()). */
     private static readonly endRestClearance: number = 0.25;
+    /** How far (in units) from the middle of the slur's start or end note a rest may reach for the slur to go past it. */
+    private static readonly endRestMaxReach: number = 3.75;
 
     /**
      * The other voices' rests beyond the slur's start or end note on the slur's side, which the slur goes past as past the
@@ -3244,7 +3252,9 @@ export class GraphicalSlur extends GraphicalCurve {
      * the slur of the solo to its D5, under the cue part's 8th rest at G5). Not those a slur goes under (restsOverSlur()). As
      * the slur only has to be clear of a rest by endRestClearance, the extents are that much smaller than for a fingering.
      * Nor those of a voice with notes under the slur: it goes between the voices or around those notes (Mozart, K.191 II m195,
-     * piano left hand). Same as osmd-dart.
+     * piano left hand). Nor a rest reaching further than endRestMaxReach from the note, as a quarter rest does: past it the slur
+     * starts or ends far from its note and slants, instead of running between the notes and the rest (Couperin, Concerts Royaux
+     * II, Echos m17, m40). A slur going on from or to another system has no other end here to slant from. Same as osmd-dart.
      */
     private getRestsBeyondEnd(note: GraphicalNote): EndExtent[] {
         const own: GraphicalVoiceEntry = note.parentVoiceEntry;
@@ -3269,6 +3279,9 @@ export class GraphicalSlur extends GraphicalCurve {
             }
             const [near, far] = above ? [-ink.bottom, -ink.top] : [ink.top, ink.bottom];
             if ((near + far) / 2 <= headY + 0.5) {
+                continue;
+            }
+            if (!this.continues && far - headY > GraphicalSlur.endRestMaxReach) {
                 continue;
             }
             extents.push({left: ink.left, right: ink.right, near: Math.min(near + inward, far), far: Math.max(far - inward, near),
@@ -3476,7 +3489,8 @@ export class GraphicalSlur extends GraphicalCurve {
      * startDotClearance further in, as it keeps the curve that far from the corners. The start staff entry's ink is left out of
      * what shapes the curve (see calculateTopPoints()), so a slur falling steeply from a dotted note to the next one went
      * through the dot, and read as going on from the slur that ends at the note (Beethoven, Romance Op.50, solo violin m20 in
-     * the app: A5-C6 and C6-E5, the C6 dotted). Same as osmd-dart.
+     * the app: A5-C6 and C6-E5, the C6 dotted). Same as osmd-dart. Not for a slur starting beside the note's fingerings, next
+     * to the dots: arched over them it stayed squeezed between the fingerings of two notes instead of going over those.
      */
     private getStartDotCorners(startNote: GraphicalNote): PointF2D[] {
         const vfNote: any = (startNote as VexFlowGraphicalNote)?.vfnote?.[0];

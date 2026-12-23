@@ -150,4 +150,28 @@ describe("Slurs and rests of a voice of cue notes", () => {
         // the 16th rest at G5 reaches down to 1.5
         expect(first.find(e => !e.rest).top).to.be.greaterThan(1.5);
     });
+
+    /** The slurs of a fixture rendered on its own. */
+    async function slursOf(fixture: string, width: number): Promise<GraphicalSlur[]> {
+        const div: HTMLElement = TestUtils.getDivElement(document);
+        div.style.width = `${width}px`;
+        const osmd: OpenSheetMusicDisplay = new OpenSheetMusicDisplay(div, { autoResize: false, backend: "svg" });
+        await osmd.load(TestUtils.getScore(fixture));
+        osmd.render();
+        return osmd.GraphicSheet.MusicPages[0].MusicSystems.flatMap(system => system.StaffLines.flatMap(line => line.GraphicalSlurs));
+    }
+
+    it("a slur stays between its notes and a quarter rest", async () => {
+        // Couperin, Concerts Royaux II, Echos m17 and m40, left hand: an 8th rest is gone past, but the far end of a quarter rest
+        // is 4 from the note
+        for (const width of [500, 1024]) {
+            const found: GraphicalSlur[] = await slursOf("test_slur_ends_beside_quarter_rest.musicxml", width);
+            const maxY: (measure: number) => number = measure => Math.max(...found
+                .filter(slur => slur.slur.StartNote.SourceMeasure.MeasureNumber === measure)
+                .flatMap(slur => [slur.bezierStartPt.y, slur.bezierEndPt.y]));
+            // m17: right hand 4, left hand 2.5 (was 5.7); m40: above the staff (was 2.7)
+            expect(maxY(1), `${width}`).to.be.closeTo(4, 0.2);
+            expect(maxY(2), `${width}`).to.be.lessThan(0);
+        }
+    });
 });
