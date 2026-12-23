@@ -28,6 +28,7 @@ export class Stroke extends Modifier {
       RASQUEDO_DOWN: 5,
       RASQUEDO_UP: 6,
       ARPEGGIO_DIRECTIONLESS: 7, // Arpeggiated chord without upwards or downwards arrow
+      NON_ARPEGGIATE: 8, // VexFlowPatch: bracket of a chord that isn't arpeggiated
     };
   }
 
@@ -83,6 +84,8 @@ export class Stroke extends Modifier {
     this.drawn_x = undefined;
     this.drawn_top_y = undefined;
     this.drawn_bot_y = undefined;
+    // VexFlowPatch: the notes at the ends of a bracket (Stroke.Type.NON_ARPEGGIATE), as [note, key index], resolved at draw time
+    this.bracket_notes_resolver = this.options.bracket_notes_resolver;
 
     // multi voice - end note of stroke, set in draw()
     this.note_end = null;
@@ -94,6 +97,8 @@ export class Stroke extends Modifier {
       font_scale: 38,
       stroke_px: 3,
       stroke_spacing: 10,
+      bracket_hook_px: 5, // VexFlowPatch
+      bracket_line_px: 1, // VexFlowPatch
     };
 
     this.font = {
@@ -138,11 +143,37 @@ export class Stroke extends Modifier {
     }
   }
 
+  // VexFlowPatch: the bracket before a chord that isn't arpeggiated: a vertical line with a hook to the right at each end,
+  //   from half a space above its highest to half a space below its lowest note head
+  drawBracket() {
+    const ends = this.bracket_notes_resolver ? this.bracket_notes_resolver() : [];
+    if (ends.length < 2) return; // an end isn't drawn, e.g. on another stave while drawing the skyline
+    const start = this.note.getModifierStartXY(this.position, this.index);
+    const ownLeft = Stroke.headLeftX(this.note);
+    const half_space = this.note.stave.options.spacing_between_lines_px / 2;
+    const { bracket_hook_px: hook, bracket_line_px: line } = this.render_options;
+    const ys = ends.map(([note, index]) => note.getYs()[index]);
+    const x = Math.min(...ends.map(([note]) => Stroke.headLeftX(note) - ownLeft), 0) + start.x - 8 + this.x_shift;
+    const topY = Math.min(...ys) - half_space;
+    const botY = Math.max(...ys) + half_space;
+    this.drawn_x = x;
+    this.drawn_top_y = topY;
+    this.drawn_bot_y = botY;
+    this.context.fillRect(x, topY, line, botY - topY);
+    this.context.fillRect(x, topY, hook, line);
+    this.context.fillRect(x, botY - line, hook, line);
+  }
+
   drawStroke() {
     this.setRendered();
 
     if (!(this.note && (this.index != null))) {
       throw new Vex.RERR('NoAttachedNote', "Can't draw stroke without a note and index.");
+    }
+
+    if (this.type === Stroke.Type.NON_ARPEGGIATE) {
+      this.drawBracket();
+      return;
     }
 
     const start = this.note.getModifierStartXY(this.position, this.index);
