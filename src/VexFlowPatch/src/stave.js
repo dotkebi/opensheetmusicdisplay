@@ -157,6 +157,21 @@ export class Stave extends Element {
 
     return this.end_x;
   }
+
+  // VexFlowPatch: the width the notes are justified to (Formatter.formatToStave()).
+  //   format() leaves end_x at the stave's end if the end barline is the only end modifier, so with an end repeat the last
+  //   note, if it is a short one, went onto the repeat dots, which are drawn 10 to 6 px before the stave's end (Mendelssohn,
+  //   Auf Flügeln des Gesanges Op.34 No.2, piano part m26). Their room is in the measure's width already, see
+  //   VexFlowMeasure.getLineWidth() in OSMD, but went to the notes.
+  getNoteJustifyWidth() {
+    const width = this.getNoteEndX() - this.getNoteStartX() - 10;
+    if (this.end_x < this.x + this.width) return width; // format() left room for all end modifiers
+    const hasEndRepeat = this.modifiers.some(modifier => modifier.getCategory() === Barline.CATEGORY &&
+      modifier.getPosition() === StaveModifier.Position.END &&
+      (modifier.getType() === Barline.type.REPEAT_END || modifier.getType() === Barline.type.REPEAT_BOTH));
+    return hasEndRepeat ? width - 10 : width;
+  }
+
   getTieStartX() { return this.start_x; }
   getTieEndX() { return this.x + this.width; }
   getX() { return this.x; }

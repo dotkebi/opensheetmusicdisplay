@@ -751,7 +751,8 @@ export class Formatter {
   // This method is just like `format` except that the `justifyWidth` is inferred
   // from the `stave`.
   formatToStave(voices, stave, options) {
-    const justifyWidth = stave.getNoteEndX() - stave.getNoteStartX() - 10;
+    // VexFlowPatch: leaves the repeat dots before the end barline their room, see Stave.getNoteJustifyWidth()
+    const justifyWidth = stave.getNoteJustifyWidth();
     L('Formatting voices to width: ', justifyWidth);
     const opts = { context: stave.getContext() };
     Vex.Merge(opts, options);
