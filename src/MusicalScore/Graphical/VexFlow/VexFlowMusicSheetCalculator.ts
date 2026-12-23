@@ -922,6 +922,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
               }
               if (modifier.osmdInitialYShift !== undefined) { // an articulation's or an ornament's
                 modifier.setYShift(modifier.osmdInitialYShift);
+                modifier.otherVoicesYShift = 0; // part of the y shift, see VexFlowConverter.keepArticulationClearOfOtherVoices()
               }
             }
           }

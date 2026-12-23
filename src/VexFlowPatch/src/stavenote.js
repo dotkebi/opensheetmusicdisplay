@@ -298,6 +298,7 @@ export class StaveNote extends StemmableNote {
     // VexFlowPatch: then the lines of rests among other voices' notes (osmdPlaceRests())
     const startLines = (notes || []).map(note => note.getKeyProps()[0].line);
     const formatted = StaveNote.formatCollisions(notes, state);
+    if (notes && notes.length > 2) StaveNote.joinStemsAmongVoices(notes);
     if (notes && notes.length >= 2) {
       osmdPlaceRests(notes, startLines);
     }
@@ -317,6 +318,7 @@ export class StaveNote extends StemmableNote {
       const p = a.notes[i];
       const q = b.notes[i];
       if (!p.explicitStemEntry || p.explicitStemEntry !== q.explicitStemEntry ||
+          p.getKeyProps().length !== 1 || q.getKeyProps().length !== 1 ||
           p.isRest() || q.isRest() || p.duration !== q.duration || p.dots !== q.dots ||
           p.getStemDirection() !== direction || q.getStemDirection() !== direction) return false;
       const gap = p.getKeyProps()[0].line - q.getKeyProps()[0].line;
@@ -331,28 +333,91 @@ export class StaveNote extends StemmableNote {
     return true;
   }
 
-  // VexFlowPatch: two explicitly stemmed single notes of two voices, their stems the same way, of the same unbeamed flagged
+  // VexFlowPatch: two explicitly stemmed notes (or chords) of two voices, their stems the same way, of the same unbeamed
   //   duration, too far apart for their stems to meet (a tenth or more in hymns: Methodist Hymnal 19 m2, 330 m5, 107 m20):
-  //   VexFlow drew two stems in one line, each with its flag, which read as two notes one after the other. Homophonic voices
-  //   with the same stems read as a chord: the inner note's stem reaches the outer note's head and only the outer flag stays,
-  //   as for notes whose stems meet (formatCollisions() below). Same as vexflow-dart (StaveNote._joinParallelStems).
-  static joinParallelStems(noteU, noteL) {
-    const upper = noteU.note;
-    const lower = noteL.note;
-    if (noteU.isrest || noteL.isrest || !upper.explicitStemEntry || upper.explicitStemEntry !== lower.explicitStemEntry ||
-        noteU.stemDirection !== noteL.stemDirection || upper.beam || lower.beam || !upper.hasStem() || !lower.hasStem() ||
-        upper.getKeyProps().length !== 1 || lower.getKeyProps().length !== 1 ||
-        upper.duration !== lower.duration || upper.dots !== lower.dots || !upper.glyph?.flag || !lower.glyph?.flag) {
+  //   VexFlow drew two stems in one line with a gap between them, each with its flag, which read as two notes one after the
+  //   other. Homophonic voices with the same stems read as a chord: the inner note's stem reaches the outer note's head
+  //   (quarters and halves too: Make His Praise Glorious 146 m3) and only the outer flag stays, as for notes whose stems
+  //   meet (formatCollisions() below). Not where the inner stem has tremolo strokes: those of one note are drawn at its
+  //   end, those between two notes (osmdTremoloBetweenNotes, set by VexFlowConverter) from the end of one stem to the other.
+  //   Same as vexflow-dart (StaveNote._joinParallelStems).
+  static joinParallelStems(note1, note2, always = false) {
+    // the voices come in the order they were added, which needn't follow pitch
+    const [upper, lower] = note1.getKeyProps()[0].line < note2.getKeyProps()[0].line ? [note2, note1] : [note1, note2];
+    if (upper.isRest() || lower.isRest() || !upper.explicitStemEntry || upper.explicitStemEntry !== lower.explicitStemEntry ||
+        upper.getStemDirection() !== lower.getStemDirection() || upper.beam || lower.beam || !upper.hasStem() ||
+        !lower.hasStem() || upper.duration !== lower.duration || upper.dots !== lower.dots) {
       return false;
     }
-    const gap = noteU.line - noteL.line;
-    // stems that meet are left to formatCollisions()
-    if (gap < 1 || noteU.minLine <= noteL.maxLine) return false;
-    const inner = noteU.stemDirection === Stem.UP ? lower : upper;
+    // between the keys facing each other; stems that meet are left to formatCollisions(), unless they're to be joined always
+    const gap = upper.getKeyProps()[0].line - lower.getKeyProps().slice(-1)[0].line;
+    const inner = upper.getStemDirection() === Stem.UP ? lower : upper;
+    if (gap < 1 || (!always && gap <= inner.getStemLength() / 10)) return false;
+    if (StaveNote.hasTremolo(inner)) return false;
     inner.osmdJoinedStem = { extension: inner.stemExtensionOverride, flag: inner.renderFlag };
     inner.setStemLength(gap * 10);
+    inner.stem.setExtension(inner.getStemExtension()); // the stem is built already
     inner.renderFlag = false;
     return true;
+  }
+
+  static hasTremolo(note) {
+    return !!note.osmdTremoloBetweenNotes || note.modifiers.some(modifier => modifier.getCategory() === 'tremolo');
+  }
+
+  // VexFlowPatch: the same among three or more voices, once they have their places: two notes in one column, and no head of
+  //   another voice between them at the joined stem, where it would read as a note of their chord (Debussy, Harmonie du
+  //   soir m33, left hand: Ab3 and C2 halves under the upper voice's D4). A stem up runs on the right of the heads, so also
+  //   not by a head moved to the right.
+  static joinStemsAmongVoices(notes) {
+    const heads = notes.filter(note => !note.isRest() && note.render_options.draw !== false);
+    const bottom = note => note.getKeyProps()[0].line;
+    const top = note => note.getKeyProps().slice(-1)[0].line;
+    heads.forEach((upper) => heads.forEach((lower) => {
+      if (bottom(upper) <= top(lower) || upper.getXShift() !== lower.getXShift()) return;
+      const blocked = heads.some(other => other !== upper && other !== lower &&
+        other.getKeyProps().some(key => key.line > top(lower) && key.line < bottom(upper)) &&
+        (upper.getStemDirection() === Stem.UP || other.getXShift() <= upper.getXShift()));
+      if (!blocked) StaveNote.joinParallelStems(upper, lower);
+    }));
+  }
+
+  // VexFlowPatch: three or more voices with explicit stems the same way (polyphony for a solo string instrument).
+  //   Of the same unbeamed duration they read as a chord: one column and one stem, with the outer note's flag, as for two
+  //   voices (joinParallelStems(). Bach, Cello Suite No. 5, Gavotte I m4 and Allemande m38), though old editions give each
+  //   its own stem. Otherwise, with different durations or a beam, the stems tell the voices apart: each voice keeps its own
+  //   and stands a little to the right of the one above, as engraved (Bach-Gesellschaft: Violin Sonata No. 2, Fuga m39-42).
+  //   Only the middle one was moved, a whole head: the stems of the outer two stood in one line, with a gap between them or
+  //   as one stem.
+  //   A note of another voice a second from the nearest of them goes to the right of it (Fuga m107: C4 under D4).
+  //   Not where two of them are a second apart, or a note of another voice is among them.
+  //   Dots go to the right of the lower voices' stems and flags, in one column (Grave m3).
+  //   Same as vexflow-dart (StaveNote._placeParallelVoices).
+  static placeParallelVoices(notes) {
+    for (const direction of [Stem.UP, Stem.DOWN]) {
+      const line = note => note.getKeyProps()[0].line;
+      const voices = notes.filter(note => note.explicitStemEntry && !note.isRest() && note.hasStem() &&
+        note.getKeyProps().length === 1 && note.getStemDirection() === direction).sort((a, b) => line(b) - line(a));
+      if (voices.length < 3 || voices.some((note, i) => i > 0 && line(voices[i - 1]) - line(note) < 1)) continue;
+      const others = notes.filter(note => !voices.includes(note));
+      const nearest = direction === Stem.UP ? voices[voices.length - 1] : voices[0];
+      const distance = note => direction === Stem.UP ? line(nearest) - note.getKeyProps().slice(-1)[0].line : line(note) - line(nearest);
+      if (others.some(note => note.isRest() || distance(note) <= 0)) continue;
+      const chord = voices.every(note => !note.beam && note.duration === voices[0].duration && note.dots === voices[0].dots &&
+        note.explicitStemEntry === voices[0].explicitStemEntry && !StaveNote.hasTremolo(note));
+      voices.forEach((note, i) => note.setXShift(chord ? 0 : 4 * i)); // 4 as for crossed stems in formatCollisions()
+      if (chord) {
+        voices.slice(1).forEach((note, i) => StaveNote.joinParallelStems(voices[i], note, true));
+      } else if (direction === Stem.UP) {
+        const right = note => note.getXShift() + (note.hasFlag() ? note.flag.getMetrics().width : 0);
+        voices.forEach((note, i) => { // see Dot.format()
+          note.osmdDotShift = Math.max(...voices.slice(i).map(right)) - right(note);
+        });
+      }
+      others.filter(note => distance(note) < 1).forEach(note => note.setXShift(nearest.getXShift() + nearest.getGlyphWidth()));
+      return true;
+    }
+    return false;
   }
 
   static formatCollisions(notes, state) {
@@ -385,9 +450,11 @@ export class StaveNote extends StemmableNote {
       // VexFlowPatch: a stem joined on an earlier pass (joinParallelStems()) gets its own length and flag back
       if (notes[i].osmdJoinedStem) {
         notes[i].stemExtensionOverride = notes[i].osmdJoinedStem.extension;
+        notes[i].stem.setExtension(notes[i].getStemExtension());
         notes[i].renderFlag = notes[i].osmdJoinedStem.flag;
         delete notes[i].osmdJoinedStem;
       }
+      notes[i].osmdDotShift = 0; // see placeParallelVoices()
       const props = notes[i].getKeyProps();
       const line = props[0].line;
       let minL = props[props.length - 1].line;
@@ -486,7 +553,7 @@ export class StaveNote extends StemmableNote {
     // Test for two voice note intersection
     if (voices === 2) {
       if (StaveNote.shareParallelBeam(noteU.note, noteL.note)) return true;
-      if (StaveNote.joinParallelStems(noteU, noteL)) return true;
+      if (StaveNote.joinParallelStems(noteU.note, noteL.note)) return true;
       const lineSpacing = noteU.stemDirection === noteL.stemDirection ? 0.0 : 0.5;
       // if top voice is a middle voice, check stem intersection with lower voice
       // VexFlowPatch: not a beamed note: its beam sets its stem, and from the shortened stem it ran through the lower
@@ -632,6 +699,8 @@ export class StaveNote extends StemmableNote {
       // format complete
       return true;
     }
+
+    if (StaveNote.placeParallelVoices(notes)) return true;
 
     // Check middle voice stem intersection with lower voice
     if (noteM !== null && noteM.minLine < noteL.maxLine + 0.5) {
