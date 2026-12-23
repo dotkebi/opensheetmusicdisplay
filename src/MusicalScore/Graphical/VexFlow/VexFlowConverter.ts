@@ -216,7 +216,9 @@ export class VexFlowConverter {
                 octaveOffset = 2;
             }
             if (clef.ClefType === ClefEnum.C) {
-                octaveOffset = 2;
+                // The line of the rest's display position on this clef. Upstream's two octaves put it four lines too high
+                //   on the alto clef and three on the tenor clef (Saint-Saens, Le Cygne, cello m28). As osmd-dart.
+                pitch = VexFlowConverter.restToNotePitch(pitch, clef);
             }
             // TODO the pitch for rests will be the start position, for eights rests it will be the bottom point
             // maybe we want to center on the display position instead of having the bottom there?
