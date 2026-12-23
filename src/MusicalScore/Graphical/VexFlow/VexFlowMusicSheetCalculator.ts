@@ -1032,6 +1032,9 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
           if (!small?.getKeyLine || !full?.getKeyLine) { continue; }
           const entry: GraphicalStaffEntry = main.parentStaffEntry;
           if (small.isRest()) {
+            // (a rest the MusicXML puts on a line, display-step, stays there: Beethoven, Romance Op.50, solo violin m27, the
+            //   cue part's 8th rest at G5 over the solo's D5 went down onto the D5's stem. As in osmd-dart.)
+            if (small.osmdExplicitRest) { continue; }
             if (cue.parentVoiceEntry.ParentVoice.VoiceId < main.parentVoiceEntry.ParentVoice.VoiceId) { continue; }
             // A normal rest interrupting a cue beam must clear its lower edge.
             const gap: number = cue.notes[0].sourceNote.IsCueNote ? 2.5 : 5;
@@ -5469,8 +5472,18 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       if (ornamentsOfEntry.indexOf(ink.ornament) < 0) {
         continue;
       }
-      const raise: number = Math.max(VexFlowMusicSheetCalculator.raiseOverSlursAbove(ink, staffLine),
-                                     VexFlowMusicSheetCalculator.raiseOverRaisedAccents(measure, ink));
+      let raise: number = Math.max(VexFlowMusicSheetCalculator.raiseOverSlursAbove(ink, staffLine),
+                                   VexFlowMusicSheetCalculator.raiseOverRaisedAccents(measure, ink));
+      // up over an inner slur it can touch the outer one, if that couldn't clear it (GraphicalSlur.liftOverOrnaments()): over
+      //   that one too. As in osmd-dart.
+      for (let pass: number = 0; raise > 0 && pass < 3; pass++) {
+        const more: number = VexFlowMusicSheetCalculator.raiseOverSlursAbove(
+          { left: ink.left, right: ink.right, top: ink.top - raise, bottom: ink.bottom - raise }, staffLine);
+        if (more <= 0) {
+          break;
+        }
+        raise += more;
+      }
       if (raise > 0) {
         ink.ornament.slurClearanceYShift = -raise * unitInPixels;
         staffLine.SkyBottomLineCalculator.updateSkyLineInRange(ink.left, ink.right, ink.top - raise);
@@ -5598,31 +5611,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
   private static raiseOverSlursAbove(ink: { left: number, right: number, top: number, bottom: number }, staffLine: StaffLine,
                                      inside: number = GraphicalSlur.ornamentClearance - 0.1,
                                      skip: Set<GraphicalSlur> = new Set()): number {
-    const clearance: number = GraphicalSlur.ornamentClearance;
-    const over: number = clearance + GraphicalSlur.thickness;
-    let raise: number = 0;
-    for (const slur of staffLine.GraphicalSlurs) {
-      if (slur.placement !== PlacementEnum.Above || !slur.bezierStartPt || skip.has(slur)) {
-        continue;
-      }
-      let curveTop: number = Number.POSITIVE_INFINITY;
-      let touches: boolean = false;
-      for (let i: number = 0; i <= 128; i++) {
-        // (calculateCurvePointAtIndex(1) is (0, 0), not the end point: a slur ending just inside the mark's width touched it unseen)
-        const point: PointF2D = i < 128 ? slur.calculateCurvePointAtIndex(i / 128) : slur.bezierEndPt;
-        if (point.x < ink.left || point.x > ink.right) {
-          continue;
-        }
-        curveTop = Math.min(curveTop, point.y);
-        if (point.y > ink.top - inside && point.y < ink.bottom + over - 0.1) {
-          touches = true;
-        }
-      }
-      if (touches) {
-        raise = Math.max(raise, ink.bottom + over - curveTop);
-      }
-    }
-    return raise;
+    return GraphicalSlur.raiseOverSlursAbove(ink, staffLine.GraphicalSlurs, inside, skip);
   }
 
   /**
@@ -6621,6 +6610,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
             }
             gSlur.calculateCurve(this.rules);
         }
+        GraphicalSlur.partAtSharedNotes(sortedGSlurs);
       }
     }
   }
