@@ -3000,7 +3000,7 @@ export abstract class MusicSheetCalculator {
             if (wedgeEnd === undefined) {
                 return pieces;
             }
-            pieceStart = Math.max(wedgeEnd, obstacle) + distance;
+            pieceStart = Math.max(wedgeEnd, obstacle) + distance + this.rules.ExpressionDashesDashGap;
             // (the wedge's reservation of the sky-/bottomline rounds out past it)
             const step: number = 0.1;
             for (let x: number = 0; x < 1 &&
