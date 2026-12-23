@@ -1673,6 +1673,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     }
     const pairs: ExpressionPair[] = [];
     const wedgePairs: ExpressionPair[] = [];
+    const endWedgePairs: ExpressionPair[] = []; // the wedges from the last note to the end of the measure
     for (let staffIndex: number = 0; staffIndex < measures.length; staffIndex++) {
       const measure: GraphicalMeasure = measures[staffIndex];
       if (!(measure instanceof VexFlowMeasure) || !measure.isVisible() || measure.staffEntries.length === 0) {
@@ -1683,25 +1684,28 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         pairs.push(...this.expressionPairs(measure, slots));
       }
       wedgePairs.push(...this.wedgeLengthPairs(measure, slots));
+      endWedgePairs.push(...this.wedgeLengthPairs(measure, slots, true));
       wedgePairs.push(...this.pedalMarkPairs(measure, staffIndex, measures));
     }
-    if (pairs.length === 0 && wedgePairs.length === 0) {
+    if (pairs.length === 0 && wedgePairs.length === 0 && endWedgePairs.length === 0) {
       return candidateWidth;
     }
     // the staff entries' width the measures are formatted at (formatAt): the measure's end for a time after its last note (xAtTimestamp())
     let formattedWidth: number = minimumWidth;
-    const pairGrowth: (pair: ExpressionPair) => number = (pair: ExpressionPair): number => {
+    const gapAndDeficit: (pair: ExpressionPair) => [number, number] = (pair: ExpressionPair): [number, number] => {
       const endX: number = pair.measure.beginInstructionsWidth + formattedWidth;
       const x0: number = this.xAtTimestamp(pair.earlier.placedBy ?? pair.measure, pair.earlier.timestamp, endX);
       const x1: number = this.xAtTimestamp(pair.later.placedBy ?? pair.measure, pair.later.timestamp, endX);
-      const gap: number = x1 - x0;
-      const deficit: number = x0 + pair.earlier.right + pair.need - (x1 + pair.later.left);
+      return [x1 - x0, x0 + pair.earlier.right + pair.need - (x1 + pair.later.left)];
+    };
+    const pairGrowth: (pair: ExpressionPair) => number = (pair: ExpressionPair): number => {
+      const [gap, deficit] = gapAndDeficit(pair);
       return gap <= 0.01 || deficit <= 0.01 ? 1 : (gap + deficit) / gap;
     };
     // The current positions are the tighter ones of calculateMeasureXLayout(): if the dynamics fit there,
     // they fit at candidateWidth, without formatting again.
     const fits: (list: ExpressionPair[]) => boolean = (list: ExpressionPair[]): boolean => list.every(pair => pairGrowth(pair) <= 1.0001);
-    if (fits(pairs) && fits(wedgePairs)) {
+    if (fits(pairs) && fits(wedgePairs) && fits(endWedgePairs)) {
       return candidateWidth;
     }
     const visible: VexFlowMeasure[] = measures.filter(m => m instanceof VexFlowMeasure && m.isVisible()) as VexFlowMeasure[];
@@ -1755,6 +1759,14 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
             "(MaximumDynamicsElongationFactor)");
         }
         candidateWidth = wide;
+      }
+      // A wedge from the last note to the end of the measure gets the room it lacks added once: widening the measure until it
+      // fits widened the gaps of all its notes, a measure with one such wedge over a short last note more than twice (Dvorak,
+      // Cello Concerto II m58, in osmd-dart).
+      if (endWedgePairs.length > 0) {
+        formatAt(candidateWidth);
+        const lacking: number = endWedgePairs.reduce((most, pair) => Math.max(most, gapAndDeficit(pair)[1]), 0);
+        candidateWidth = Math.min(candidateWidth + lacking, maxWidth);
       }
     } finally {
       for (let i: number = 0; i < visible.length; i++) {
@@ -1847,8 +1859,10 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
 
   /** Each wedge that starts and stops before the last staff entry of the measure, from its start (after a dynamic there, else
    *  the left border of its note) to its stop (the left border of the note there for a diminuendo, as drawn), with the distance
-   *  WedgeMinReservedLength and the end margin it is drawn with. */
-  private wedgeLengthPairs(measure: VexFlowMeasure, slots: ExpressionSlot[]): ExpressionPair[] {
+   *  WedgeMinReservedLength and the end margin it is drawn with. With `toMeasureEnd`, the wedges that stop after the last staff
+   *  entry instead: after a dynamic on the last note, one was cut to 1.9 units at the end of a narrow last system in osmd-dart
+   *  (Kern, Ol' Man River m40 "fp >"). */
+  private wedgeLengthPairs(measure: VexFlowMeasure, slots: ExpressionSlot[], toMeasureEnd: boolean = false): ExpressionPair[] {
     const margin: number = this.rules.WedgeHorizontalMargin;
     const need: number = this.rules.WedgeMinReservedLength + margin;
     const lastEntry: number = measure.staffEntries.length === 0 ? 0 :
@@ -1863,7 +1877,8 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       if (wedge.pairedPrevious && wedge.pairStop === undefined) {
         continue;
       }
-      if (stop === undefined || stop <= wedge.timestamp || stop > (paired ? duration : lastEntry)) {
+      if (stop === undefined || stop <= wedge.timestamp || stop > duration ||
+          (!paired && stop > lastEntry) !== toMeasureEnd) {
         continue;
       }
       const borderLeftAt: (timestamp: number) => number = (timestamp: number): number =>
