@@ -176,7 +176,9 @@ export class MusicSystemBuilder {
             const impliedSystemBreak: boolean = doXmlPageBreak || // also create new system if doing page break
                 (this.rules.NewSystemAtXMLNewPageAttribute && sourceMeasure.printNewPageXml);
             const doExplicitLineBreak: boolean = impliedSystemBreak ||
-                (this.rules.NewSystemAtXMLNewSystemAttribute && sourceMeasure.printNewSystemXml);
+                (this.rules.NewSystemAtXMLNewSystemAttribute && sourceMeasure.printNewSystemXml) ||
+                (!this.rules.RenderSingleHorizontalStaffline &&
+                    this.graphicalMusicSheet.ParentMusicSheet.hiddenStavesChangeBefore(sourceMeasure));
             const doXmlLineBreak: boolean = doExplicitLineBreak ||
                 currentMeasureNumberInSystem === this.rules.RenderXMeasuresPerLineAkaSystem && currentMeasureNumberInSystem > 0;
             if (isSystemStartMeasure || (measureFitsInSystem && !doXmlLineBreak)) {

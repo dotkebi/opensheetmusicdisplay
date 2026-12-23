@@ -383,7 +383,7 @@ export abstract class MusicSheetCalculator {
      * A multiple rest measure only shows what its first measure begins with, and the barline and clef change its last measure
      * ends with (see MusicSystemBuilder.getEndInstructionsStaffEntry()),
      * so the sequence ends before a key change or a time signature, a rehearsal mark, and a system or page break from the XML
-     * that the layout follows (see MusicSystemBuilder.buildMusicSystems()),
+     * that the layout follows, or other hidden staves (see MusicSheet.hiddenStavesChangeBefore(), MusicSystemBuilder.buildMusicSystems()),
      * and after a double, final or heavy-heavy barline (the other barline styles are drawn like a regular one,
      * see VexFlowMeasure.addMeasureLine()) and after a clef change, which is drawn before the barline.
      * @param previousMeasure the last measure of the sequence
@@ -393,6 +393,8 @@ export abstract class MusicSheetCalculator {
         return sourceMeasure.hasBeginInstructions() || sourceMeasure.rehearsalExpression !== undefined ||
             this.rules.NewSystemAtXMLNewSystemAttribute && sourceMeasure.printNewSystemXml ||
             (this.rules.NewPageAtXMLNewPageAttribute || this.rules.NewSystemAtXMLNewPageAttribute) && sourceMeasure.printNewPageXml ||
+            !this.rules.RenderSingleHorizontalStaffline &&
+                this.graphicalMusicSheet.ParentMusicSheet.hiddenStavesChangeBefore(sourceMeasure) ||
             barline === SystemLinesEnum.DoubleThin || barline === SystemLinesEnum.ThinBold || barline === SystemLinesEnum.DoubleBold ||
             this.endsWithClefChangeInVisibleStaff(previousMeasure);
     }
