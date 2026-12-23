@@ -129,10 +129,10 @@ describe("Expression dashes", () => {
     });
 
     /** A word in measure 2, its dashes in the measure given, stopping at the end of that measure. */
-    function dashesInLaterMeasure(startMeasure: number, word: string = "cresc."): string {
+    function dashesInLaterMeasure(startMeasure: number, word: string = "cresc.", placement: string = "below"): string {
         const dashes: (type: string) => string = (type: string): string =>
-            `<direction placement="below"><direction-type><dashes type="${type}" number="1"/></direction-type></direction>`;
-        const words: string = "<direction placement=\"below\"><direction-type><words font-style=\"italic\">" + word +
+            `<direction placement="${placement}"><direction-type><dashes type="${type}" number="1"/></direction-type></direction>`;
+        const words: string = `<direction placement="${placement}"><direction-type><words font-style="italic">${word}` +
             "</words></direction-type></direction>";
         const measures: string = [3, 4].map(number =>
             `<measure number="${number}">${number === startMeasure ? dashes("start") + filler + dashes("stop") : filler}</measure>`).join("");
@@ -151,6 +151,8 @@ describe("Expression dashes", () => {
     it("draws dashes two measures after words only for a gradual change (Reger, Suite Op.131d No.1 II m96-100)", async () => {
         expect(staffLines(await render(dashesInLaterMeasure(4)))[0].ExpressionDashes.length, "cresc.").to.equal(1);
         expect(staffLines(await render(dashesInLaterMeasure(4, "dolce")))[0].ExpressionDashes.length, "dolce").to.equal(0);
+        // (read as a tempo word, not as other words)
+        expect(staffLines(await render(dashesInLaterMeasure(4, "poco a poco sempre rit.", "above")))[0].ExpressionDashes.length, "rit.").to.equal(1);
     });
 
     it("continues the dashes over a tuplet number at the start of the next system (Reger, Suite Op.131d No.1 I m23)", async () => {

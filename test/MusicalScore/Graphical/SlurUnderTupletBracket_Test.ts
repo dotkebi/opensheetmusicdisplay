@@ -93,4 +93,36 @@ describe("A slur in a bracketed tuplet", () => {
         expect(measure.TupletNumberSlurRaiseTrace.get(number.tuplet)?.length ?? 0).to.equal(0);
         expect(curveTop(slur, number.left, number.right)).to.be.lessThan(number.top);
     });
+
+    // Reger, Suite Op. 131d No. 3 I m17: the slur from the second staccato note of a bracketed triplet to the G4 after it falls
+    //   steeply. It started over the bracket and ran into the bracket's end, which then went over the slur: both were far above
+    //   the notes. The slur clears the whole bracket, which stays at its notes.
+    it("goes over the bracket of a tuplet it goes on out of, which stays at its notes", async () => {
+        const staccato: string = "<articulations><staccato/></articulations>";
+        const xml: string = "<score-partwise version=\"4.0\"><part-list><score-part id=\"P1\"><part-name>Viola</part-name>" +
+            "</score-part></part-list><part id=\"P1\"><measure number=\"1\"><attributes><divisions>3</divisions><time>" +
+            "<beats>2</beats><beat-type>4</beat-type></time><clef><sign>C</sign><line>3</line></clef></attributes>" +
+            note("F", 4, 0, "begin", "<tuplet bracket=\"yes\" number=\"1\" placement=\"above\" type=\"start\" show-number=\"actual\"/>") +
+            note("D", 5, 0, "continue", `<slur number="1" type="start" placement="above"/>${staccato}`) +
+            note("C", 5, 0, "end", `<tuplet number="1" type="stop"/>${staccato}`) +
+            note("B", 4, 0, "begin", `<tuplet bracket="no" number="1" type="start" show-number="none"/>${staccato}`) +
+            note("A", 4, 0, "continue", staccato) +
+            note("G", 4, 0, "end", `<slur number="1" type="stop"/><tuplet number="1" type="stop"/>${staccato}`) +
+            "</measure></part></score-partwise>";
+        const div: HTMLElement = TestUtils.getDivElement(document);
+        div.style.width = "360px";
+        const osmd: OpenSheetMusicDisplay = new OpenSheetMusicDisplay(div, { autoResize: false, backend: "svg" });
+        await osmd.load(xml);
+        osmd.render();
+        const measure: VexFlowMeasure = osmd.GraphicSheet.MeasureList[0][0] as VexFlowMeasure;
+        const bracket: any = measure.TupletNumberInk.find(ink => ink.bracketed);
+        expect(measure.TupletNumberSlurRaiseTrace.get(bracket.tuplet)?.length ?? 0, "the bracket's move").to.equal(0);
+        const slur: GraphicalSlur = measure.ParentStaffLine.GraphicalSlurs[0];
+        for (let i: number = 0; i <= 64; i++) {
+            const point: any = slur.calculateCurvePointAtIndex(i / 64);
+            if (point.x >= bracket.left && point.x <= bracket.right) {
+                expect(point.y, "over the bracket").to.be.lessThan(bracket.top);
+            }
+        }
+    });
 });
