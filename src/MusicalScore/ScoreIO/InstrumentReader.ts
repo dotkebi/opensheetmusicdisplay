@@ -908,6 +908,7 @@ export class InstrumentReader {
 
     this.pendingTieStops.resolve(this.instrument);
     this.linkArpeggiosAcrossStaves(this.currentMeasure);
+    this.linkNonArpeggiatesAcrossStaves(this.currentMeasure);
     this.hiddenStaves.forEach((staff: number): void => {
       const staffIndex: number = this.musicSheet.getGlobalStaffIndexOfFirstStaff(this.instrument) + staff;
       // only where the staff has no notes drawn: exporters hide staves that have notes, meaning "hide when empty"
@@ -960,6 +961,36 @@ export class InstrumentReader {
             first.addNote(note);
           }
           other.parentVoiceEntry.Arpeggio = undefined;
+        }
+      }
+    }
+  }
+
+  /**
+   * A <non-arpeggiate> with only its top on one staff of the instrument and only its bottom on another at the same time is one
+   * bracket across the staves (Elgar, Romance Op. 62, piano m4). A bracket with both ends on its staff stays there, also with
+   * the same number as the other staff's.
+   */
+  private linkNonArpeggiatesAcrossStaves(measure: SourceMeasure): void {
+    if (!measure || this.instrument.Staves.length < 2) {
+      return;
+    }
+    for (const container of measure.VerticalSourceStaffEntryContainers) {
+      const open: Map<string, VoiceEntry> = new Map<string, VoiceEntry>();
+      for (const staffEntry of container.StaffEntries) {
+        for (const voiceEntry of staffEntry?.VoiceEntries ?? []) {
+          if (voiceEntry.NonArpeggiateNotes?.length !== 1) {
+            continue;
+          }
+          const key: string = `${voiceEntry.NonArpeggiateXmlNumber} ${voiceEntry.IsGrace}`;
+          const first: VoiceEntry = open.get(key);
+          if (!first) {
+            open.set(key, voiceEntry);
+            continue;
+          }
+          first.NonArpeggiateNotes.push(voiceEntry.NonArpeggiateNotes[0]);
+          voiceEntry.NonArpeggiateNotes = first.NonArpeggiateNotes;
+          open.delete(key);
         }
       }
     }
@@ -1921,6 +1952,18 @@ export class InstrumentReader {
       if (value instanceof ClefInstruction) {
         const clefInstruction: ClefInstruction = <ClefInstruction>value;
         if (this.currentXmlMeasureIndex === 0 || (key <= this.activeClefs.length && clefInstruction !== this.activeClefs[key - 1])) {
+          // A second clef at the start of the first measure (in another <attributes>, before the first note) follows the opening
+          //   clef, key and time signature, as printed: an in-staff clef before the note at its time (Elgar, Romance Op. 62,
+          //   bassoon m1: F clef, key, time, then the G clef of the piano's cue). It went to the end of the measure, whose
+          //   notes were read in the opening clef. The same clef again changes nothing. As osmd_dart.
+          const openingClef: ClefInstruction = !beginOfMeasure || this.currentXmlMeasureIndex > 0 ? undefined :
+            this.currentMeasure?.FirstInstructionsStaffEntries[this.inSourceMeasureInstrumentIndex + key - 1]
+              ?.Instructions.find(instr => instr instanceof ClefInstruction) as ClefInstruction;
+          if (openingClef && openingClef.ClefType === clefInstruction.ClefType && openingClef.Line === clefInstruction.Line &&
+            openingClef.OctaveOffset === clefInstruction.OctaveOffset && openingClef.PrintObject === clefInstruction.PrintObject) {
+            this.abstractInstructions.splice(i, 1);
+            continue;
+          }
           // A clef read after the grace notes of the staff entry it is at (and before its main note) follows them: an in-staff
           //   clef between the grace notes and the main note, also at the measure's start (Schumann, Myrthen 24 m17). It was
           //   taken as the clef of the measure's start (drawn at the end of the previous measure, the grace notes in it).
@@ -1933,7 +1976,7 @@ export class InstrumentReader {
           //   never taken) and the staff kept the old clef.
           const atEntryTime: boolean = this.currentStaffEntry !== undefined && instructionTimestamp !== undefined &&
             Math.abs(instructionTimestamp.RealValue - this.currentStaffEntry.Timestamp.RealValue) <= 0.01;
-          if ((!beginOfMeasure || afterGraceNotes) && this.currentStaffEntry !== undefined &&
+          if ((!beginOfMeasure || afterGraceNotes || openingClef) && this.currentStaffEntry !== undefined &&
             (!this.currentStaffEntry.hasNotes() || afterGraceNotes || (!beginOfMeasure && atEntryTime)) &&
             key - 1 === this.instrument.Staves.indexOf(this.currentStaffEntry.ParentStaff)) {
             const newClefInstruction: ClefInstruction = clefInstruction;
@@ -1950,7 +1993,7 @@ export class InstrumentReader {
             this.activeClefs[key - 1] = clefInstruction;
             this.abstractInstructions.splice(i, 1);
           } else if (beginOfMeasure) {
-            if (instructionTimestamp.RealValue !== 0) {
+            if (instructionTimestamp.RealValue !== 0 || openingClef) {
               continue;
             }
             let firstStaffEntry: SourceStaffEntry;
@@ -1973,11 +2016,6 @@ export class InstrumentReader {
                   firstStaffEntry.removeFirstInstructionOfTypeClefInstruction();
                   firstStaffEntry.Instructions.splice(0, 0, newClefInstruction);
                   this.activeClefsHaveBeenInitialized[key - 1] = true;
-                } else {
-                  const lastStaffEntry: SourceStaffEntry = new SourceStaffEntry(undefined, undefined);
-                  this.currentMeasure.LastInstructionsStaffEntries[sseIndex] = lastStaffEntry;
-                  newClefInstruction.Parent = lastStaffEntry;
-                  lastStaffEntry.Instructions.push(newClefInstruction);
                 }
               } else if (!this.activeClefsHaveBeenInitialized[key - 1]) {
                 const first: SourceMeasure = this.musicSheet.SourceMeasures[0];

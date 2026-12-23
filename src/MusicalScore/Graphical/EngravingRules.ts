@@ -602,7 +602,10 @@ export class EngravingRules {
     /** Draw a staff's measure that only has rests of one voice, filling the measure, as one whole-measure rest. See OSMDOptions. */
     public DrawRestOnlyMeasuresAsWholeMeasureRest: boolean;
     public ArpeggiosGoAcrossVoices: boolean;
+    /** Whether to render arpeggios, and the brackets of chords that aren't arpeggiated (<non-arpeggiate>). */
     public RenderArpeggios: boolean;
+    /** Length of the open tie of a note that is let ring (<tied type="let-ring">), in staff spaces. */
+    public LetRingTieLength: number;
     public RenderSlurs: boolean;
     /** Whether to render slurs that go across staves (e.g. left hand to right hand for piano). Supplementary to
      * [[RenderSlurs]]: with RenderSlurs = true and RenderSlursAcrossStaves = false, all slurs are rendered except
@@ -1303,6 +1306,7 @@ export class EngravingRules {
         this.DrawRestOnlyMeasuresAsWholeMeasureRest = false;
         this.ArpeggiosGoAcrossVoices = false; // safe option, as otherwise arpeggios will always go across all voices in Vexflow, which is often unwanted
         this.RenderArpeggios = true;
+        this.LetRingTieLength = 1.8;
         this.RenderSlurs = true;
         this.RenderSlursAcrossStaves = true;
         this.RenderGlissandi = true;
