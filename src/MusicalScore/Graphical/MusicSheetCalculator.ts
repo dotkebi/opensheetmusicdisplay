@@ -7969,8 +7969,12 @@ export abstract class MusicSheetCalculator {
         const startStaffEntry: GraphicalStaffEntry = lyricEntry.StaffEntryParent;
         const endStaffentry: GraphicalStaffEntry = nextLyricEntry.StaffEntryParent;
 
+        // the endings between them, which the verse doesn't sing: no dashes there, as between two systems
+        const skippedEndings: {first: GraphicalMeasure, next: GraphicalMeasure} = this.endingsSkippedByLyricWord(lyricEntry, nextLyricEntry);
+
         // if on the same StaffLine
-        if (lyricEntry.StaffEntryParent.parentMeasure.ParentStaffLine === nextLyricEntry.StaffEntryParent.parentMeasure.ParentStaffLine) {
+        if (!skippedEndings &&
+            lyricEntry.StaffEntryParent.parentMeasure.ParentStaffLine === nextLyricEntry.StaffEntryParent.parentMeasure.ParentStaffLine) {
             // start- and End margins from the text Labels
             const startX: number = startStaffEntry.parentMeasure.PositionAndShape.RelativePosition.x +
                 startStaffEntry.PositionAndShape.RelativePosition.x +
@@ -8009,20 +8013,28 @@ export abstract class MusicSheetCalculator {
                 lyricEntry.GraceXShift +
                 lyricEntry.GraphicalLabel.PositionAndShape.BorderMarginRight;
             const lastGraphicalMeasure: GraphicalMeasure = startStaffLine.Measures[startStaffLine.Measures.length - 1];
-            const endX: number = lastGraphicalMeasure.PositionAndShape.RelativePosition.x + lastGraphicalMeasure.PositionAndShape.Size.width;
+            let endX: number = lastGraphicalMeasure.PositionAndShape.RelativePosition.x + lastGraphicalMeasure.PositionAndShape.Size.width;
+            if (skippedEndings?.first.ParentStaffLine === startStaffLine) {
+                // up to the skipped ending, but at least the room of a dash after the syllable
+                endX = Math.max(skippedEndings.first.PositionAndShape.RelativePosition.x, startX + 0.8);
+            }
             let y: number = lyricEntry.VerseLineY;
 
             // calculate Dashes for the first StaffLine
             this.calculateDashes(startStaffLine, startX, endX, y);
 
-            // calculate Dashes for the second StaffLine (only if endStaffEntry isn't the first StaffEntry of the StaffLine)
+            // calculate Dashes for the second StaffLine (only if endStaffEntry isn't the first StaffEntry of the StaffLine),
+            //   or from the ending after the skipped ones
+            const secondMeasure: GraphicalMeasure = skippedEndings?.next.ParentStaffLine === nextStaffLine ?
+                skippedEndings.next : nextStaffLine.Measures[0];
             if (nextStaffLine && // check for undefined objects e.g. when drawingRange given
-                nextStaffLine.Measures[0] &&
-                nextStaffLine.Measures[0].staffEntries[0]?.PositionAndShape &&
+                secondMeasure &&
+                secondMeasure.staffEntries[0]?.PositionAndShape &&
                 endStaffentry.parentMeasure.ParentStaffLine &&
                 !(endStaffentry === endStaffentry.parentMeasure.staffEntries[0] &&
-                endStaffentry.parentMeasure === endStaffentry.parentMeasure.ParentStaffLine.Measures[0])) {
-                const secondStartX: number = nextStaffLine.Measures[0].staffEntries[0].PositionAndShape.RelativePosition.x;
+                endStaffentry.parentMeasure === secondMeasure)) {
+                const secondStartX: number = (secondMeasure === nextStaffLine.Measures[0] ? 0 : secondMeasure.PositionAndShape.RelativePosition.x) +
+                    secondMeasure.staffEntries[0].PositionAndShape.RelativePosition.x;
                 const secondEndX: number = endStaffentry.parentMeasure.PositionAndShape.RelativePosition.x +
                     endStaffentry.PositionAndShape.RelativePosition.x +
                     nextLyricEntry.GraceXShift +
@@ -8031,6 +8043,35 @@ export abstract class MusicSheetCalculator {
                 this.calculateDashes(nextStaffLine, secondStartX, secondEndX, y);
             }
         }
+    }
+
+    /** The endings between two syllables of a word that the verse doesn't sing, because its word goes on in a later ending
+     *  (Watts, Alas! and did my Savior bleed, m2-6: "sa-" before the endings, "cred" in the 2nd): the first measure of the
+     *  skipped endings and the first one of the ending of the next syllable, on the staff of the syllable. Dashes all the way
+     *  read as a word sung through the 1st ending. Undefined if there are none. */
+    private endingsSkippedByLyricWord(lyricEntry: GraphicalLyricEntry, nextLyricEntry: GraphicalLyricEntry):
+        {first: GraphicalMeasure, next: GraphicalMeasure} {
+        const sourceMeasures: SourceMeasure[] = this.graphicalMusicSheet.ParentMusicSheet.SourceMeasures;
+        const startIndex: number = sourceMeasures.indexOf(lyricEntry.StaffEntryParent.parentMeasure.parentSourceMeasure);
+        const endIndex: number = sourceMeasures.indexOf(nextLyricEntry.StaffEntryParent.parentMeasure.parentSourceMeasure);
+        let first: number = -1;
+        let next: number = -1;
+        for (let index: number = startIndex + 1; startIndex >= 0 && index < endIndex; index++) {
+            if (first < 0 && sourceMeasures[index].beginsRepetitionEnding()) {
+                first = index;
+            }
+            if (first >= 0 && sourceMeasures[index].endsRepetitionEnding()) {
+                next = sourceMeasures[index + 1].beginsRepetitionEnding() ? index + 1 : -1;
+            }
+        }
+        if (next < 0) {
+            return undefined;
+        }
+        const staffIndex: number = lyricEntry.StaffEntryParent.parentMeasure.ParentStaff.idInMusicSheet;
+        const measures: GraphicalMeasure[][] = this.graphicalMusicSheet.MeasureList;
+        const firstMeasure: GraphicalMeasure = measures[first]?.[staffIndex];
+        const nextMeasure: GraphicalMeasure = measures[next]?.[staffIndex];
+        return firstMeasure && nextMeasure ? { first: firstMeasure, next: nextMeasure } : undefined;
     }
 
     /**
