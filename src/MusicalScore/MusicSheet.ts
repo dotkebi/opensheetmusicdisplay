@@ -343,9 +343,12 @@ export class MusicSheet /*implements ISettableMusicSheet, IComparable<MusicSheet
 
     /**
      * Whether other visible staves are hidden by the MusicXML (SourceMeasure.HiddenStaffIndices) in the measure than in the
-     * measure before it. A new system begins there: a system draws a staff shown in one of its measures from its beginning to
-     * its end, so the staff would be empty in the hidden ones (Mendelssohn, Auf Flügeln des Gesanges Op.34 No.2: the second
-     * verse's staff from m23 on). Not where all visible staves are hidden: a system always draws at least one. Same as osmd-dart.
+     * measure before it, and would be empty there. A new system begins there: a system draws a staff shown in one of its
+     * measures from its beginning to its end, also in the hidden ones (Mendelssohn, Auf Flügeln des Gesanges Op.34 No.2: the
+     * second verse's staff from m23 on).
+     * Not where rests are printed in the hidden measures: MuseScore exports "hide empty staves" that way, and only for its own
+     * system breaks (Beethoven, Symphony No. 9 IV). Not where all visible staves are hidden: a system always draws at least one.
+     * Same as osmd-dart.
      */
     public hiddenStavesChangeBefore(measure: SourceMeasure): boolean {
         const index: number = measure.measureListIndex;
@@ -357,7 +360,8 @@ export class MusicSheet /*implements ISettableMusicSheet, IComparable<MusicSheet
             return false;
         }
         const visibleStaves: number[] = this.staves.filter(staff => staff.isVisible()).map(staff => staff.idInMusicSheet);
-        return visibleStaves.some(staff => measureBefore.isStaffHidden(staff) !== measure.isStaffHidden(staff)) &&
+        return visibleStaves.some(staff => measureBefore.isStaffHidden(staff) !== measure.isStaffHidden(staff) &&
+                (measureBefore.isHiddenStaffEmpty(staff) || measure.isHiddenStaffEmpty(staff))) &&
             visibleStaves.some(staff => !measureBefore.isStaffHidden(staff)) &&
             visibleStaves.some(staff => !measure.isStaffHidden(staff));
     }

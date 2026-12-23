@@ -19,8 +19,9 @@ describe("System break where the hidden staves change", () => {
         container.remove();
     });
 
-    /** Two parts of measures of rests or notes; the staff of P2 is hidden from measure hideAt on. */
-    function score(rests: boolean, measures: number = 8, hideAt: number = 5): string {
+    /** Two parts of measures of rests or notes; the staff of P2 is hidden from measure hideAt on, and empty there, or with
+     * printed rests, as MuseScore writes them, or hidden notes. */
+    function score(rests: boolean, measures: number = 8, hideAt: number = 5, hiddenContent: "" | "rests" | "notes" = ""): string {
         const part: (id: string) => string = id => {
             let xml: string = `<part id="${id}">`;
             for (let m: number = 1; m <= measures; m++) {
@@ -33,7 +34,9 @@ describe("System break where the hidden staves change", () => {
                 if (hidden && m === hideAt) {
                     xml += "<attributes><staff-details print-object=\"no\"/></attributes>";
                 }
-                xml += rests || hidden ? "<note><rest measure=\"yes\"/><duration>2</duration><voice>1</voice></note>" :
+                xml += hidden && !hiddenContent ? "<forward><duration>2</duration></forward>" : hidden && hiddenContent === "notes" ?
+                    "<note print-object=\"no\"><pitch><step>B</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice></note>" : rests || hidden ?
+                    "<note><rest measure=\"yes\"/><duration>2</duration><voice>1</voice></note>" :
                     "<note><pitch><step>B</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>half</type></note>";
                 xml += "</measure>";
             }
@@ -75,6 +78,16 @@ describe("System break where the hidden staves change", () => {
         osmd.render();
         // (measures 5-8 are one multiple rest measure)
         expect(systems()).to.deep.equal(["1-5 [1]"]);
+    });
+
+    /** MuseScore's "hide empty staves" follows its own system breaks. */
+    it("doesn't begin where rests are printed or notes are hidden in the hidden measures", async () => {
+        for (const content of ["rests", "notes"] as const) {
+            await osmd.load(score(false, 8, 5, content));
+            osmd.render();
+            expect(osmd.Sheet.SourceMeasures[4].HiddenStaffIndices, content).to.deep.equal([1]);
+            expect(systems(), content).to.deep.equal(["1-8 [0, 1]"]);
+        }
     });
 
     it("doesn't begin on a single horizontal staffline", async () => {
