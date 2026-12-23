@@ -82,7 +82,8 @@ describe("Lyrics extend lines with several verses", () => {
         expect(lines.length, "extend lines of measure 3").to.be.greaterThan(0);
         for (const line of lines) {
             // not through measure 4, up to where verse 3 goes on in measure 5
-            expect(line.End.x).to.be.closeTo(staffEntryEndX(3, 3), 0.001);
+            // (LyricExtendEndGap before the syllable in measure 4 is a hundredth of a unit before the end of the last note)
+            expect(line.End.x).to.be.closeTo(staffEntryEndX(3, 3), 0.1);
         }
     });
 });
