@@ -894,6 +894,7 @@ export class VoiceGenerator {
         if (!sameVoiceEntry) {
           const openBeam: Beam = this.openBeams[beamNumber - 1];
           openBeam.addNoteToBeam(note);
+          this.dropNeedlessSecondaryBreak(openBeam, sortedBeamNodes.map(numberOf));
           // Detect secondary beam breaks: a higher beam level ends while beam #1 continues.
           // VexFlow's breakSecondaryAt extends the beam TO the break index then stops,
           // so we record the index of the last note in the outgoing secondary group.
@@ -903,6 +904,7 @@ export class VoiceGenerator {
                 const noteIndex: number = openBeam.Notes.length - 1;
                 if (noteIndex > 0) {
                   openBeam.SecondaryBreakIndices.push(noteIndex);
+                  this.lastSecondaryBreak = { beam: openBeam, noteIndex, level: numberOf(mainBeamNode[i]) };
                 }
                 break;
               }
@@ -922,6 +924,22 @@ export class VoiceGenerator {
       this.musicSheet.SheetErrors.pushMeasureError(errorMsg);
       throw new MusicSheetReadingException("", e);
     }
+  }
+
+  /** The last of the SecondaryBreakIndices read, and the beam level that ended there. */
+  private lastSecondaryBreak: { beam: Beam, noteIndex: number, level: number };
+
+  /** A third or higher beam level that ends because the next note is longer (a 32nd after 64ths) breaks nothing: it has no
+   *  line to go on, and the levels under it continue. The break stopped those too, so the 32nd got hooks of its own
+   *  (Vieuxtemps, Capriccio Op. 55 m1, m25). Only where the next note (of the given beam levels) begins the level again are
+   *  the notes subdivided. */
+  private dropNeedlessSecondaryBreak(openBeam: Beam, levelsOfNextNote: number[]): void {
+    const last: { beam: Beam, noteIndex: number, level: number } = this.lastSecondaryBreak;
+    if (last?.beam === openBeam && last.level > 2 && !levelsOfNextNote.includes(last.level) &&
+        last.noteIndex === openBeam.Notes.length - 2) {
+      openBeam.SecondaryBreakIndices.pop();
+    }
+    this.lastSecondaryBreak = undefined;
   }
 
   private endBeam(): void {
