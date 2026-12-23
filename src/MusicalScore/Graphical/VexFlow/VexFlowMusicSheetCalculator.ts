@@ -155,6 +155,10 @@ interface PedalReleaseAnchor {
 }
 
 export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
+  /** The room after the notes of a pickup measure at its least width (units):
+   *  what VexFlow keeps free of notes when it justifies a measure. */
+  private static readonly pickupMeasureEndRoom: number = 1.0;
+
   /** space needed for a dash for lyrics spacing, calculated once */
   private dashSpace: number;
   public beamsNeedUpdate: boolean = false;
@@ -1017,6 +1021,10 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
           minStaffEntriesWidth += this.rules.PickupMeasureSpacingSingleNoteAddend;
         }
         minStaffEntriesWidth *= this.rules.PickupMeasureWidthMultiplier;
+        // Never narrower than the notes: the ratio above can go below the room they take in a short pickup of a long
+        //   time signature (e.g. a dotted 16th and a 32nd in 6/8), which put the last note on the barline or past it.
+        minStaffEntriesWidth = Math.max(minStaffEntriesWidth,
+          formatter.preCalculateMinTotalWidth(allVoices) / unitInPixels + VexFlowMusicSheetCalculator.pickupMeasureEndRoom);
       }
       minStaffEntriesWidth = Math.max(minStaffEntriesWidth, cueWidth, chordRunWidth, this.trailingWordsMinimumWidth(measures, formatter));
       // A trill covering a whole note or half note needs room for the mark, a visible wave and the following gap.
