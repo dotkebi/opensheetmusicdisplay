@@ -2215,35 +2215,12 @@ export class GraphicalSlur extends GraphicalCurve {
         if (!graphicalNote?.sourceNote?.ParentVoiceEntry?.IsGrace) {
             return 0;
         }
-        const graceNote: any = (graphicalNote.parentVoiceEntry as VexFlowVoiceEntry).vfStaveNote;
-        const staffEntry: GraphicalStaffEntry = graphicalNote.parentVoiceEntry.parentStaffEntry;
-        if (!graceNote || !staffEntry) {
-            return 0;
-        }
-        for (const gve of staffEntry.graphicalVoiceEntries as VexFlowVoiceEntry[]) {
-            const mainNote: any = gve.vfStaveNote;
-            const group: any = mainNote?.getModifiers?.().find((modifier: any) =>
-                modifier.getCategory() === "gracenotegroups" && modifier.getGraceNotes().includes(graceNote));
-            if (!group) {
-                continue;
-            }
-            // The group positions its notes only while drawing. Its alignment is idempotent (it sets the tick contexts'
-            //   x offset), so apply it early.
-            group.alignSubNotesWithNote(group.getGraceNotes(), mainNote);
-            return (graceNote.getNoteHeadBeginX() - mainNote.getNoteHeadBeginX()) / unitInPixels;
-        }
-        // A grace note after its main note (a Nachschlag) is no group member but a stand-alone tickable right of its main
-        //   note, already formatted (see VexFlowMeasure). A slur to it ended at the main note (Couperin, Concerts royaux IV
-        //   Forlane m25: from the note before the main note; IV Rigaudon m22: from the main note itself, a dash).
-        const voiceEntry: VoiceEntry = graphicalNote.parentVoiceEntry.parentVoiceEntry;
-        if (voiceEntry.GraceAfterMainNote && graceNote.getTickContext?.()) {
-            const main: any = (staffEntry.graphicalVoiceEntries as VexFlowVoiceEntry[]).find(gve =>
-                !gve.parentVoiceEntry.IsGrace && gve.parentVoiceEntry.ParentVoice === voiceEntry.ParentVoice)?.vfStaveNote;
-            if (main?.getTickContext?.()) {
-                return (graceNote.getNoteHeadBeginX() - main.getNoteHeadBeginX()) / unitInPixels;
-            }
-        }
-        return 0;
+        // Its voice entry is where the grace note is drawn, left of its main note or (a Nachschlag) right of it, relative to
+        //   the staff entry, and the note's x is its head's centre (see VexFlowStaffEntry.positionGraceEntries() and
+        //   positionNotesAtNoteHeads()). Measured from the main note's head, the slur ended the half of a flag's width right
+        //   of a grace note before an unbeamed eighth note with its stem up, as if to that note: the staff entry is in the
+        //   middle of the head and flag (Bruch, Romanze Op.85 viola part m11).
+        return graphicalNote.parentVoiceEntry.PositionAndShape.RelativePosition.x;
     }
 
     /** How far (in units) an end point goes off its note at most to keep out of the middle of the staff. */
