@@ -867,7 +867,7 @@ export class InstrumentReader {
       this.attachGraceNotesAfterMainNote();
       this.setPlaybackPizzicato();
       for (const reader of this.expressionReaders) {
-        reader?.resolvePendingWedgeStops();
+        reader?.resolvePendingWedgeStops(this.measureEndFraction);
         reader?.resolveFiguredBass(this.currentMeasure);
       }
       this.savePendingClefInstructions();
