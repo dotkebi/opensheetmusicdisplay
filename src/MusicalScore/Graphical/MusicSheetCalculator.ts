@@ -88,6 +88,15 @@ import { CooperativeYielder } from "../../Util/CooperativeYielder";
 import { TabFretTransposer } from "./TabFretTransposer";
 import { CollectionUtil } from "../../Util/CollectionUtil";
 
+/** What the x layout of a column of measures started with, see MusicSheetCalculator.showAccidentalsAtSystemStart(). */
+interface XLayoutInputs {
+    measures: GraphicalMeasure[];
+    /** From MusicSheetCalculator.getXLayoutState(). */
+    state: any;
+    /** The minimum width is multiplied by this factor. */
+    widthFactor: number;
+}
+
 /**
  * Class used to do all the calculations in a MusicSheet, which in the end populates a GraphicalMusicSheet.
  */
@@ -581,6 +590,7 @@ export abstract class MusicSheetCalculator {
             let measureWidthFactor: number = 1;
             for (let i: number = 0; i < this.graphicalMusicSheet.MeasureList.length; i++) {
                 measures = this.graphicalMusicSheet.MeasureList[i];
+                this.showAccidentalsWithinSystem(measures);
                 let minimumStaffEntriesWidth: number = this.calculateMeasureXLayout(measures);
                 minimumStaffEntriesWidth = this.calculateMeasureWidthFromStaffEntries(measures, minimumStaffEntriesWidth);
                 if (minimumStaffEntriesWidth > maxWidth) {
@@ -594,6 +604,7 @@ export abstract class MusicSheetCalculator {
                     }
                 }
                 minimumStaffEntriesWidth *= globalWidthFactor * measureWidthFactor;
+                this.setXLayoutWidthFactor(measures, globalWidthFactor * measureWidthFactor);
                 //console.log(`min width for measure ${measures[0].MeasureNumber}: ${minimumStaffEntriesWidth}`);
                 MusicSheetCalculator.setMeasuresMinStaffEntriesWidth(measures, minimumStaffEntriesWidth);
                 // minLength = Math.max(minLength, minimumStaffEntriesWidth * 1.2 + maxInstructionsLength);
@@ -638,6 +649,7 @@ export abstract class MusicSheetCalculator {
             let measureWidthFactor: number = 1;
             for (let i: number = 0; i < total; i++) {
                 measures = this.graphicalMusicSheet.MeasureList[i];
+                this.showAccidentalsWithinSystem(measures);
                 let minimumStaffEntriesWidth: number = this.calculateMeasureXLayout(measures);
                 minimumStaffEntriesWidth = this.calculateMeasureWidthFromStaffEntries(measures, minimumStaffEntriesWidth);
                 if (minimumStaffEntriesWidth > maxWidth) {
@@ -651,6 +663,7 @@ export abstract class MusicSheetCalculator {
                     }
                 }
                 minimumStaffEntriesWidth *= globalWidthFactor * measureWidthFactor;
+                this.setXLayoutWidthFactor(measures, globalWidthFactor * measureWidthFactor);
                 MusicSheetCalculator.setMeasuresMinStaffEntriesWidth(measures, minimumStaffEntriesWidth);
                 onMeasureProcessed?.(i + 1, total);
                 if (yielder.needsYield) { await yielder.yieldNow(); }
@@ -669,6 +682,76 @@ export abstract class MusicSheetCalculator {
                 }
             }
         }
+    }
+
+    /** What calculateXLayout() had for the measures of a column (key: the source measure) with accidentals that depend on whether
+     *  they start a system (GraphicalMeasure.AccidentalsAtSystemStart), to calculate their x layout again if they do. */
+    private xLayoutInputs: Map<SourceMeasure, XLayoutInputs> = new Map<SourceMeasure, XLayoutInputs>();
+
+    /** Before the x layout of a column: gives its notes the accidentals they get within a system. Which measures start one is
+     *  only known when the systems are built, see showAccidentalsAtSystemStart(). */
+    private showAccidentalsWithinSystem(measures: GraphicalMeasure[]): void {
+        if (!measures.some(measure => measure?.AccidentalsAtSystemStart.length > 0)) {
+            return;
+        }
+        for (const measure of measures) {
+            measure?.showAccidentalsAtSystemStart(false);
+        }
+        this.xLayoutInputs.set(measures.find(measure => measure).parentSourceMeasure,
+                               { measures: measures, state: this.getXLayoutState(), widthFactor: 1 });
+    }
+
+    private setXLayoutWidthFactor(measures: GraphicalMeasure[], widthFactor: number): void {
+        const inputs: XLayoutInputs = this.xLayoutInputs.get(measures.find(measure => measure)?.parentSourceMeasure);
+        if (inputs) {
+            inputs.widthFactor = widthFactor;
+        }
+    }
+
+    /**
+     * Gives the notes of a source measure the accidentals they get where the measure starts a system
+     * (GraphicalMeasure.AccidentalsAtSystemStart), and calculates its x layout and minimum width again with them.
+     * Called by the music system builder for the first measure of each system. The measure already didn't fit in the system before
+     * without these accidentals, so the room they take doesn't change where the system starts.
+     */
+    public showAccidentalsAtSystemStart(sourceMeasure: SourceMeasure): void {
+        const inputs: XLayoutInputs = this.xLayoutInputs.get(sourceMeasure);
+        if (!inputs) {
+            return;
+        }
+        const measures: GraphicalMeasure[] = inputs.measures;
+        const widthsBefore: number[] = measures.map(measure => measure?.minimumStaffEntriesWidth);
+        for (const measure of measures) {
+            measure?.showAccidentalsAtSystemStart(true);
+        }
+        const stateAfterLastMeasure: any = this.getXLayoutState();
+        this.setXLayoutState(inputs.state);
+        const width: number = this.calculateMeasureWidthFromStaffEntries(measures, this.calculateMeasureXLayout(measures));
+        this.setXLayoutState(stateAfterLastMeasure);
+        const hasFixedWidth: boolean = this.rules.FixedMeasureWidth &&
+            (this.rules.FixedMeasureWidthUseForPickupMeasures || !sourceMeasure.ImplicitMeasure);
+        const widthOfNotes: number = hasFixedWidth ? 0 : this.notesWidth(measures);
+        measures.forEach((measure, i) => {
+            if (measure) {
+                measure.minimumStaffEntriesWidth = hasFixedWidth ? widthsBefore[i] : width * inputs.widthFactor;
+                measure.widthOfNotesAtSystemStart = widthOfNotes;
+            }
+        });
+    }
+
+    /** The width (units) of the notes of a column after its x layout, not justified: with the accidentals before the first and up to the
+     *  head of the last. */
+    protected notesWidth(measures: GraphicalMeasure[]): number {
+        return 0;
+    }
+
+    /** A copy of what the x layout of a column takes over from the column before (e.g. how far its lyrics reach into the next one). */
+    protected getXLayoutState(): any {
+        return undefined;
+    }
+
+    protected setXLayoutState(state: any): void {
+        return;
     }
 
     public calculateMeasureWidthFromStaffEntries(measuresVertical: GraphicalMeasure[], oldMinimumStaffEntriesWidth: number): number {
@@ -3281,6 +3364,7 @@ export abstract class MusicSheetCalculator {
         const musicSystemBuilder: MusicSystemBuilder = new MusicSystemBuilder();
         musicSystemBuilder.endWordsWidth = (sourceMeasure: SourceMeasure): number => this.endWordsWidth(sourceMeasure);
         musicSystemBuilder.lastMeasureWordsWidth = (measures: GraphicalMeasure[]): number => this.lastMeasureWordsWidth(measures);
+        musicSystemBuilder.showAccidentalsAtSystemStart = (sourceMeasure: SourceMeasure): void => this.showAccidentalsAtSystemStart(sourceMeasure);
         musicSystemBuilder.initialize(this.graphicalMusicSheet, visibleMeasureList, numberOfStaffLines);
         this.musicSystems = musicSystemBuilder.buildMusicSystems();
 
@@ -3587,6 +3671,7 @@ export abstract class MusicSheetCalculator {
         const musicSystemBuilder: MusicSystemBuilder = new MusicSystemBuilder();
         musicSystemBuilder.endWordsWidth = (sourceMeasure: SourceMeasure): number => this.endWordsWidth(sourceMeasure);
         musicSystemBuilder.lastMeasureWordsWidth = (measures: GraphicalMeasure[]): number => this.lastMeasureWordsWidth(measures);
+        musicSystemBuilder.showAccidentalsAtSystemStart = (sourceMeasure: SourceMeasure): void => this.showAccidentalsAtSystemStart(sourceMeasure);
         await step(() => musicSystemBuilder.initialize(this.graphicalMusicSheet, visibleMeasureList, numberOfStaffLines));
         await step(() => { this.musicSystems = musicSystemBuilder.buildMusicSystems(); }, 0.02);
 

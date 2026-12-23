@@ -225,6 +225,19 @@ export class VexFlowMeasure extends GraphicalMeasure {
         this.updateInstructionWidth();
     }
 
+    public showAccidentalsAtSystemStart(atSystemStart: boolean): void {
+        if (atSystemStart === this.ShowsAccidentalsAtSystemStart) {
+            return;
+        }
+        super.showAccidentalsAtSystemStart(atSystemStart);
+        const staffEntries: Set<GraphicalStaffEntry> = new Set<GraphicalStaffEntry>();
+        for (const accidental of this.AccidentalsAtSystemStart) {
+            (accidental.note as VexFlowGraphicalNote).replaceAccidental(atSystemStart ? accidental.atSystemStart : accidental.inSystem);
+            staffEntries.add(accidental.note.parentVoiceEntry.parentStaffEntry);
+        }
+        staffEntries.forEach(staffEntry => VexFlowConverter.renewAccidentals(staffEntry));
+    }
+
     public clean(): void {
         this.vfTies.length = 0;
         this.connectors = [];

@@ -72,6 +72,20 @@ export class VexFlowGraphicalNote extends GraphicalNote {
         //}
     }
 
+    /**
+     * Replaces the accidental set by setAccidental(), or takes it away.
+     * Changes neither the note's position nor its Vexflow note (see VexFlowConverter.renewAccidentals()).
+     * @param pitch the pitch whose accidental the note gets, undefined for none
+     */
+    public replaceAccidental(pitch: Pitch): void {
+        const [key, , clef]: [string, string, ClefInstruction] = this.vfpitch;
+        this.DrawnAccidental = AccidentalEnum.NONE;
+        if (pitch) {
+            this.setAccidental(pitch);
+        }
+        this.vfpitch = [key, pitch ? this.vfpitch[1] : undefined, clef];
+    }
+
     public drawPitch(pitch: Pitch): Pitch {
         return OctaveShift.getPitchFromOctaveShift(pitch, this.octaveShift);
     }
