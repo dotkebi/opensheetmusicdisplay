@@ -429,8 +429,13 @@ export class StaveNote extends StemmableNote {
     return false;
   }
 
-  static formatCollisions(notes, state) {
-    if (!notes || notes.length < 2) return false;
+  static formatCollisions(allNotes, state) {
+    if (!allNotes || allNotes.length < 2) return false;
+    // VexFlowPatch: a hidden rest (print-object="no") takes no room and is no voice to place the others by: with one, two
+    //   voices went through the three-voice code, which moved a plain half note right, onto the dot of the dotted quarter
+    //   in unison with it. Same as vexflow-dart (StaveNote._formatCollisions, visibleNotes).
+    const notes = allNotes.filter(note => !(note.isRest() && note.osmdInvisible));
+    if (notes.length < 2) return true;
 
     // FIXME: VexFlow will soon require that a stave be set before formatting.
     // Which, according to the below condition, means that following branch will
@@ -716,7 +721,12 @@ export class StaveNote extends StemmableNote {
     if (StaveNote.placeParallelVoices(notes)) return true;
 
     // Check middle voice stem intersection with lower voice
-    if (noteM !== null && noteM.minLine < noteL.maxLine + 0.5) {
+    // VexFlowPatch: not of a filled head over an open one (or the other way round) with their stems the same way: on one
+    //   stem line, a quarter F4 over a half A3 read as a chord. The middle note keeps its stem and moves right below, as in
+    //   vexflow-dart (StaveNote._formatCollisions).
+    const sharedStemLine = !noteM.isrest && !noteL.isrest && noteM.note.hasStem() && noteL.note.hasStem() &&
+      noteM.stemDirection === -1 && noteL.stemDirection === -1 && (noteM.note.duration === "h") !== (noteL.note.duration === "h");
+    if (noteM !== null && noteM.minLine < noteL.maxLine + 0.5 && !sharedStemLine) {
       if (!noteM.isrest) {
         stemDelta = Math.abs(noteM.line - (noteL.maxLine + 0.5));
         stemDelta = Math.max(stemDelta, noteM.stemMin);
