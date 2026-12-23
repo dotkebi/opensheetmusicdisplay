@@ -2740,31 +2740,31 @@ export abstract class MusicSheetCalculator {
                 segments.push([segmentStart, endX]);
                 for (let segmentIndex: number = 0; segmentIndex < segments.length; segmentIndex++) {
                     const [segmentStartX, segmentEndX] = segments[segmentIndex];
-                    const lineEndX: number =
-                        this.firstExpressionDashesObstacleX(line, pending.textBox, below, segmentStartX, segmentEndX, y) - distance;
-                    if (lineEndX - segmentStartX < this.rules.ExpressionDashesDashLength) {
-                        continue;
+                    const pieces: [number, number][] =
+                        this.expressionDashesPieces(line, pending.textBox, below, segmentStartX, segmentEndX, y);
+                    for (let pieceIndex: number = 0; pieceIndex < pieces.length; pieceIndex++) {
+                        const [pieceStartX, pieceEndX] = pieces[pieceIndex];
+                        if (below) {
+                            skyBottomLine.updateBottomLineInRange(pieceStartX, pieceEndX, y + lineWidth);
+                        } else {
+                            skyBottomLine.updateSkyLineInRange(pieceStartX, pieceEndX, y - lineWidth);
+                        }
+                        const dashes: GraphicalExpressionDashes = new GraphicalExpressionDashes(
+                            expression, new PointF2D(pieceStartX, y), new PointF2D(pieceEndX, y), lineWidth);
+                        dashes.Color = pending.color;
+                        // a bracket line's hooks at its own start and stop
+                        const hook: (direction: string) => number = (direction: string) =>
+                            direction === "down" ? GraphicalExpressionDashes.HookLength :
+                                direction === "up" ? -GraphicalExpressionDashes.HookLength : undefined;
+                        if (i === 0 && segmentIndex === 0 && pieceIndex === 0) {
+                            dashes.StartHook = hook(expression.DashesStartHook);
+                        }
+                        if (i === staffLines.length - 1 && segmentIndex === segments.length - 1 && pieceIndex === pieces.length - 1) {
+                            dashes.EndHook = hook(expression.DashesEndHook);
+                        }
+                        line.ExpressionDashes.push(dashes);
+                        drawn = true;
                     }
-                    if (below) {
-                        skyBottomLine.updateBottomLineInRange(segmentStartX, lineEndX, y + lineWidth);
-                    } else {
-                        skyBottomLine.updateSkyLineInRange(segmentStartX, lineEndX, y - lineWidth);
-                    }
-                    const dashes: GraphicalExpressionDashes = new GraphicalExpressionDashes(
-                        expression, new PointF2D(segmentStartX, y), new PointF2D(lineEndX, y), lineWidth);
-                    dashes.Color = pending.color;
-                    // a bracket line's hooks at its own start and stop
-                    const hook: (direction: string) => number = (direction: string) =>
-                        direction === "down" ? GraphicalExpressionDashes.HookLength :
-                            direction === "up" ? -GraphicalExpressionDashes.HookLength : undefined;
-                    if (i === 0 && segmentIndex === 0) {
-                        dashes.StartHook = hook(expression.DashesStartHook);
-                    }
-                    if (i === staffLines.length - 1 && segmentIndex === segments.length - 1) {
-                        dashes.EndHook = hook(expression.DashesEndHook);
-                    }
-                    line.ExpressionDashes.push(dashes);
-                    drawn = true;
                 }
             }
             if (!drawn && !expression.DashesWithoutText && staffLines[0].Measures.length > 0 &&
@@ -2977,6 +2977,61 @@ export abstract class MusicSheetCalculator {
             moved.push(textBox);
         }
         return moved.sort((a, b) => (a.RelativePosition.x + a.BorderMarginLeft) - (b.RelativePosition.x + b.BorderMarginLeft));
+    }
+
+    /** The pieces of a dashed line at height y from startX to endX: it ends before what reaches it, but goes on after a wedge up to
+     *  its stop ("cresc. - - < > - - -": Mendelssohn, Auf Flügeln des Gesanges, m14-15; Bach/Wilhelmj, Air, m14-15).
+     *  Same as osmd-dart. */
+    private expressionDashesPieces(staffLine: StaffLine, ownBox: BoundingBox, below: boolean,
+                                   startX: number, endX: number, y: number): [number, number][] {
+        const distance: number = this.rules.ExpressionDashesTextDistance;
+        const dashLength: number = this.rules.ExpressionDashesDashLength;
+        const pieces: [number, number][] = [];
+        let pieceStart: number = startX;
+        while (true) {
+            const obstacle: number = this.firstExpressionDashesObstacleX(staffLine, ownBox, below, pieceStart, endX, y);
+            if (obstacle - distance - pieceStart >= dashLength) {
+                pieces.push([pieceStart, obstacle - distance]);
+            }
+            if (obstacle >= endX) {
+                return pieces;
+            }
+            const wedgeEnd: number = this.wedgeEndXAt(staffLine, below, obstacle);
+            if (wedgeEnd === undefined) {
+                return pieces;
+            }
+            pieceStart = Math.max(wedgeEnd, obstacle) + distance;
+            // (the wedge's reservation of the sky-/bottomline rounds out past it)
+            const step: number = 0.1;
+            for (let x: number = 0; x < 1 &&
+                this.firstExpressionDashesObstacleX(staffLine, ownBox, below, pieceStart, pieceStart + step, y) === pieceStart; x += step) {
+                pieceStart += step;
+            }
+            if (endX - pieceStart < dashLength) {
+                return pieces;
+            }
+        }
+    }
+
+    /** The right end of the wedge below (above) staffLine at x, if there is one (its reservation of the sky-/bottomline starts
+     *  a little before it). */
+    private wedgeEndXAt(staffLine: StaffLine, below: boolean, x: number): number {
+        let end: number;
+        for (const expression of staffLine.AbstractExpressions) {
+            if (!(expression instanceof GraphicalContinuousDynamicExpression) || expression.IsVerbal || expression.Lines.length === 0 ||
+                (expression.Placement === PlacementEnum.Below) !== below) {
+                continue;
+            }
+            const xs: number[] = [];
+            for (const line of expression.Lines) {
+                xs.push(line.Start.x, line.End.x);
+            }
+            const right: number = Math.max(...xs);
+            if (x >= Math.min(...xs) - 1 && x <= right) {
+                end = Math.max(end ?? right, right);
+            }
+        }
+        return end;
     }
 
     /** The first x in [startX, endX) where something on staffLine reaches a dashed line at height y, else endX.
