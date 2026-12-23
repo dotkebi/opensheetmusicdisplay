@@ -1137,9 +1137,12 @@ export class StaveNote extends StemmableNote {
       throw new Vex.RERR('UnformattedNote', "Can't call getBoundingBox on an unformatted note.");
     }
 
-    const { width: w, modLeftPx, extraLeftPx } = this.getMetrics();
-    // VexFlowPatch: also subtract paddingRight (newly added in VexFlowPatch) to not shift note bbox
-    const x = this.getAbsoluteX() - modLeftPx - extraLeftPx - this.paddingRight;
+    const { width, modLeftPx, extraLeftPx } = this.getMetrics();
+    // VexFlowPatch: without paddingRight (newly added in VexFlowPatch), which is room after the note, not part of it. The box
+    //   used to keep the padding and start that much further left, where the box of another voice's note at the same time didn't:
+    //   the staff entry, which takes its position from one and its border from the other, moved right by the padding, with its lyrics.
+    const w = width - this.paddingRight;
+    const x = this.getAbsoluteX() - modLeftPx - extraLeftPx;
 
     let minY = 0;
     let maxY = 0;
