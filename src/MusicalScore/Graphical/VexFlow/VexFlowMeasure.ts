@@ -1287,7 +1287,9 @@ export class VexFlowMeasure extends GraphicalMeasure {
      * than Vexflow's short-tie cutoff (10 px, one staff space), the tie runs from the middle of the first note head to the
      * middle of the last one. An end stays at the note head's edge where the note's stem is on the tie's side (a stem-up
      * first note under a tie above, a stem-down last note over a tie below), and the start stays after a dotted first
-     * note's dot. Displaced (second-interval) note heads keep Vexflow's ends.
+     * note's dot where that dot is in the tie's way (the dot of a note on a line, above it, under a tie above). A tie past
+     * the dot starts on the head too: between two dotted quarters a head apart (Sankey, Anywhere with Jesus m13 in the
+     * app) it was a dot next to the down stem of its last note. Displaced (second-interval) note heads keep Vexflow's ends.
      * Sets the tie's first_x_shift/last_x_shift; called before each draw. Same rule as osmd-dart's fitShortTieToNoteheads().
      */
     public static fitShortTieToNoteheads(tie: VF.StaveTie): void {
@@ -1316,7 +1318,8 @@ export class VexFlowMeasure extends GraphicalMeasure {
         const firstBegin: number = first.getNoteHeadBeginX();
         const firstEnd: number = first.getNoteHeadEndX();
         let start: number = (firstBegin + firstEnd) / 2;
-        if (first.isDotted()) {
+        if (first.isDotted() &&
+            VexFlowMeasure.dotInTheWay(first, anyTie.first_indices ?? [0], direction, anyTie.render_options.y_shift)) {
             start = firstX;
         } else if (direction < 0 && first.hasStem() && first.getStemDirection() === VF.Stem.UP) {
             start = firstEnd;
@@ -1331,6 +1334,29 @@ export class VexFlowMeasure extends GraphicalMeasure {
         }
         anyTie.render_options.first_x_shift = start - firstX;
         anyTie.render_options.last_x_shift = end - lastX;
+    }
+
+    /** Whether an augmentation dot of the first note's tick (all voices of the staff) is where a short tie from its heads
+     * [indices], curved in [direction] and starting [yShift] px off them, passes: from half a space before the tie's ends to
+     * half a space past its arch. See fitShortTieToNoteheads().
+     */
+    private static dotInTheWay(first: any, indices: number[], direction: number, yShift: number): boolean {
+        const space: number = first.getStave().getSpacingBetweenLines();
+        const dots: any[] = first.modifierContext?.getModifiers("dots") ?? [];
+        for (const dot of dots) {
+            const note: any = dot.getNote();
+            if (dot.osmdHidden || !(note instanceof VF.StaveNote)) {
+                continue;
+            }
+            const dotY: number = (note as any).getYs()[dot.getIndex()] + dot.dot_shiftY * space;
+            for (const index of indices) {
+                const off: number = (dotY - first.getYs()[index]) * direction - yShift;
+                if (off > -0.5 * space && off < space) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** Lets the part of a tie continued at the start of a system run from after the clef and key signature to its note.
