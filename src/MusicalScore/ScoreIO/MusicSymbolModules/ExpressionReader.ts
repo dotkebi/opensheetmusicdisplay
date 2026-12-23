@@ -32,6 +32,8 @@ interface OpenDashes {
     /** Whether expression is a word read after the dashes at their timestamp: a later word of that time takes them over,
      *  as for words read before the dashes (the last one wins). */
     expressionReadAfter?: boolean;
+    /** Whether expression is a word of a measure before the dashes' (see wordExpressionBeforeDashesMeasure()). */
+    expressionInEarlierMeasure?: boolean;
     /** A <bracket> line (not <dashes>): it follows a word of its own time only, and has its line type and the hooks of its ends. */
     bracket?: boolean;
     lineType?: string;
@@ -2009,6 +2011,7 @@ export class ExpressionReader {
                 // (Reger, Suite Op.131d No.1 I m7-8: "cresc." in m7, the dashes from the start of m8).
                 if (!dashes.expression) {
                     dashes.expression = this.wordExpressionBeforeDashesMeasure(dashes.placement);
+                    dashes.expressionInEarlierMeasure = dashes.expression !== undefined;
                 }
             }
             if (!dashes.expression && dashes.bracket && dashes.startMeasure === this.dashesMeasure) {
@@ -2061,6 +2064,7 @@ export class ExpressionReader {
         }
         dashes.expression.DashesEndMeasure = dashes.endMeasure;
         dashes.expression.DashesEndTimestamp = dashes.endTimestamp;
+        dashes.expression.DashesStartInLaterMeasure = dashes.expressionInEarlierMeasure;
         dashes.expression.DashesLineType = dashes.lineType;
         dashes.expression.DashesStartHook = dashes.startHook;
         dashes.expression.DashesEndHook = dashes.endHook;
