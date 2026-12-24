@@ -5,7 +5,7 @@ import { FontStyles } from "../../../src/Common/Enums/FontStyles";
 import { GraphicalLyricEntry } from "../../../src/MusicalScore/Graphical/GraphicalLyricEntry";
 
 /**
- * The font-style of a lyric's <text> (81sabo Sullivan, Major-General's Song B-DISP-02: "Pin-a-fore" in italics within an upright
+ * The font-style of a lyric's <text> (Sullivan, Major-General's Song: "Pin-a-fore" in italics within an upright
  * verse; the English verse of Strauss, Die Nacht). It was not read. Same as osmd-dart's test/lyric_font_style_test.dart.
  */
 describe("Lyrics: the font-style of a lyric's text", () => {

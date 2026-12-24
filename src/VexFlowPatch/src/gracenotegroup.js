@@ -97,6 +97,11 @@ export class GraceNoteGroup extends Modifier {
     // vexflowpatch: direction of the slur to the main note, set externally from the XML placement
     //   (otherwise the slur follows the stem direction of the first grace note)
     this.slur_direction = undefined;
+    // vexflowpatch: a second slur to the main note on the other side, set externally from the XML: the index of its grace
+    //   note and its direction (as slur_direction), e.g. { grace_index: 0, direction: VF.StaveNote.STEM_DOWN }.
+    //   Drawn as second_slur, see drawSecondSlur().
+    this.second_slur_options = undefined;
+    this.second_slur = null;
     // vexflowpatch: how much farther (px) the arc's control points moved out past the main note's accidental in the
     //   last draw() (GraceArc.curveLift); 0 when the arc kept its shape. For tests.
     this.arcLift = 0;
@@ -324,7 +329,41 @@ export class GraceNoteGroup extends Modifier {
       this.slur.render_options.cp2 = 12;
       this.slur.render_options.y_shift = (is_stavenote ? 7 : 5) + this.render_options.slur_y_shift;
       this.slur.setContext(this.context).draw();
+      if (is_stavenote && this.second_slur_options) {
+        this.drawSecondSlur(note);
+      }
     }
+  }
+
+  /**
+   * vexflowpatch: draws the arc of a second slur to the main note, on the other side than the first one's (Kern, Can't Help
+   * Lovin' Dat Man m62: each grace B♭1 has an arc below to B♭1 and one above to B♭2 of the octave; the group drew the
+   * first slur's arc only). Where the grace note's stem stands on that side, the arc starts at the stem's end, as printed:
+   * from the notehead it would run through the stem and the flag. Where the main note's stem does, the arc ends on the
+   * notehead (GraceNoteGroup.PULLED_END_AT) instead of after it, at the stem. Same as osmd-dart
+   * VexFlowGraceNoteGroup._drawSecondSlur.
+   */
+  drawSecondSlur(note) {
+    const { grace_index, direction } = this.second_slur_options;
+    const grace_note = this.grace_notes[grace_index];
+    const stemOnSide = (n) => n.hasStem() && n.getStemDirection() === -direction;
+    this.second_slur = new GraceArc({
+      last_note: grace_note,
+      first_note: note,
+      first_indices: [GraceNoteGroup.outerKeyIndex(note, direction)],
+      last_indices: [GraceNoteGroup.outerKeyIndex(grace_note, direction)],
+    }, {}, note.keys.flatMap((key, index) => GraceNoteGroup.accidentalInk(note, index)));
+    this.second_slur.setDirection(direction);
+    this.second_slur.setStartNoteId(grace_note.getAttribute('id'));
+    this.second_slur.end_on_head = stemOnSide(note);
+    if (stemOnSide(grace_note)) {
+      this.second_slur.grace_end = {
+        x: grace_note.getStemX(),
+        y: grace_note.getStemExtents().topY + direction * GraceNoteGroup.STEM_END_GAP,
+      };
+    }
+    this.second_slur.render_options.y_shift = 7 + this.render_options.slur_y_shift;
+    this.second_slur.setContext(this.context).draw();
   }
 }
 
@@ -348,6 +387,9 @@ GraceNoteGroup.MAX_ACCIDENTAL_LIFT = 1.3;
 /** vexflowpatch: where on the main note's notehead (from its left, in its widths) an arc that ran into it ends instead
  * (GraceNoteGroup.arcRunsIntoHead). As in osmd-dart. */
 GraceNoteGroup.PULLED_END_AT = 0.3;
+/** vexflowpatch: space (px) between a grace note's stem end and the second slur's arc starting there
+ * (GraceNoteGroup.drawSecondSlur). As in osmd-dart. */
+GraceNoteGroup.STEM_END_GAP = 2;
 
 /**
  * vexflowpatch: a grace note group's arc to its main note, arching out past the main note's accidentals' `inks`
@@ -361,13 +403,20 @@ class GraceArc extends StaveTie {
     super(notes);
     this.group = group;
     this.inks = inks;
+    this.grace_end = undefined; // where the arc ends at the grace note, instead of at its notehead ({x, y})
+    this.end_on_head = false; // whether it always ends on the main note's notehead, not after it
   }
 
   /**
    * vexflowpatch: an arc that runs into the main note's notehead ends on it (GraceNoteGroup.arcRunsIntoHead), its
    * curve (control points, lift over the accidentals) taken from there.
    */
-  renderTie(params) {
+  renderTie(tie_params) {
+    let params = tie_params;
+    if (this.grace_end) {
+      const y = this.grace_end.y - this.render_options.y_shift * params.direction;
+      params = { ...params, last_x_px: this.grace_end.x, last_ys: params.last_ys.map(() => y) };
+    }
     this.group.arcEndPulled = false;
     const main = this.first_note;
     if (!this.render_options.curve_by_length || this.first_indices.length !== 1 || !main || !main.note_heads) {
@@ -384,7 +433,7 @@ class GraceArc extends StaveTie {
     // the main note's notehead where the arc ends (about a space high)
     const head = new BoundingBox(
       head_note.getAbsoluteX(), params.first_ys[index] - spacing / 2, head_note.getWidth(), spacing);
-    const pull = GraceNoteGroup.arcRunsIntoHead(
+    const pull = this.end_on_head || GraceNoteGroup.arcRunsIntoHead(
       params.first_x_px + this.render_options.first_x_shift,
       params.first_ys[index] + y_shift,
       params.last_x_px + this.render_options.last_x_shift,
