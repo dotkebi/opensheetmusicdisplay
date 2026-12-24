@@ -36,7 +36,8 @@ describe("References to the drawn elements of accidentals, tremolos, pedals, oct
     }
 
     /** Three measures, a system each: accidentals (plain, cautionary, on a grace note) and a tremolo of 3 strokes in measure
-     *  1, a pedal, an 8va and a trill's wavy line from measure 1 to measure 3. */
+     *  1, a pedal, an 8va and a trill's wavy line from measure 1 to measure 3. The wavy line stops at the second note there:
+     *  one that stops at the first note of a system ends in the system before. */
     const score: string = ((): string => {
         const attributes: string = "<attributes><divisions>1</divisions><key><fifths>0</fifths></key>" +
             "<time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>";
@@ -53,10 +54,10 @@ describe("References to the drawn elements of accidentals, tremolos, pedals, oct
         const measure2: string = "<measure number=\"2\"><print new-system=\"yes\"/>" +
             note("D", 0, 5, "<accidental>natural</accidental>") + note("E", 0, 5) + "</measure>";
         const measure3: string = "<measure number=\"3\"><print new-system=\"yes\"/>" +
-            note("F", 0, 5, "", "<ornaments><wavy-line type=\"stop\"/></ornaments>") +
+            note("F", 0, 5) +
             direction("<octave-shift type=\"stop\" size=\"8\"/>", "above") +
             direction("<pedal type=\"stop\" line=\"yes\"/>") +
-            note("G", 0, 5) + "</measure>";
+            note("G", 0, 5, "", "<ornaments><wavy-line type=\"stop\"/></ornaments>") + "</measure>";
         return "<?xml version=\"1.0\" encoding=\"UTF-8\"?><score-partwise version=\"4.0\"><part-list>" +
             "<score-part id=\"P1\"><part-name></part-name></score-part></part-list>" +
             `<part id="P1">${measure1}${measure2}${measure3}</part></score-partwise>`;
