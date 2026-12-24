@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Franck, Violin Sonata III, piano m16 and m13 (left hand): two voices end with a quarter rest each, one above the other
+     (display-step), the upper with a fermata, the lower with an inverted one. m3: one rest in the middle of the staff. -->
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>F</sign><line>4</line></clef></attributes>
+      <note><pitch><step>G</step><octave>3</octave></pitch><duration>3</duration><voice>1</voice><type>half</type><dot/><stem>up</stem></note>
+      <note><rest><display-step>G</display-step><display-octave>3</display-octave></rest><duration>1</duration><voice>1</voice><type>quarter</type><notations><fermata type="upright"/></notations></note>
+      <backup><duration>4</duration></backup>
+      <note><pitch><step>C</step><octave>3</octave></pitch><duration>3</duration><voice>2</voice><type>half</type><dot/><stem>down</stem></note>
+      <note><rest><display-step>A</display-step><display-octave>2</display-octave></rest><duration>1</duration><voice>2</voice><type>quarter</type><notations><fermata type="inverted"/></notations></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>G</step><octave>3</octave></pitch><duration>3</duration><voice>1</voice><type>half</type><dot/><stem>up</stem></note>
+      <note><rest><display-step>E</display-step><display-octave>3</display-octave></rest><duration>1</duration><voice>1</voice><type>quarter</type><notations><fermata type="upright"/></notations></note>
+      <backup><duration>4</duration></backup>
+      <note><pitch><step>C</step><octave>3</octave></pitch><duration>3</duration><voice>2</voice><type>half</type><dot/><stem>down</stem></note>
+      <note><rest><display-step>F</display-step><display-octave>2</display-octave></rest><duration>1</duration><voice>2</voice><type>quarter</type><notations><fermata type="inverted"/></notations></note>
+    </measure>
+    <measure number="3">
+      <note><pitch><step>C</step><octave>3</octave></pitch><duration>3</duration><voice>1</voice><type>half</type><dot/><stem>up</stem></note>
+      <note><rest></rest><duration>1</duration><voice>1</voice><type>quarter</type><notations><fermata type="upright"/></notations></note>
+    </measure>
+  </part>
+</score-partwise>

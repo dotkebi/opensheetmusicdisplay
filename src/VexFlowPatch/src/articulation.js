@@ -165,6 +165,19 @@ const getInitialOffset = (note, position) => {
   }
 };
 
+// VexFlowPatch: the y of a fermata at a rest, kept half a space clear of the rest's glyph: getTopY() and getBottomY() give the
+//   rest's line, and a quarter rest reaches 1.5 spaces to both sides of it (a 64th rest more), so the fermata of a rest out
+//   of the middle of the staff, e.g. above another voice's rest, was drawn on it (Franck, Violin Sonata III, piano m13, m16,
+//   m21; Brahms, Violin Concerto II, m63).
+const clearOfRest = (type, note, position, y) => {
+  if ((type !== 'a@a' && type !== 'a@u') || !isStaveNote(note) || !note.isRest() || note.osmdInvisible) return y;
+  const [head] = note.note_heads;
+  const box = Glyph.outlineBox(head.glyph_code, head.render_options.glyph_font_scale);
+  const gap = note.getStave().getSpacingBetweenLines() / 2;
+  const top = note.getYs()[0] + box.getY();
+  return position === ABOVE ? Math.min(y, top - gap) : Math.max(y, top + box.getH() + gap);
+};
+
 export class Articulation extends Modifier {
   static get CATEGORY() { return 'articulations'; }
   static get INITIAL_OFFSET() { return -0.5; }
@@ -378,6 +391,7 @@ export class Articulation extends Modifier {
         getTopY(note, textLine) - ((textLine + initialOffset) * staffSpace))
       : Math.max(canSitBetweenLines ? -Infinity : stave.getYForBottomText(Articulation.INITIAL_OFFSET),
         getBottomY(note, textLine) + ((textLine + initialOffset) * staffSpace));
+    y = clearOfRest(this.type, note, position, y);
     if (this.y_shift) {
       y += this.y_shift;
     }
@@ -662,6 +676,7 @@ export class Articulation extends Modifier {
         ? Math.min(y, other.getTextLineBaseY() - textLine * staffSpace)
         : Math.max(y, other.getTextLineBaseY() + textLine * staffSpace);
     }
+    y = clearOfRest(this.type, note, position, y);
     // VexFlowPatch: respect modifier.y_shift
     if (this.y_shift) {
         y += this.y_shift;
