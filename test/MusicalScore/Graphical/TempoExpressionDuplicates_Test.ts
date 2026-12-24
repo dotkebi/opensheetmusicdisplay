@@ -93,6 +93,23 @@ describe("Duplicate tempo expressions", () => {
         expect(measure1Staves.filter(measure => measure.hasMetronomeMark).length, "metronome marks in measure 1").to.equal(1);
     });
 
+    it("draws the same word twice in one measure (Sarasate, Zigeunerweisen m23: two \"rit.\")", async () => {
+        const osmd: OpenSheetMusicDisplay = TestUtils.createOpenSheetMusicDisplay(container);
+        const rit: string = "<direction placement=\"above\"><direction-type><words>rit.</words></direction-type></direction>";
+        const half: string = "<note><pitch><step>C</step><octave>5</octave></pitch><duration>2</duration><type>half</type></note>";
+        await osmd.load(`<?xml version="1.0" encoding="UTF-8"?>
+      <score-partwise version="3.0">
+        <part-list><score-part id="P1"><part-name>Violin</part-name></score-part></part-list>
+        <part id="P1"><measure number="1">
+          <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time>
+            <clef><sign>G</sign><line>2</line></clef></attributes>
+          ${rit}${half}${rit}${half}
+        </measure></part>
+      </score-partwise>`);
+        osmd.render();
+        expect(renderedTempoLabels(osmd).filter(([text]) => text === "rit.").length).to.equal(2);
+    });
+
     /** "riten." is a ContinuousTempoExpression (unlike "rit.", an instantaneous tempo change): in measure 2 of the only
      *  part, or of both parts. */
     function continuousTempoChange(parts: number): string {

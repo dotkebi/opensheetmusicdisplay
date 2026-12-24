@@ -44,6 +44,7 @@ import { GraphicalTie } from "../GraphicalTie";
 import { Note, TremoloBetweenNotes } from "../../VoiceData/Note";
 import { Tie } from "../../VoiceData/Tie";
 import { TabNote } from "../../VoiceData/TabNote";
+import { placeRestsAmongVoices, undoRestsAmongVoices } from "./RestsAmongVoices";
 import { CrossStaffBeam } from "./CrossStaffBeam";
 import { CrossStaffChord } from "./CrossStaffChord";
 import { CrossStaffCurve } from "./CrossStaffCurve";
@@ -1341,11 +1342,13 @@ export class VexFlowMeasure extends GraphicalMeasure {
     private drawNotes(ctx: Vex.IRenderContext): void {
         this.postFormatBeams();
         this.undoRestAlignment();
+        undoRestsAmongVoices(this.staffEntries);
         this.clearRestsOfTheirBeams();
         this.clearRestsOfHeldNotes();
         this.separateRestsFromCenteredMeasureRests();
         this.moveCenteredRestsClearOfSlurs();
         this.clearRestsOfCueNotes();
+        placeRestsAmongVoices(this.staffEntries, this.stave);
         this.alignRestsInARow();
         this.alignTremoloPairStems();
         // Draw all voices
@@ -2021,11 +2024,13 @@ export class VexFlowMeasure extends GraphicalMeasure {
         if (!this.MeasureRepeat) { // draw() draws the repeat sign instead of the notes then, see drawNotes()
             this.postFormatBeams();
             this.undoRestAlignment();
+            undoRestsAmongVoices(this.staffEntries);
             this.clearRestsOfTheirBeams();
             this.clearRestsOfHeldNotes();
             this.separateRestsFromCenteredMeasureRests();
             this.moveCenteredRestsClearOfSlurs();
             this.clearRestsOfCueNotes();
+            placeRestsAmongVoices(this.staffEntries, this.stave);
             this.alignRestsInARow();
             this.alignTremoloPairStems();
             this.refreshCrossStaffBeamNoteYs();
@@ -2462,6 +2467,9 @@ export class VexFlowMeasure extends GraphicalMeasure {
      * a tuplet of its own, so the number appeared once per staff. This measure when that one isn't in its column.
      * The rests don't count beside notes: a rest in the upper staff and two notes in the lower one (Brahms, Sonata Op. 120
      * No. 2 I, piano m117) get their number at the notes.
+     * A bare number (no bracket, no beam) stands at the staff with most of the notes, on its side of them: with the first of
+     * three quarters in the upper staff and the other two in the lower one, over those two (Vitali, Chaconne, piano m187). Over
+     * the upper staff it stood over nothing.
      */
     private crossStaffTupletOwner(tuplet: Tuplet): VexFlowMeasure {
         const column: GraphicalMeasure[] = this.parentSourceMeasure?.VerticalMeasureList;
@@ -2491,7 +2499,14 @@ export class VexFlowMeasure extends GraphicalMeasure {
         if (top < 0) {
             return this;
         }
-        const owner: GraphicalMeasure = column[tuplet.tupletLabelNumberPlacement === PlacementEnum.Below ? bottom : top];
+        let ownerIndex: number = tuplet.tupletLabelNumberPlacement === PlacementEnum.Below ? bottom : top;
+        if (top !== bottom && !this.isTupletBracketed(tuplet) && tuplet.Notes.every(notes => notes.every(note => !note.NoteBeam))) {
+            const staffOf: (notes: Note[]) => Staff = notes => notes.find(note => !note.isRest())?.ParentStaffEntry?.ParentStaff;
+            const most: number = column.findIndex((measure: GraphicalMeasure) =>
+                measure && tuplet.Notes.filter(notes => staffOf(notes) === measure.ParentStaff).length > tuplet.Notes.length / 2);
+            ownerIndex = most >= 0 ? most : ownerIndex;
+        }
+        const owner: GraphicalMeasure = column[ownerIndex];
         return owner instanceof VexFlowMeasure ? owner : this;
     }
 
@@ -3529,13 +3544,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     if (tupletStaveNotes.length > 1) {
                       const tuplet: Tuplet = tupletBuilder[0];
                       const notesOccupied: number = tuplet.Notes[0][0].NormalNotes;
-                      const bracketed: boolean = tuplet.shouldBeBracketed(
-                        this.rules.TupletsBracketedUseXMLValue,
-                        this.rules.TupletsBracketed,
-                        this.rules.TripletsBracketed,
-                        this.isTabMeasure,
-                        this.rules.TabTupletsBracketed
-                      );
+                      const bracketed: boolean = this.isTupletBracketed(tuplet);
                       let location: number = VF.Tuplet.LOCATION_TOP;
                       if (tuplet.tupletLabelNumberPlacement === PlacementEnum.Below) {
                           location = VF.Tuplet.LOCATION_BOTTOM;
@@ -4073,6 +4082,9 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     const ornamentContainer: OrnamentContainer = gvoices[voiceID].notes[0].sourceNote.ParentVoiceEntry.OrnamentContainer;
                     if (ornamentContainer) {
                         VexFlowConverter.generateOrnaments(vfStaveNote, ornamentContainer);
+                        if (ornamentContainer.OtherSide) {
+                            VexFlowConverter.generateOrnaments(vfStaveNote, ornamentContainer.OtherSide);
+                        }
                     }
                 }
             }
@@ -4384,6 +4396,16 @@ export class VexFlowMeasure extends GraphicalMeasure {
         } catch (e) {
             return 0;
         }
+    }
+
+    private isTupletBracketed(tuplet: Tuplet): boolean {
+        return tuplet.shouldBeBracketed(
+            this.rules.TupletsBracketedUseXMLValue,
+            this.rules.TupletsBracketed,
+            this.rules.TripletsBracketed,
+            this.isTabMeasure,
+            this.rules.TabTupletsBracketed
+        );
     }
 
     /** How far (units) an unbracketed number on its noteheads' side stays outside the staff's last (first) line, see

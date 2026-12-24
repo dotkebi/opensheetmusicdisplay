@@ -131,6 +131,9 @@ export class GraphicalSlur extends GraphicalCurve {
      *  (see VexFlowMusicSheetCalculator.crossStaffSlurIsSplit()): its start piece ends at the end of the start note's
      *  measure, its end piece starts at the start of the following measure, instead of at the staff line's ends. */
     public isCrossStaffPiece: boolean = false;
+    /** Whether a cross-staff piece on the end note's staff starts over (under) the start note on the other staff
+     *  (VexFlowMusicSheetCalculator.slurStartsAtOtherStaffsBeam()). */
+    public fromStartNote: boolean = false;
     /** The side of a cross-staff piece (isCrossStaffPiece) on the end note's staff of a slur that runs between the
      *  staves (the side facing the start staff: CrossStaffCurve.runsBetweenStaves(), Bellini Torna vezzosa Fillide
      *  m2-5 on the web), before the XML's placement. Undefined otherwise. */
@@ -2254,6 +2257,10 @@ export class GraphicalSlur extends GraphicalCurve {
             return undefined;
         }
         const measure: GraphicalMeasure = this.staffEntries[0].parentMeasure;
+        if (this.fromStartNote) {
+            const start: GraphicalStaffEntry = this.rules.GNote(this.slur.StartNote).parentVoiceEntry.parentStaffEntry;
+            return measure.PositionAndShape.RelativePosition.x + start.PositionAndShape.RelativePosition.x;
+        }
         return measure.PositionAndShape.RelativePosition.x + measure.beginInstructionsWidth;
     }
 

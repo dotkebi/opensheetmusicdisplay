@@ -315,7 +315,10 @@ export class StaveNote extends StemmableNote {
     // VexFlowPatch: then the lines of rests among other voices' notes (osmdPlaceRests())
     const startLines = (notes || []).map(note => note.getKeyProps()[0].line);
     const formatted = StaveNote.formatCollisions(notes, state);
-    if (notes && notes.length > 2) StaveNote.joinStemsAmongVoices(notes);
+    if (notes && notes.length > 2) {
+      StaveNote.joinStemsAmongVoices(notes);
+      StaveNote.moveDotsPastHeads(notes);
+    }
     if (notes && notes.length >= 2) {
       osmdPlaceRests(notes, startLines);
     }
@@ -397,6 +400,21 @@ export class StaveNote extends StemmableNote {
         (upper.getStemDirection() === Stem.UP || other.getXShift() <= upper.getXShift()));
       if (!blocked) StaveNote.joinParallelStems(upper, lower);
     }));
+  }
+
+  // VexFlowPatch: among three or more voices, the dot of a note left on the beat goes to the right of another voice's head
+  //   moved to the right that would cover it: a dotted half D3 under a quarter F#3 (Franck, Violin Sonata III, piano m1 and
+  //   m22). For two voices, formatCollisions() chooses the note to move by its dots. As vexflow-dart (StaveNote.getFirstDotPx()).
+  static moveDotsPastHeads(notes) {
+    const heads = notes.filter(note => !note.isRest() && !note.osmdInvisible);
+    if (heads.length < 3) return;
+    heads.filter(note => note.dots > 0 && !note.osmdDotShift).forEach((note) => {
+      const dotLines = note.getKeyProps().map(key => (Math.abs(key.line % 1) === 0.5 ? key.line : key.line + 0.5)); // see Dot.format()
+      const right = Math.max(...heads.filter(other => other.getXShift() > note.getXShift() &&
+        other.getKeyProps().some(key => dotLines.some(line => Math.abs(line - key.line) <= 0.5)))
+        .map(other => other.getXShift() + other.getGlyphWidth()));
+      note.osmdDotShift = Math.max(0, right - note.getXShift() - note.getGlyphWidth());
+    });
   }
 
   // VexFlowPatch: three or more voices with explicit stems the same way (polyphony for a solo string instrument).

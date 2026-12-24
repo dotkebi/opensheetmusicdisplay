@@ -4,6 +4,7 @@ import { GraphicalMeasure } from "./GraphicalMeasure";
 import { AbstractGraphicalExpression } from "./AbstractGraphicalExpression";
 import { SkyBottomLineCalculator } from "./SkyBottomLineCalculator";
 import { PlacementEnum } from "../VoiceData/Expressions/AbstractExpression";
+import { GraphicalLabel } from "./GraphicalLabel";
 import { log } from "../../Common/Logging";
 
 export class GraphicalInstantaneousDynamicExpression extends AbstractGraphicalExpression {
@@ -15,6 +16,9 @@ export class GraphicalInstantaneousDynamicExpression extends AbstractGraphicalEx
     /** Whether words of the same time are drawn on this dynamic's line, before or after it
      *  (see MusicSheetCalculator.placeWordsBesideSameTimeDynamic()). */
     public HasWordsBeside: boolean = false;
+    /** The label of the words qualifying this dynamic, placed before it ("più f"): the drawer moves both together off a
+     *  cross-staff curve (VexFlowMusicSheetDrawer). */
+    public QualifyingWords: GraphicalLabel = undefined;
 
     constructor(instantaneousDynamic: InstantaneousDynamicExpression, staffLine: StaffLine, measure: GraphicalMeasure) {
         super(staffLine, instantaneousDynamic, measure.parentSourceMeasure);

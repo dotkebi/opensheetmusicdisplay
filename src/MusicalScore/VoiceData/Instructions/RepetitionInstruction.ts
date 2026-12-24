@@ -94,7 +94,8 @@ export class RepetitionInstruction /*implements IComparable*/ {
      * Whether the RepetitionCalculator added this instruction for playback, without a sign for it in the MusicXML:
      * the backward jump that closes a forward repeat without a backward repeat at the end of the piece.
      * It is played, but not drawn (no backward repeat barline that the score doesn't have).
-     * Also an instruction read from a <sound> of the measure (not of a direction), which prints nothing.
+     * Also an instruction read from a <sound> of the measure (not of a direction), which prints nothing,
+     * and the start and end of an ending with print-object="no" (Bach, Partita BWV 1004 Sarabande m8-9: no bracket in print).
      */
     public Implicit: boolean = false;
     /**

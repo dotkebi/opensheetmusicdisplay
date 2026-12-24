@@ -2432,10 +2432,13 @@ export abstract class MusicSheetCalculator {
         //   the words: "mezzo f" and a diminuendo from the f on (Schubert/Reger, Gretchen am Spinnrade m8, m37).
         const followingWedges: GraphicalContinuousDynamicExpression[] = this.wedgesStartingAfter(staffLine, dynamic, placement);
         // The words after the dynamic at gap (units) right of its box, or undefined if they don't fit there.
+        // pushVerbal: a verbal dynamic after the dynamic that is in the way ("cresc.") makes room, moved right of it
+        //   (verbalDynamicsPushed()).
         // from: where qualifying words start at the latest, the dynamic moved after them: the measure's first note, the start
         //   of its content (after the barline, the clef etc.), or anywhere left of the dynamic.
-        const fit: (gap: number, from?: "firstNote" | "measure" | "anywhere") => {x: number, carry: number, dynamicShift: number} =
-            (gap, from = "firstNote") => {
+        const fit: (gap: number, from?: "firstNote" | "measure" | "anywhere", pushVerbal?: boolean) =>
+            {x: number, carry: number, dynamicShift: number, pushed: Map<GraphicalContinuousDynamicExpression, number>} =
+            (gap, from = "firstNote", pushVerbal = false) => {
             // the boxes touch: their margins leave about a word space between the texts
             let wordsLeft: number = dynamicRight + gap;
             let dynamicShift: number = 0;
@@ -2498,11 +2501,15 @@ export abstract class MusicSheetCalculator {
                     this.rules.WedgeOpeningLength * 2))) {
                 return undefined;
             }
+            const pushed: Map<GraphicalContinuousDynamicExpression, number> = pushVerbal && dynamicShift > 0 && carry === 0 ?
+                this.verbalDynamicsPushed(staffLine, measure, dynamic, placement, dynamicRect[1]) :
+                new Map<GraphicalContinuousDynamicExpression, number>();
+            const except: AbstractGraphicalExpression[] = [...movedWedges, ...Array.from(pushed.keys())];
             if (dynamic.HasWordsBeside && (dynamicShift !== 0 || carry !== 0) ||
-                ![wordsRect, dynamicRect].every(rect => this.clearOfExpressions(staffLine, rect, dynamic, movedWedges))) {
+                ![wordsRect, dynamicRect].every(rect => this.clearOfExpressions(staffLine, rect, dynamic, except))) {
                 return undefined;
             }
-            return {x: wordsLeft - box.BorderMarginLeft, carry, dynamicShift};
+            return {x: wordsLeft - box.BorderMarginLeft, carry, dynamicShift, pushed};
         };
         // A dynamic's f reaches out of its box with its hook (dynamicGlyphReach()): the words start that much later (Sibelius,
         //   Violin Concerto Op. 47 III m188 "mf Poco a poco", the f's hook on the P; 81sabo SIB3C-APP1024-09), where they fit;
@@ -2512,12 +2519,23 @@ export abstract class MusicSheetCalculator {
         //   get too short: Schubert/Reger, Gretchen am Spinnrade m8, m37 "mezzo f" and a diminuendo), start at the start of the
         //   measure's content, the dynamic moved less, or else go left of the dynamic at its note, where they are clear of the rest.
         const qualifying: boolean = MusicSheetCalculator.wordsQualifyFollowingDynamic(text);
-        const placed: {x: number, carry: number, dynamicShift: number} = fit(reach) ?? (reach > 0 ? fit(0) : undefined) ??
-            (qualifying ? fit(0, "measure") ?? fit(0, "anywhere") : undefined);
+        // Else a "cresc." after the dynamic makes room for them: under the dynamic "più" read as "f più cresc." (Massenet,
+        //   Méditation de Thaïs, violin m14).
+        const placed: ReturnType<typeof fit> = fit(reach) ?? (reach > 0 ? fit(0) : undefined) ??
+            (qualifying ? fit(0, "measure") ?? fit(0, "anywhere") ??
+                fit(0, "firstNote", true) ?? fit(0, "measure", true) : undefined);
         if (!placed) {
             return undefined;
         }
         dynamic.HasWordsBeside = true;
+        if (qualifying) {
+            dynamic.QualifyingWords = graphLabel;
+        }
+        placed.pushed.forEach((shift: number, verbal: GraphicalContinuousDynamicExpression) => {
+            const verbalBox: BoundingBox = verbal.Label.PositionAndShape;
+            verbalBox.RelativePosition = new PointF2D(verbalBox.RelativePosition.x + shift, verbalBox.RelativePosition.y);
+            verbal.updateSkyBottomLine();
+        });
         box.RelativePosition = new PointF2D(placed.x, y + placed.carry);
         if (placed.dynamicShift !== 0 || placed.carry !== 0) {
             dynamicBox.RelativePosition = new PointF2D(dynamicBox.RelativePosition.x + placed.dynamicShift,
@@ -2531,6 +2549,45 @@ export abstract class MusicSheetCalculator {
             }
         }
         return graphLabel;
+    }
+
+    /** The verbal dynamics ("cresc.") of measure after the dynamic, on its side, that begin left of right (the dynamic's right
+     *  end, moved after the words qualifying it), and how far each moves right to start there. Empty if one can't: it has
+     *  dashes, or would leave its measure or run into the notes or into another expression. */
+    private verbalDynamicsPushed(staffLine: StaffLine, measure: GraphicalMeasure, dynamic: GraphicalInstantaneousDynamicExpression,
+                                 placement: PlacementEnum, right: number): Map<GraphicalContinuousDynamicExpression, number> {
+        const time: Fraction = dynamic.InstantaneousDynamic?.ParentMultiExpression?.Timestamp;
+        const pushed: Map<GraphicalContinuousDynamicExpression, number> = new Map<GraphicalContinuousDynamicExpression, number>();
+        if (!time) {
+            return pushed;
+        }
+        for (const expression of staffLine.AbstractExpressions) {
+            if (!(expression instanceof GraphicalContinuousDynamicExpression) || !expression.IsVerbal || !expression.Label ||
+                expression.Placement !== placement) {
+                continue;
+            }
+            const start: MultiExpression = expression.ContinuousDynamic.StartMultiExpression;
+            if (start?.SourceMeasureParent !== measure.parentSourceMeasure || !time.lt(start.Timestamp)) {
+                continue;
+            }
+            const box: BoundingBox = expression.Label.PositionAndShape;
+            const origin: PointF2D = expression.PositionAndShape.RelativePosition;
+            const left: number = origin.x + box.RelativePosition.x + box.BorderMarginLeft;
+            if (left >= right) {
+                continue;
+            }
+            const rect: number[] = [right, right + box.BorderMarginRight - box.BorderMarginLeft,
+                                    origin.y + box.RelativePosition.y + box.BorderMarginTop,
+                                    origin.y + box.RelativePosition.y + box.BorderMarginBottom];
+            const measureEnd: number = measure.PositionAndShape.RelativePosition.x + measure.PositionAndShape.Size.width;
+            if (pushed.size > 0 || rect[1] > measureEnd + 0.5 || expression.ContinuousDynamic.DashesEndMeasure ||
+                Math.abs(this.distanceIntoNotes(staffLine, placement, rect)) > 0.001 ||
+                !this.clearOfExpressions(staffLine, rect, dynamic, [expression])) {
+                return new Map<GraphicalContinuousDynamicExpression, number>();
+            }
+            pushed.set(expression, right - left);
+        }
+        return pushed;
     }
 
     /** The left and right x of a wedge's lines (relative to its staff line). */
@@ -5533,9 +5590,10 @@ export abstract class MusicSheetCalculator {
                 // Render each distinct tempo marking only once per measure and staff line. MusicXML from part-based
                 //   exporters (e.g. Finale) often repeats a tempo marking in every part, and all of them are placed on
                 //   this (first visible) staff line, which stacked "Andante Simplice." five times above the first system
-                //   of CharlesGounod_Meditation. A marking given twice in one part is skipped just the same, and so is one
-                //   given a little later in a lower part (Donizetti, La lontananza, full score m1: the piano's "Andante"
-                //   an eighth after the voice's). The same marking in another measure of the system is drawn.
+                //   of CharlesGounod_Meditation. A marking given twice at a moment in one part is skipped just the same, and so
+                //   is one given a little later in a lower part (Donizetti, La lontananza, full score m1: the piano's "Andante"
+                //   an eighth after the voice's). The same marking in another measure of the system, or at another moment in the
+                //   same part, is drawn.
                 if (this.isTempoMarkingAlreadyRendered(staffLine, entry.Expression, sourceMeasure)) {
                     continue;
                 }
@@ -5644,6 +5702,11 @@ export abstract class MusicSheetCalculator {
             }
             if ((renderedExpression.Label ?? "").trim() !== (tempoExpression.Label ?? "").trim()) {
                 continue;
+            }
+            const part: number = MusicSheetCalculator.partTopStaffIndex(tempoExpression);
+            if (part !== undefined && part === MusicSheetCalculator.partTopStaffIndex(renderedExpression) &&
+                !renderedExpression.ParentMultiTempoExpression.Timestamp.Equals(tempoExpression.ParentMultiTempoExpression.Timestamp)) {
+                continue; // the part writes it twice, at two moments: "rit. ... rit." (Sarasate, Zigeunerweisen m23, m35)
             }
             return true;
         }
@@ -9056,14 +9119,15 @@ export abstract class MusicSheetCalculator {
             let beginEndingIndices: number[] = undefined;
 
             for (const instruction of sourceMeasure.FirstRepetitionInstructions) {
-                if (instruction.type === RepetitionInstructionEnum.Ending && instruction.alignment === AlignmentType.Begin) {
+                if (instruction.type === RepetitionInstructionEnum.Ending && instruction.alignment === AlignmentType.Begin &&
+                    !instruction.Implicit) {
                     hasBeginEnding = true;
                     beginEndingIndices = instruction.endingIndices;
                 }
             }
 
             for (const instruction of sourceMeasure.LastRepetitionInstructions) {
-                if (instruction.type === RepetitionInstructionEnum.Ending &&
+                if (instruction.type === RepetitionInstructionEnum.Ending && !instruction.Implicit &&
                     (instruction.alignment === AlignmentType.End || instruction.alignment === AlignmentType.Discontinue)) {
                     hasEndEnding = true;
                 }

@@ -589,7 +589,10 @@ export class VexFlowConverter {
      * and its notes was put below, under the other voice's stems (Couperin, Concerts royaux II, Prelude m1-2: the quarter rest
      * of voice 6, far below the left hand's D3). Both are required: voices cross, and stems can be the other way round
      * (e.g. Concerts royaux IV, Courante françoise m6: a rest of the voice with downward stems above the other voice).
-     * A voice without any stems in the measure goes by its notes alone.
+     * A voice without any stems in the measure goes by its notes alone. One with stems in both directions goes by the note right
+     * before or after the rest (Franck, Violin Sonata II piano m13, left hand: the last 8th rest, after voice 5's down-stemmed
+     * notes, stood between the staves), and one without notes on the rest's staff by the staff its notes are on (IV piano m180:
+     * the left hand's rest, written on the right hand's staff, stood over the right hand's chord).
      * @param rest the rest's voice entry
      * @param highestOther the highest halftone of the other voices' notes at the rest's time
      * @param lowestOther the lowest halftone of the other voices' notes at the rest's time
@@ -641,20 +644,28 @@ export class VexFlowConverter {
         let nearestDistance: number = Infinity;
         let stemSide: number = undefined;
         let stemless: boolean = false;
+        let bothDirections: boolean = false;
+        let otherStaffSide: number = undefined;
         // (the notes on the rest's staff: one Voice holds a voice number's notes on all staves of the part, Gluck, O del
         //   mio dolce ardor m26: the right hand's voice 1 with up stems, the left hand's with down stems)
         const staff: Staff = rest.ParentSourceStaffEntry?.ParentStaff;
         for (const entry of rest.ParentVoice.VoiceEntries) {
             if (entry === rest || entry.IsGrace || entry.Notes.length === 0 || entry.Notes[0].isRest() || !entry.Notes[0].Pitch ||
-                entry.ParentSourceStaffEntry?.VerticalContainerParent?.ParentMeasure !== measure ||
-                entry.ParentSourceStaffEntry?.ParentStaff !== staff) {
+                entry.ParentSourceStaffEntry?.VerticalContainerParent?.ParentMeasure !== measure) {
+                continue;
+            }
+            const entryStaff: Staff = entry.ParentSourceStaffEntry?.ParentStaff;
+            if (entryStaff !== staff) {
+                if (entryStaff && entryStaff.ParentInstrument === staff?.ParentInstrument) {
+                    otherStaffSide = entryStaff.idInMusicSheet > staff.idInMusicSheet ? -1 : 1;
+                }
                 continue;
             }
             const side: number = VexFlowConverter.entryStemSide(entry);
             if (side === undefined) {
                 stemless = true;
             } else if (stemSide !== undefined && side !== stemSide) {
-                return undefined; // both directions in the measure
+                bothDirections = true;
             } else {
                 stemSide = side;
             }
@@ -669,10 +680,16 @@ export class VexFlowConverter {
             }
         }
         if (!nearest) {
-            return undefined;
+            return otherStaffSide;
         }
         const halftones: number[] = nearest.Notes.filter(n => n.Pitch).map(n => n.Pitch.getHalfTone());
         const pitchSide: number = Math.min(...halftones) > highestOther ? 1 : Math.max(...halftones) < lowestOther ? -1 : undefined;
+        if (bothDirections) {
+            const [first, second]: VoiceEntry[] = nearest.Timestamp.RealValue < rest.Timestamp.RealValue ? [nearest, rest] : [rest, nearest];
+            const adjacent: boolean =
+                Math.abs(first.Timestamp.RealValue + first.Notes[0].Length.RealValue - second.Timestamp.RealValue) < 0.0001;
+            return adjacent && pitchSide === VexFlowConverter.entryStemSide(nearest) ? pitchSide : undefined;
+        }
         // a voice without any stems in the MusicXML (Schumann, Myrthen 12 m28: the left hand's D3 and quarter rest under the
         //   right hand's voice crossing into the staff) has only its notes to say: their side
         if (stemless) {

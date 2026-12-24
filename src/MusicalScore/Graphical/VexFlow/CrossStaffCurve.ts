@@ -153,6 +153,8 @@ interface SlurFit {
     uncleared: number;
     startAtStem: boolean;
     endAtStem: boolean;
+    /** Between the staves: it runs through the end staff's notes it was to pass over (see calculateSlur()). */
+    blocked?: boolean;
 }
 
 /**
@@ -175,6 +177,8 @@ export class CrossStaffCurve {
     /** clearance of a slur over (under) its obstacles */
     private static readonly ObstacleClearance: number = 0.3;
     private static readonly MinClearance: number = 0.1;
+    /** The most an arch over the end staff's notes may rise from the line between its ends (arch()). */
+    private static readonly archMaxReach: number = 6;
     /** The places of an arch's control points tried along the line between its ends, as fractions of it from their
      *  ends: near an end, the arch turns steeply into it. */
     private static readonly ControlFractions: number[] = [0.02, 0.1, 0.2, 0.3, 0.4];
@@ -372,6 +376,16 @@ export class CrossStaffCurve {
             this.fitSlur(rules, geometry, upper, lower, upperOrigin, lowerOrigin, start, end, innerStart, side, steep,
                          facing, betweenStaves, sameStaff);
         let best: SlurFit = fit(below, false);
+        // between the staves over notes standing higher than the line from end to end, no curve bowed to its side passes them: it
+        //   ran straight through them. The print leaves the start note on its side and arches over them (Franck, Violin Sonata IV,
+        //   piano m64-65: from under the right hand's A4 over the left hand's E5 F#5 to the C#4)
+        if (best?.blocked) {
+            const over: SlurFit = this.arch(rules, start, end, facing, !below);
+            if (over) {
+                best = over;
+                below = !below;
+            }
+        }
         // a steep slur — or, its side not given by the XML, one from beside its start's stem, however wide
         //   (isSteep()) — whose curve climbs past one of its notes: through its notehead, along a stem pointing away
         //   from the other note to its end, or beside the notehead to its far side (Myrthen 17: from the left hand's
@@ -432,6 +446,31 @@ export class CrossStaffCurve {
         gSlur.bezierEndControlPt = this.segments[this.segments.length - 1][2];
         gSlur.bezierEndPt = this.segments[this.segments.length - 1][3];
         return true;
+    }
+
+    /** One arch clear of notes over (under, below) them, from beside the start's notehead on its other side to the end; undefined
+     *  without a clean one no higher than archMaxReach. */
+    private arch(rules: EngravingRules, start: CrossStaffCurveNote, end: CrossStaffCurveNote, notes: CrossStaffCurveNote[],
+                 below: boolean): SlurFit {
+        const gap: number = rules.SlurNoteHeadYOffset;
+        let bestFit: SlurFit = undefined;
+        let best: number = CrossStaffCurve.archMaxReach;
+        const p0: PointF2D = CrossStaffCurve.endPointOf(start, !below, gap, true, false);
+        for (const endAtStem of CrossStaffCurve.facingEndChoices(end, !below)) {
+            const p3: PointF2D = CrossStaffCurve.endPointOf(end, below, gap, false, endAtStem);
+            const points: PointF2D[] = notes.flatMap(note => CrossStaffCurve.noteObstacles(note, below))
+                .filter(point => point.x > p0.x + 0.1 && point.x < p3.x - 0.1);
+            const segments: Segment[] = this.fitArch(rules, p0, p3, points, below, Number.POSITIVE_INFINITY);
+            if (!segments || CrossStaffCurve.uncleared(segments, points, below) > 0) {
+                continue;
+            }
+            const reach: number = CrossStaffCurve.reach(segments, p0, p3, below);
+            if (reach < best) {
+                best = reach;
+                bestFit = { segments, hull: false, uncleared: 0, startAtStem: false, endAtStem };
+            }
+        }
+        return bestFit;
     }
 
     /** The slur's curve on one side: the best of its end pairs (calculateSlur()), or for a steep one from its notes'
@@ -519,6 +558,7 @@ export class CrossStaffCurve {
                     uncleared: useArch ? 0 : CrossStaffCurve.uncleared(hull, points, below, upright),
                     startAtStem: startAtStem,
                     endAtStem: endAtStem,
+                    blocked: blocked,
                 };
             }
             if (best < 100) {
