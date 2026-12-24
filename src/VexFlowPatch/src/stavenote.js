@@ -17,6 +17,7 @@ import { NoteHead } from './notehead';
 import { StemmableNote } from './stemmablenote';
 import { Modifier } from './modifier';
 import { Dot } from './dot';
+import { Accidental } from './accidental';
 
 // To enable logging for this class. Set `Vex.Flow.StaveNote.DEBUG` to `true`.
 function L(...args) { if (StaveNote.DEBUG) Vex.L('Vex.Flow.StaveNote', args); }
@@ -477,7 +478,72 @@ export class StaveNote extends StemmableNote {
     return false;
   }
 
+  // VexFlowPatch: two voices (among two or three) with explicit stems the same way, unbeamed, a third or more apart, the
+  //   third voice's stem the other way beyond them. Of the same duration they read as a chord, as above. Otherwise the lower
+  //   one stands a little to the right of the upper one, each with its own stem, as engraved and as placeParallelVoices()
+  //   does for three: on one stem, a quarter G4 over a dotted quarter C4 read as a chord (Rachmaninoff, Cello Sonata II,
+  //   piano m56). Two that are a chord already, a half note and a shorter one, or two whose stems don't meet, are left to
+  //   formatCollisions().
+  //   Same as vexflow-dart (StaveNote._placeParallelPair).
+  static placeParallelPair(notes) {
+    const bottom = note => note.getKeyProps()[0].line;
+    const top = note => note.getKeyProps().slice(-1)[0].line;
+    for (const direction of [Stem.UP, Stem.DOWN]) {
+      const pair = notes.filter(note => !note.isRest() && note.hasStem() && note.getStemDirection() === direction)
+        .sort((a, b) => bottom(b) - bottom(a));
+      if (pair.length !== 2) continue;
+      const [upper, lower] = pair;
+      if (!upper.explicitStemEntry || upper.explicitStemEntry !== lower.explicitStemEntry || upper.beam || lower.beam ||
+          StaveNote.hasTremolo(upper) || StaveNote.hasTremolo(lower) || bottom(upper) - top(lower) < 1) continue;
+      const others = notes.filter(note => !pair.includes(note));
+      if (others.some(note => note.isRest() || !note.hasStem() ||
+          (direction === Stem.UP ? bottom(lower) - top(note) : bottom(note) - top(upper)) < 1)) continue;
+      const chord = upper.duration === lower.duration && upper.dots === lower.dots;
+      const inner = direction === Stem.UP ? lower : upper;
+      if (others.length === 0 && (chord || bottom(upper) - top(lower) > inner.getStemLength() / 10)) return false;
+      // An open and a filled head alone tell their durations on one stem, as engraved (Schumann, Märchenbilder III, viola m18:
+      //   a quarter B3 under a half F4+D5).
+      const half = note => /^(h|2)$/.test(note.duration);
+      if (others.length === 0 && half(upper) !== half(lower)) return false;
+      others.forEach(note => note.setXShift(0));
+      upper.setXShift(0);
+      lower.setXShift(chord ? 0 : 4); // 4 as for crossed stems in formatCollisions()
+      if (chord) {
+        StaveNote.joinParallelStems(upper, lower, true);
+      } else if (direction === Stem.UP) {
+        const right = note => note.getXShift() + (note.hasFlag() ? note.flag.getMetrics().width : 0);
+        upper.osmdDotShift = Math.max(right(upper), right(lower)) - right(upper); // see placeParallelVoices()
+      }
+      return true;
+    }
+    return false;
+  }
+
+  // VexFlowPatch: two notes with a key on one line in both, of another pitch: C natural 6 and C sharp 6. On one head or in
+  //   adjacent columns with all accidentals on the left, the sharp stood at the wrong one of them. The stem-up note goes to
+  //   the right with its accidentals between the two, as engraved (Rachmaninoff, Cello Sonata I, piano m80).
+  //   osmdAlterations: the alterations of the note's keys (VexFlowVoiceEntry). Same as vexflow-dart
+  //   (StaveNote._placeAlteredUnison).
+  static placeAlteredUnison(noteU, noteL) {
+    const altered = noteU.osmdAlterations && noteL.osmdAlterations && !noteU.osmdInvisible && !noteL.osmdInvisible &&
+      noteU.getKeyProps().some((keyU, i) => noteL.getKeyProps().some((keyL, j) =>
+        keyU.line === keyL.line && noteU.osmdAlterations[i] !== noteL.osmdAlterations[j]));
+    if (!altered || noteU.getStemDirection() !== Stem.UP || noteL.getStemDirection() !== Stem.DOWN) return false;
+    const accidentals = noteU.modifiers.filter(modifier => modifier.getCategory() === 'accidentals');
+    const own = { left_shift: 0 };
+    Accidental.format(accidentals, own);
+    const dotRoom = noteL.dots > 0 ? noteL.dots * 6 + 2 : 0;
+    const shift = Math.max(noteU.getVoiceShiftWidth(), noteL.getVoiceShiftWidth()) + 2 + dotRoom +
+      (accidentals.length > 0 ? own.left_shift + 1 : 0);
+    accidentals.forEach(accidental => { accidental.osmdBesideHead = accidental.getXShift() + shift; }); // see Accidental.format()
+    noteU.setXShift(shift);
+    return true;
+  }
+
   static formatCollisions(allNotes, state) {
+    for (const note of allNotes || []) {
+      for (const modifier of note.modifiers) delete modifier.osmdBesideHead; // see placeAlteredUnison()
+    }
     if (!allNotes || allNotes.length < 2) return false;
     // VexFlowPatch: a hidden rest (print-object="no") takes no room and is no voice to place the others by: with one, two
     //   voices went through the three-voice code, which moved a plain half note right, onto the dot of the dotted quarter
@@ -569,6 +635,18 @@ export class StaveNote extends StemmableNote {
       notesList.sort((a, b) => centre(b) - centre(a));
     }
 
+    // VexFlowPatch: of two notes and a rest, the rest keeps its place in the order, and the two notes are put in pitch order
+    //   too: with an eighth rest, a stem-down C#4+E4 and a stem-up half A4 above them, the A4 was taken for the lower voice
+    //   (Glazunov, Chant du menestrel, piano m34).
+    if (voices === 3 && notesList.filter(n => n.isrest).length === 1) {
+      const [a, b] = [0, 1, 2].filter(i => !notesList[i].isrest);
+      const bottomKey = i => notesList[i].note.getKeyProps()[0].line;
+      const topKey = i => notesList[i].note.getKeyProps().slice(-1)[0].line;
+      if (bottomKey(b) > topKey(a) && notesList[b].stemDirection === 1 && notesList[a].stemDirection === -1) {
+        [notesList[a], notesList[b]] = [notesList[b], notesList[a]];
+      }
+    }
+
     let noteU = notesList[0];
     const noteM = voices > 2 ? notesList[1] : null;
     let noteL = voices > 2 ? notesList[2] : notesList[1];
@@ -616,6 +694,8 @@ export class StaveNote extends StemmableNote {
     if (voices === 2) {
       if (StaveNote.shareParallelBeam(noteU.note, noteL.note)) return true;
       if (StaveNote.joinParallelStems(noteU.note, noteL.note)) return true;
+      if (StaveNote.placeParallelPair(notes)) return true;
+      if (!noteU.isrest && !noteL.isrest && StaveNote.placeAlteredUnison(noteU.note, noteL.note)) return true;
       const lineSpacing = noteU.stemDirection === noteL.stemDirection ? 0.0 : 0.5;
       // if top voice is a middle voice, check stem intersection with lower voice
       // VexFlowPatch: not a beamed note: its beam sets its stem, and from the shortened stem it ran through the lower
@@ -772,6 +852,7 @@ export class StaveNote extends StemmableNote {
     }
 
     if (StaveNote.placeParallelVoices(notes)) return true;
+    if (voices === 3 && StaveNote.placeParallelPair(notes)) return true;
 
     // Check middle voice stem intersection with lower voice
     // VexFlowPatch: not of a filled head over an open one (or the other way round) with their stems the same way: on one

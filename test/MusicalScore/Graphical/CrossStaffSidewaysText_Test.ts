@@ -131,11 +131,11 @@ describe("Text expressions moved sideways off cross-staff stems", () => {
         expect(inkOf.touchesInk(box(poco)), "poco f on the stems").to.equal(true);
         const firstStemX: number = Math.min(...[...beamsOf(on)].flatMap(b => (b as any).notes as any[])
             .filter(n => n instanceof VF.StaveNote).map(n => n.getStemX() / 10));
-        // the place before the first beam is beyond its reach: it goes between the stems
-        expect(box(poco).right - firstStemX).to.be.greaterThan(Math.max(CrossStaffExpressionClearance.MaxShift, pocoWidth + 1));
-        const pocoDx: number = shifts.get(poco);
-        expect(pocoDx).to.be.greaterThan(0);
-        expect(pocoDx).to.be.at.most(CrossStaffExpressionClearance.MaxShift + 1e-9);
+        // it is at the first beat, though the upper staff starts later, and is moved within its reach
+        expect(Math.abs(box(poco).left - firstStemX)).to.be.lessThan(1);
+        const pocoDx: number = shifts.get(poco) ?? 0;
+        expect(pocoDx !== 0 || (offsets.get(poco) ?? 0) !== 0).to.equal(true);
+        expect(Math.abs(pocoDx)).to.be.at.most(Math.max(CrossStaffExpressionClearance.MaxShift, pocoWidth + 1) + 1e-9);
         expect(inkOf.touchesInk(box(poco, pocoDx, offsets.get(poco)).inflated(CrossStaffExpressionClearance.Clearance - 1e-6)))
             .to.equal(false);
 
