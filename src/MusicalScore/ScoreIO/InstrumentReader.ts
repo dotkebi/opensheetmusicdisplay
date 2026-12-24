@@ -501,6 +501,11 @@ export class InstrumentReader {
 
             //log.info("New note found!", noteDivisions, noteDuration.toString(), restNote);
 
+            // A <notations> can have several <ornaments>, all are read: only the first was, so a trill whose <wavy-line> is
+            //   in an <ornaments> of its own had no line (Haydn, Cello Concerto No. 1 III m36). As osmd_dart.
+            for (const notations of xmlNode.elements("notations")) {
+              notations.joinChildElements("ornaments");
+            }
             const notationsNode: IXmlElement = xmlNode.combinedElement("notations"); // select all notation nodes
 
             const isGraceNote: boolean = xmlNode.element("grace") !== undefined || noteDivisions === 0 || isChord && lastNoteWasGrace;

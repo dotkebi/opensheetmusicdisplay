@@ -3,6 +3,9 @@
  */
 export type IXmlAttribute = Attr;
 
+/** The nodes that IXmlElement.combinedElement() appended to an element from the later elements of the same name. */
+const nodesOfCombinedElements: WeakSet<Node> = new WeakSet<Node>();
+
 /**
  * Just a wrapper for an XML Element object.
  * It facilitates handling of XML elements by OSMD
@@ -190,6 +193,33 @@ export class IXmlElement {
     }
 
     /**
+     * Moves the children of the second and later child elements with the given name into the first one and removes the
+     * emptied elements, e.g. of a <notations> with several <ornaments>, so that they are read as one.
+     * Does nothing if there are less than two of them. What combinedElement() appended from another element (when the
+     * same document is loaded again) is not this element's own and stays apart.
+     */
+    public joinChildElements(elementName: string): void {
+        let first: Element = undefined;
+        let next: Element = undefined;
+        for (let node: Element = this.elem.firstElementChild; node; node = next) {
+            next = node.nextElementSibling;
+            if (node.nodeName.toLowerCase() !== elementName || nodesOfCombinedElements.has(node)) {
+                continue;
+            }
+            if (!first) {
+                first = node;
+                continue;
+            }
+            while (node.firstChild) {
+                first.appendChild(node.firstChild);
+            }
+            this.elem.removeChild(node);
+            this.childElements = undefined;
+            this.childNames = undefined;
+        }
+    }
+
+    /**
      * Get the first child element with the given node name
      * with all the children of consequent child elements with the same node name.
      * for example two <notations> tags will be combined for better processing
@@ -206,7 +236,7 @@ export class IXmlElement {
             const childNodes: NodeList = otherNode.childNodes;
             for (let j: number = 0, numChildNodes: number = childNodes.length; j < numChildNodes; j += 1) {
                 const childNode: Node = childNodes[j];
-                firstNode.appendChild(childNode.cloneNode(true));
+                nodesOfCombinedElements.add(firstNode.appendChild(childNode.cloneNode(true)));
             }
         };
         // (appending to the first node doesn't change this element's child elements, so the cached list stays valid)
