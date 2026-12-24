@@ -1376,7 +1376,12 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         spacing = Math.max(spacing, this.rules.LyricExtendMinimumLength + this.rules.LyricExtendEndGap + (needsDash ? 1.2 : 0));
       }
       // the labels are kept apart by their margin boxes, as the skyline sees them: a hyphen is wider than BetweenSyllableMinimumDistance
-      const needed: number = isCentered ? (marginWidth(lyric) + marginWidth(next)) / 2 : marginWidth(lyric);
+      //   A left-aligned syllable reaches right from where it starts: a verse number left of it (LyricsVerseNumberLeftOfLyric), to
+      //   which its left margin reaches, needs no room after the note. The next one's left margin does.
+      const box: BoundingBox = lyric.GraphicalLabel.PositionAndShape;
+      const nextBox: BoundingBox = next.GraphicalLabel.PositionAndShape;
+      const needed: number = isCentered ? (marginWidth(lyric) + marginWidth(next)) / 2 :
+        box.BorderMarginRight - box.BorderLeft + nextBox.BorderLeft - nextBox.BorderMarginLeft;
       return needed + spacing - (xPosition(nextEntry, next) - xPosition(entry, lyric));
     };
     const time: (entry: VexFlowStaffEntry) => number = (entry: VexFlowStaffEntry): number => entry?.relInMeasureTimestamp.RealValue ?? Infinity;
