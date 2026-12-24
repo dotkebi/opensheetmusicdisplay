@@ -215,8 +215,11 @@ export class AlignmentManager {
      * (Parisotti, A. Scarlatti Se Florindo è fedele Piano m4: "cres." over a crescendo from its second eighth). Aligned into one row,
      * the wedge was squeezed to the text's start (a stub "<" before "cres.") or the text lay on the wedge's lines. Each keeps the row it
      * was placed in, clear of the other by the bottom/sky line. Same as osmd-dart.
+     * A text written after a wedge that starts at the same time keeps its row too: it was placed beyond the wedge, and aligned with
+     * it lay on its lines (Wieniawski, Scherzo-Tarantelle m137, m153: "dim." and a diminuendo). Written before the wedge it is the
+     * wedge's "dim. >", on one row.
      * @param a First expression
-     * @param b Second expression
+     * @param b Second expression (after the first in the staff line's order)
      */
     private textInsideWedge(a: AbstractGraphicalExpression, b: AbstractGraphicalExpression): boolean {
         const wedge: AbstractGraphicalExpression = this.isWedge(a) ? a : this.isWedge(b) ? b : undefined;
@@ -224,8 +227,12 @@ export class AlignmentManager {
         if (!wedge || !(text instanceof GraphicalContinuousDynamicExpression) || !text.IsVerbal) {
             return false;
         }
-        return GraphicalContinuousDynamicExpression.textStartsInsideWedge(text.ContinuousDynamic,
-                                                                         (wedge as GraphicalContinuousDynamicExpression).ContinuousDynamic);
+        const wedgeDynamic: ContinuousDynamicExpression = (wedge as GraphicalContinuousDynamicExpression).ContinuousDynamic;
+        if (wedge === a && !!wedgeDynamic.StartMultiExpression && !!text.ContinuousDynamic.StartMultiExpression &&
+            wedgeDynamic.StartMultiExpression.AbsoluteTimestamp.Equals(text.ContinuousDynamic.StartMultiExpression.AbsoluteTimestamp)) {
+            return true;
+        }
+        return GraphicalContinuousDynamicExpression.textStartsInsideWedge(text.ContinuousDynamic, wedgeDynamic);
     }
 
     /** Negative if a starts before b, positive if after, 0 if at the same time or a time is unknown (only dynamics have one here).

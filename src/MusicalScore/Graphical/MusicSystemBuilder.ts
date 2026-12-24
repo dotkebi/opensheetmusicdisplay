@@ -1194,9 +1194,10 @@ export class MusicSystemBuilder {
             }
             const isSystemStartMeasure: boolean = this.currentSystemParams.IsSystemStartMeasure();
             if (this.previousMeasureEndsLineRepetition() && !isSystemStartMeasure) {
-                // with a key change, the previous measure ends with its own end repeat barline and the start repeat
-                //   barline follows the new key signature (see getMeasureEndLine())
-                return this.thisMeasureHasKeyInstruction() ? SystemLinesEnum.BoldThinDots : SystemLinesEnum.DotsBoldBoldDots;
+                // with a key or time change, the previous measure ends with its own end repeat barline and the start repeat
+                //   barline follows the new signature (see getMeasureEndLine())
+                return this.thisMeasureHasKeyInstruction() || this.measureHasRhythmInstruction(this.measureListIndex) ?
+                    SystemLinesEnum.BoldThinDots : SystemLinesEnum.DotsBoldBoldDots;
             }
             if (!isGlobalFirstMeasure) {
                 return SystemLinesEnum.BoldThinDots;
@@ -1226,7 +1227,8 @@ export class MusicSystemBuilder {
             //   barline (VexFlow's Stave.format() puts a REPEAT_BEGIN after the begin modifiers), as Behind Bars and
             //   Dorico order them. The combined barline put the new key's naturals onto its start repeat dots (Couperin,
             //   Concerts royaux III Muzette m18). Same rule as osmd-dart.
-            if (this.nextMeasureHasKeyInstructionChange()) {
+            // A new time signature likewise: its numbers were drawn onto the start repeat dots (Monti, Csárdás m22).
+            if (this.nextMeasureHasKeyInstructionChange() || this.measureHasRhythmInstruction(this.measureListIndex + 1)) {
                 return SystemLinesEnum.DotsThinBold;
             }
             return SystemLinesEnum.DotsBoldBoldDots;
@@ -1400,6 +1402,13 @@ export class MusicSystemBuilder {
      */
     protected nextMeasureHasKeyInstructionChange(): boolean {
         return this.getNextMeasureKeyInstruction() !== undefined;
+    }
+
+    /** Whether a measure begins with a printed time signature in a visible staff. */
+    protected measureHasRhythmInstruction(measureListIndex: number): boolean {
+        const sourceMeasure: SourceMeasure = this.measureList[measureListIndex]?.[0]?.parentSourceMeasure;
+        return this.visibleStaffIndices.some(staffIndex => sourceMeasure?.FirstInstructionsStaffEntries[staffIndex]?.Instructions
+            .some(instruction => instruction instanceof RhythmInstruction && instruction.PrintObject));
     }
 
     /** Whether the current measure begins with a key instruction in a visible staff. */

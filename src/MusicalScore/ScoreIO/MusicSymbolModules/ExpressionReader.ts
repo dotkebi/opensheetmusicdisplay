@@ -917,7 +917,9 @@ export class ExpressionReader {
                 switch (wavyLineNode.attribute("type").value) {
                     case "start":
                         this.createNewMultiExpressionIfNeeded(currentMeasure, -1);
-                        this.openWavyLine = new WavyLine(this.placement);
+                        // (its own placement: a trill and its line under the staff, Vitali, Chaconne m59)
+                        this.openWavyLine = new WavyLine(
+                            this.readPlacement(wavyLineNode) === PlacementEnum.Below ? PlacementEnum.Below : PlacementEnum.Above);
                         this.getMultiExpression.WavyLineStart = this.openWavyLine;
                         this.openWavyLine.ParentStartMultiExpression = this.getMultiExpression;
                     break;

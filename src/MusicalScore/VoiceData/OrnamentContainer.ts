@@ -33,6 +33,10 @@ export class OrnamentContainer {
      *  signs' relative-y or default-y where both have one and they differ, else in document order (the earlier one
      *  nearer the note). */
     public StackedInside: boolean = false;
+    /** An ornament written on another note of the same chord with the other placement: a chord with a trill over its upper and
+     *  one under its lower note (Vitali, Chaconne, violin m202). It is drawn on its own side, this one (above) stays the
+     *  chord's ornament for everything else. Undefined without one. */
+    public OtherSide: OrnamentContainer;
 
     public get GetOrnament(): OrnamentEnum {
         return this.ornament;

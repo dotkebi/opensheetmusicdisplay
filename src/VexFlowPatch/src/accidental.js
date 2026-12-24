@@ -27,7 +27,7 @@ export class Accidental extends Modifier {
   static get CATEGORY() { return 'accidentals'; }
 
   // Arrange accidentals inside a ModifierContext.
-  static format(accidentals, state) {
+  static format(accidentals, state, context) {
     const noteheadAccidentalPadding = 1;
     const leftShift = state.left_shift + noteheadAccidentalPadding;
     const accidentalSpacing = 3;
@@ -51,6 +51,14 @@ export class Accidental extends Modifier {
         for (let n = 0; n < note.keys.length; ++n) {
           propsTemp = note.getKeyProps()[n];
           shiftL = propsTemp.displaced ? note.getExtraLeftPx() : shiftL;
+        }
+        // VexFlowPatch: also left of another voice's head displaced to the left at the accidental: the sharp of D#4 stood on
+        //   the F#4 of the whole notes F#4 G#4 (Franck, Violin Sonata IV, piano m57). As VexFlow 5.
+        for (const other of context?.getModifiers?.('stavenotes') || []) {
+          if (other !== note && !other.isRest() && !other.osmdInvisible && other.getExtraLeftPx() > 0 &&
+              other.getKeyProps().some(key => key.displaced && Math.abs(key.line - props.line) < 2)) {
+            shiftL = Math.max(shiftL, other.getExtraLeftPx() - other.getXShift() + note.getXShift());
+          }
         }
         prevNote = note;
       }

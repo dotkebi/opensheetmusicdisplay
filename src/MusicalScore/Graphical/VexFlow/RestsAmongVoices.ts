@@ -1,0 +1,245 @@
+import Vex from "vexflow";
+import VF = Vex.Flow;
+import { GraphicalStaffEntry } from "../GraphicalStaffEntry";
+import { GraphicalVoiceEntry } from "../GraphicalVoiceEntry";
+import { VexFlowVoiceEntry } from "./VexFlowVoiceEntry";
+
+/** The lines (from the staff's lowest line, 1) a note takes. */
+interface Span { low: number, high: number }
+
+/** The gap a rest keeps from other voices' notes and rests, in staff spaces (stavenote.js OSMD_REST_MARGIN). */
+const Margin: number = 0.25;
+/** The lines a rest may be out of the staff for a lone stem (stavenote.js OSMD_REST_LINE_MAX, OSMD_REST_LINE_MIN). */
+const LineMax: number = 7;
+const LineMin: number = -1;
+/** The longest rests placed here (dotted quarters): a half or whole rest is on a line of the staff. */
+const LongestRest: number = 0.375;
+
+/** Takes back what placeRestsAmongVoices() did, before the rests are placed again. */
+export function undoRestsAmongVoices(staffEntries: GraphicalStaffEntry[]): void {
+    for (const staffEntry of staffEntries) {
+        for (const gve of staffEntry.graphicalVoiceEntries) {
+            const rest: any = (gve as VexFlowVoiceEntry).vfStaveNote;
+            const move: { lines: number, xShift: number } = rest?.osmdAmongVoicesMove;
+            if (move) {
+                rest.setKeyLine(0, rest.getKeyLine(0) - move.lines);
+                rest.setXShift(rest.getXShift() - move.xShift);
+                rest.osmdAmongVoicesMove = undefined;
+            }
+        }
+    }
+}
+
+/**
+ * Places the rests of several voices of a staff among each other and among the other voices' notes, after the collisions of
+ * the formatting (stavenote.js), which know neither a note held into the rests' time nor which voice lies between which:
+ * 1. Two voices' rests at the same time while a note of a third voice sounds stand on their voices' sides of it, as printed: on
+ *    both sides of it where its voice lies between them (Bach, Chaconne BWV 1004 m10-15, m172, m180), one over the other on
+ *    the same side where it is the highest voice (Bach, Fuga BWV 1003 m82, m153) or the lowest. Rests of the same duration lay on
+ *    each other and read as one. With no other voice sounding they stay one rest for both voices (osmdSeparateRests()).
+ * 2. The rest of a voice between an upper voice's note (stem up) and a lower voice's note (stem down) stands between their
+ *    heads; right of them where there is too little room between (Franck, Violin Sonata IV piano m18, m202). It went over the
+ *    upper voice.
+ * 3. A rest over or under another voice's head that touches that note's lone stem goes beside the stem, still at the head
+ *    (Franck, Violin Sonata IV piano m206, m207, m210).
+ * Not a rest the MusicXML puts on a line (display-step). undoRestsAmongVoices() takes back what it did, so drawing again
+ * doesn't add it up. Same as osmd-dart (placeRestsAmongVoices()).
+ */
+export function placeRestsAmongVoices(staffEntries: GraphicalStaffEntry[], stave: any): void {
+    const noteOf: (gve: GraphicalVoiceEntry) => any = gve => (gve as VexFlowVoiceEntry).vfStaveNote;
+    const visible: (gve: GraphicalVoiceEntry) => boolean = gve => {
+        const note: any = noteOf(gve);
+        return !!note?.getKeyProps && !gve.parentVoiceEntry.IsGrace && gve.notes.length > 0 && !note.osmdInvisible &&
+            gve.notes.some(n => n.sourceNote.PrintObject) && !gve.notes[0].sourceNote.IsCueNote && note.getStave() === stave;
+    };
+    const lines: (gve: GraphicalVoiceEntry) => number[] = gve => noteOf(gve).getKeyProps().map((key: any) => key.line);
+    const headOf: (gve: GraphicalVoiceEntry) => Span = gve =>
+        ({ low: Math.min(...lines(gve)) - 0.5, high: Math.max(...lines(gve)) + 0.5 });
+    const isUp: (gve: GraphicalVoiceEntry) => boolean = gve => noteOf(gve).getStemDirection() === VF.Stem.UP;
+    // a stem's default length, one line more for a beam (stavenote.js osmdPlaceRests())
+    const spanOf: (gve: GraphicalVoiceEntry) => Span = gve => {
+        const { low, high }: Span = headOf(gve);
+        const note: any = noteOf(gve);
+        if (!note.hasStem()) {
+            return { low, high };
+        }
+        const stem: number = note.getStemLength() / 10 + (note.beam ? 1 : 0) - 0.5;
+        return isUp(gve) ? { low, high: Math.max(high, high + stem) } : { low: Math.min(low, low - stem), high };
+    };
+    // the middle of a voice's notes on this staff in the measure
+    const voiceLine: (gve: GraphicalVoiceEntry) => number = gve => {
+        const all: number[] = [];
+        for (const staffEntry of staffEntries) {
+            for (const other of staffEntry.graphicalVoiceEntries) {
+                if (other.parentVoiceEntry.ParentVoice === gve.parentVoiceEntry.ParentVoice && visible(other) && !noteOf(other).isRest()) {
+                    all.push(...lines(other));
+                }
+            }
+        }
+        return all.length > 0 ? all.reduce((a, b) => a + b, 0) / all.length : undefined;
+    };
+    const moveTo: (rest: any, line: number, xShift?: number) => void = (rest, line, xShift = 0) => {
+        const moved: { lines: number, xShift: number } = rest.osmdAmongVoicesMove ?? { lines: 0, xShift: 0 };
+        moved.lines += line - rest.getKeyLine(0);
+        moved.xShift += xShift;
+        rest.setKeyLine(0, line);
+        rest.setXShift(rest.getXShift() + xShift);
+        rest.osmdAmongVoicesMove = moved;
+    };
+    const boxOf: (rest: any) => { left: number, right: number } = rest => {
+        // (its bounding box also has the room left for the accidentals of the other voices' notes)
+        return { left: rest.getNoteHeadBeginX(), right: rest.getNoteHeadEndX() };
+    };
+    const collides: (rest: any, line: number, spans: Span[]) => boolean = (rest, line, spans) => spans.some(span =>
+        line - rest.glyph.line_below < span.high + Margin && line + rest.glyph.line_above > span.low - Margin);
+    // the first line from the middle of the staff out to side (1: up) clear of the notes, and not on their other side
+    const outside: (rest: any, side: number, notes: GraphicalVoiceEntry[], held: GraphicalVoiceEntry[], from?: Span) => number =
+        (rest, side, notes, held, from) => {
+        // (of a held note the head, and the beam that goes on over (under) the rest)
+        const spans: Span[] = [...notes.map(spanOf), ...held.map(gve => {
+            const beam: any = noteOf(gve).beam;
+            return beam && beam.getNotes()[beam.getNotes().length - 1] !== noteOf(gve) ? spanOf(gve) : headOf(gve);
+        })];
+        const near: Span[] = [...notes.map(gve => noteOf(gve).beam ? spanOf(gve) : headOf(gve)), ...held.map(headOf)];
+        held.forEach((gve, i) => {
+            if (spans[notes.length + i].high !== near[notes.length + i].high || spans[notes.length + i].low !== near[notes.length + i].low) {
+                near[notes.length + i] = spans[notes.length + i];
+            }
+        });
+        if (from) {
+            spans.push(from);
+            near.push(from);
+        }
+        const first: (start: number, boxes: Span[]) => number = (start, boxes) => {
+            let line: number = start;
+            for (let step: number = 0; step < 24 && collides(rest, line, boxes); step++) {
+                line += 0.5 * side;
+            }
+            return line;
+        };
+        const heads: Span[] = [...notes, ...held].map(headOf);
+        const beyond: (line: number) => number = line => side === 1 ? Math.max(line, ...heads.map(head => head.high)) :
+            Math.min(line, ...heads.map(head => head.low));
+        const clear: number = first(beyond(3), spans);
+        const limit: number = side === 1 ? LineMax : LineMin;
+        if ((clear - limit) * side <= 0) {
+            return clear;
+        }
+        const atLimit: number = first(beyond(limit), near);
+        return side === 1 ? Math.min(clear, atLimit) : Math.max(clear, atLimit);
+    };
+
+    for (let i: number = 0; i < staffEntries.length; i++) {
+        const entries: GraphicalVoiceEntry[] = staffEntries[i].graphicalVoiceEntries.filter(visible);
+        const rests: GraphicalVoiceEntry[] = entries.filter(gve => {
+            const rest: any = noteOf(gve);
+            return rest.isRest() && !rest.osmdExplicitRest && !rest.osmdRestOnLine && !rest.isCenterAligned() &&
+                gve.notes[0].sourceNote.Length.RealValue <= LongestRest;
+        });
+        if (rests.length === 0) {
+            continue;
+        }
+        const notes: GraphicalVoiceEntry[] = entries.filter(gve => !noteOf(gve).isRest());
+        const time: number = rests[0].parentVoiceEntry.Timestamp.RealValue;
+        // the next note of the staff (or the measure's end)
+        let nextX: number = Infinity;
+        for (let j: number = i + 1; j < staffEntries.length && nextX === Infinity; j++) {
+            for (const gve of staffEntries[j].graphicalVoiceEntries) {
+                const note: any = noteOf(gve);
+                if (note?.getBoundingBox && note.getStave?.() === stave && !note.osmdInvisible) {
+                    nextX = Math.min(nextX, note.getBoundingBox().getX() + note.getXShift());
+                }
+            }
+        }
+        if (nextX === Infinity) {
+            nextX = stave.getNoteEndX();
+        }
+
+        if (rests.length === 2) {
+            const held: GraphicalVoiceEntry[] = [];
+            for (const staffEntry of staffEntries.slice(0, i)) {
+                held.push(...staffEntry.graphicalVoiceEntries.filter(gve => visible(gve) && !noteOf(gve).isRest() &&
+                    gve.parentVoiceEntry.Timestamp.RealValue + gve.notes[0].sourceNote.Length.RealValue > time + 0.0001));
+            }
+            const [restA, restB]: any[] = rests.map(noteOf);
+            const apart: boolean = restA.getKeyLine(0) - restA.glyph.line_below >= restB.getKeyLine(0) + restB.glyph.line_above ||
+                restB.getKeyLine(0) - restB.glyph.line_below >= restA.getKeyLine(0) + restA.glyph.line_above;
+            if (notes.length + held.length > 0 && !apart) {
+                const [lineA, lineB]: number[] = rests.map(voiceLine);
+                const firstIsUpper: boolean = lineA !== undefined && lineB !== undefined && lineA !== lineB ? lineA > lineB :
+                    rests[0].parentVoiceEntry.ParentVoice.VoiceId < rests[1].parentVoiceEntry.ParentVoice.VoiceId;
+                const [upper, lower]: GraphicalVoiceEntry[] = firstIsUpper ? rests : [rests[1], rests[0]];
+                const [upperLine, lowerLine]: number[] = firstIsUpper ? [lineA, lineB] : [lineB, lineA];
+                const lowerRest: any = noteOf(lower);
+                const upperRest: any = noteOf(upper);
+                const restSpan: (rest: any) => Span = rest =>
+                    ({ low: rest.getKeyLine(0) - rest.glyph.line_below, high: rest.getKeyLine(0) + rest.glyph.line_above });
+                const sounding: Span[] = [...notes, ...held].map(headOf);
+                // (both voices can be under the notes, or over them)
+                if (upperLine < Math.min(...sounding.map(head => head.low))) {
+                    moveTo(upperRest, outside(upperRest, -1, notes, held));
+                    moveTo(lowerRest, outside(lowerRest, -1, notes, held, restSpan(upperRest)));
+                } else {
+                    const lowerSide: number = lowerLine > Math.max(...sounding.map(head => head.high)) ? 1 : -1;
+                    moveTo(lowerRest, outside(lowerRest, lowerSide, notes, held));
+                    moveTo(upperRest, outside(upperRest, 1, notes, held, restSpan(lowerRest)));
+                }
+            }
+        } else if (rests.length === 1 && notes.length >= 2) {
+            const rest: any = noteOf(rests[0]);
+            const line: number = voiceLine(rests[0]);
+            const above: GraphicalVoiceEntry[] = notes.filter(gve => Math.min(...lines(gve)) >= line);
+            const below: GraphicalVoiceEntry[] = notes.filter(gve => !above.includes(gve) && Math.max(...lines(gve)) <= line);
+            const gap: Span = {
+                high: Math.min(...above.map(gve => headOf(gve).low)),
+                low: Math.max(...below.map(gve => headOf(gve).high)),
+            };
+            const height: number = rest.glyph.line_above + rest.glyph.line_below;
+            const room: number = gap.high - gap.low;
+            if (line !== undefined && above.length > 0 && below.length > 0 && above.length + below.length === notes.length &&
+                above.every(gve => !noteOf(gve).hasStem() || isUp(gve)) && below.every(gve => !noteOf(gve).hasStem() || !isUp(gve)) &&
+                room >= height - 1.25) {
+                const middle: number = (gap.high + gap.low + rest.glyph.line_below - rest.glyph.line_above) / 2;
+                if (room >= height) {
+                    moveTo(rest, middle);
+                } else {
+                    // right of the heads and their dots
+                    const right: number = Math.max(...notes.map(gve => noteOf(gve).getNoteHeadEndX() +
+                        6 * (noteOf(gve).getModifiers?.() ?? []).filter((modifier: any) => modifier.getCategory?.() === "dots").length));
+                    const box: { left: number, right: number } = boxOf(rest);
+                    // (with little room up to the next note up to 3 px on the heads, as printed: Franck, Violin Sonata II piano m126)
+                    const free: number = nextX - 1 - (box.right - box.left);
+                    const left: number = Math.min(right + 2, Math.max(right - 3, free));
+                    const shift: number = Math.max(0, left - box.left);
+                    if (box.right + shift + 1 <= nextX) {
+                        moveTo(rest, middle, shift);
+                    } else if (room >= height * 0.8) {
+                        moveTo(rest, middle); // against the heads
+                    }
+                }
+            }
+        }
+
+        for (const gve of rests) {
+            const rest: any = noteOf(gve);
+            const line: number = rest.getKeyLine(0);
+            for (const other of notes) {
+                const note: any = noteOf(other);
+                if (!note.hasStem() || note.beam || collides(rest, line, [headOf(other)]) || !collides(rest, line, [spanOf(other)])) {
+                    continue;
+                }
+                const { left, right }: { left: number, right: number } = boxOf(rest);
+                const up: boolean = isUp(other);
+                const stemX: number = up ? note.getNoteHeadEndX() : note.getNoteHeadBeginX();
+                if (left > stemX + 1.5 || right < stemX - 1.5) {
+                    continue;
+                }
+                const shift: number = up ? stemX - 2 - right : stemX + 2 - left;
+                if (shift < 0 || right + shift + 1 <= nextX) {
+                    moveTo(rest, line, shift);
+                }
+                break;
+            }
+        }
+    }
+}

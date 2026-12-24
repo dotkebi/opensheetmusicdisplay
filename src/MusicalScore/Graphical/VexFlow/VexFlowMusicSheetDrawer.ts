@@ -669,7 +669,7 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
 
     /** The boxes in the system a moved text must not overlap: the other text expressions (as drawn), the wedges, lyrics,
      *  pedals and octave shifts. */
-    private otherBoxesOf(system: MusicSystem, self: GraphicalLabel): ClearanceBox[] {
+    private otherBoxesOf(system: MusicSystem, self: GraphicalLabel, alsoSelf?: GraphicalLabel): ClearanceBox[] {
         const boxes: ClearanceBox[] = [];
         for (const staffLine of system.StaffLines) {
             const origin: PointF2D = staffLine.PositionAndShape.AbsolutePosition;
@@ -682,7 +682,7 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
                     continue;
                 }
                 const label: GraphicalLabel = e instanceof GraphicalInstantaneousTempoExpression ? e.GraphicalLabel : e.Label;
-                if (!label || label === self || !label.Label?.text?.trim()) {
+                if (!label || label === self || label === alsoSelf || !label.Label?.text?.trim()) {
                     continue;
                 }
                 boxes.push(this.drawnBoxOf(label));
@@ -723,6 +723,16 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
         return Number.NEGATIVE_INFINITY;
     }
 
+    /** The dynamic that the expression is, or that it qualifies ("più" of "più f"), with the words qualifying it, else undefined. */
+    private static qualifiedDynamicOf(expression: AbstractGraphicalExpression,
+                                      label: GraphicalLabel): GraphicalInstantaneousDynamicExpression | undefined {
+        if (expression instanceof GraphicalInstantaneousDynamicExpression) {
+            return expression.QualifyingWords ? expression : undefined;
+        }
+        return expression.ParentStaffLine.AbstractExpressions.find(e =>
+            e instanceof GraphicalInstantaneousDynamicExpression && e.QualifyingWords === label) as GraphicalInstantaneousDynamicExpression;
+    }
+
     /** The vertical move this drawing gives the expression's label off the cross-staff beams and curves of its system
      *  (0: none); its sideways move is kept in crossStaffExpressionShifts. */
     private crossStaffOffsetOf(expression: AbstractGraphicalExpression, label: GraphicalLabel): number {
@@ -741,6 +751,21 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
                     // its glyphs reach beyond the label's box
                     box = CrossStaffExpressionClearance.dynamicBox(box, label.Label.text);
                 }
+                // Words qualifying a dynamic and the dynamic move together: the f of "più f" went right and up off a slur alone,
+                //   leaving "più" (Vitali, Chaconne, piano m187).
+                const phrase: GraphicalInstantaneousDynamicExpression | undefined =
+                    VexFlowMusicSheetDrawer.qualifiedDynamicOf(expression, label);
+                let partner: GraphicalLabel | undefined;
+                if (phrase) {
+                    const isDynamic: boolean = phrase === expression;
+                    partner = isDynamic ? phrase.QualifyingWords : phrase.Label;
+                    let other: ClearanceBox = this.drawnBoxOf(partner);
+                    if (!isDynamic) {
+                        other = CrossStaffExpressionClearance.dynamicBox(other, partner.Label.text);
+                    }
+                    box = new ClearanceBox(Math.min(box.left, other.left), Math.min(box.top, other.top),
+                                           Math.max(box.right, other.right), Math.max(box.bottom, other.bottom));
+                }
                 const below: boolean = (box.top + box.bottom) / 2 >
                     staffLine.PositionAndShape.AbsolutePosition.y + staffLine.StaffHeight / 2;
                 // not into the neighbouring systems of the page (the first's top, the last's bottom: its own)
@@ -757,8 +782,8 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
                     const next: BoundingBox = systems[index + 1].PositionAndShape;
                     floor = next.AbsolutePosition.y + next.BorderMarginTop - CrossStaffExpressionClearance.TextGap;
                 }
-                const move: { dx: number, dy: number } = clearance.offset(box, below, this.otherBoxesOf(system, label),
-                                                                          expression instanceof GraphicalInstantaneousDynamicExpression,
+                const move: { dx: number, dy: number } = clearance.offset(box, below, this.otherBoxesOf(system, label, partner),
+                                                                          !!phrase || expression instanceof GraphicalInstantaneousDynamicExpression,
                                                                           ceiling, floor, this.measureStartOf(expression, staffLine));
                 dy = move.dy;
                 if (move.dx !== 0) {

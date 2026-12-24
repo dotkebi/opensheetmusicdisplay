@@ -9,7 +9,7 @@ import { SkyBottomLineBatchCalculator } from "../SkyBottomLineBatchCalculator";
 import { SkyBottomLineCalculator } from "../SkyBottomLineCalculator";
 import { Fonts } from "../../../Common/Enums/Fonts";
 import { FontStyles } from "../../../Common/Enums/FontStyles";
-import { VoiceEntry } from "../../VoiceData/VoiceEntry";
+import { StemDirectionType, VoiceEntry } from "../../VoiceData/VoiceEntry";
 import { GraphicalNote } from "../GraphicalNote";
 import { GraphicalStaffEntry } from "../GraphicalStaffEntry";
 import { GraphicalVoiceEntry } from "../GraphicalVoiceEntry";
@@ -4095,21 +4095,32 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     const sourceMeasures: SourceMeasure[] = this.graphicalMusicSheet.ParentMusicSheet.SourceMeasures;
     const stopIndex: number = sourceMeasures.indexOf(endExpression.SourceMeasureParent);
     const startIndex: number = sourceMeasures.indexOf(wavyLine.ParentStartMultiExpression.SourceMeasureParent);
-    if (stopIndex <= 0 || startIndex < 0 || stopIndex !== startIndex + 1) {
+    if (stopIndex <= 0 || startIndex < 0 || startIndex >= stopIndex) {
       return undefined;
     }
-    // the trilled note goes on to the barline (a line over several notes or measures keeps its stop)
     const previous: GraphicalMeasure = this.graphicalMusicSheet.MeasureList[stopIndex - 1]?.[staffIndex];
     if (!previous || previous.staffEntries.length === 0 || !previous.ParentStaffLine) {
+      return undefined;
+    }
+    // the trilled note goes on to the barline. A line over several notes or measures keeps its stop, but not where a new
+    //   system starts there: a fragment of it was left over the first note, like a mordent (Vitali, Chaconne m59→60).
+    const breaksSystem: boolean = !!stopMeasure.ParentStaffLine && previous.ParentStaffLine !== stopMeasure.ParentStaffLine;
+    if (!breaksSystem && stopIndex !== startIndex + 1) {
       return undefined;
     }
     const startTimestamp: Fraction = wavyLine.ParentStartMultiExpression.Timestamp;
     const startEntry: GraphicalStaffEntry = previous.findGraphicalStaffEntryFromTimestamp(startTimestamp);
     const measureLength: number = previous.parentSourceMeasure.Duration.RealValue;
-    const reachesBarline: boolean = !!startEntry && startEntry.graphicalVoiceEntries.some((gve: GraphicalVoiceEntry): boolean =>
-      !gve.parentVoiceEntry.IsGrace &&
-      gve.parentVoiceEntry.Notes.some(note => startTimestamp.RealValue + note.Length.RealValue >= measureLength - 1e-9));
-    if (!reachesBarline) {
+    const lastNotes: Note[] = [];
+    for (const entry of breaksSystem ? previous.staffEntries : startEntry ? [startEntry] : []) {
+      for (const gve of entry.graphicalVoiceEntries) {
+        if (!gve.parentVoiceEntry.IsGrace) {
+          lastNotes.push(...gve.parentVoiceEntry.Notes.filter((note: Note): boolean =>
+            entry.relInMeasureTimestamp.RealValue + note.Length.RealValue >= measureLength - 1e-9));
+        }
+      }
+    }
+    if (lastNotes.length === 0) {
       return undefined;
     }
     const firstEntry: GraphicalStaffEntry = stopMeasure.staffEntries[0];
@@ -4127,10 +4138,8 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       }
       for (const note of gve.parentVoiceEntry.Notes) {
         // A repeated pitch in the same voice carries the trill across the bar even without an explicit tie.
-        if (startEntry.graphicalVoiceEntries.some(start => !start.parentVoiceEntry.IsGrace &&
-            start.parentVoiceEntry.ParentVoice === gve.parentVoiceEntry.ParentVoice &&
-            start.parentVoiceEntry.Notes.some(n => n.Pitch?.OperatorEquals(note.Pitch) &&
-              startTimestamp.RealValue + n.Length.RealValue >= measureLength - 1e-9))) {
+        if (lastNotes.some((n: Note): boolean => n.ParentVoiceEntry.ParentVoice === gve.parentVoiceEntry.ParentVoice &&
+            !!n.Pitch?.OperatorEquals(note.Pitch))) {
           return undefined;
         }
         if (note.NoteTie && note.NoteTie.StartNote !== note) {
@@ -4285,6 +4294,11 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
    *  was drawn 8 units over its mark). */
   private calculateWavyLineSkyBottomLine(startVfVoiceEntry: VexFlowVoiceEntry, endVfVoiceEntry: VexFlowVoiceEntry,
     vfVibratoBracket: VexFlowVibratoBracket, parentStaffline: StaffLine): void {
+    if (vfVibratoBracket.getWavyLine.Placement === PlacementEnum.Below) {
+      this.calculateWavyLineBelow(startVfVoiceEntry, vfVibratoBracket.endNote?.getStave() ? endVfVoiceEntry : startVfVoiceEntry,
+        vfVibratoBracket, parentStaffline);
+      return;
+    }
     // Vexflow draws the bracket from the stave of its start note (VibratoBracket.draw())
     const startStave: Vex.Flow.Stave = vfVibratoBracket.startNote.getStave();
     if (!vfVibratoBracket.endNote?.getStave()) { // e.g. if endNote undefined
@@ -4400,12 +4414,56 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     this.raiseMeasureNumbersOverWavyLine(parentStaffline, startX, stopX, wavyCentre - height / 2);
   }
 
+  /** The place of a trill's wavy line written under the staff (`<wavy-line placement="below">`): through the middle of its
+   *  trill mark, which is under the staff with it, or lower with the mark where something along it reaches lower; a piece
+   *  after a system break goes under everything along it (Vitali, Chaconne m59). */
+  private calculateWavyLineBelow(startVfVoiceEntry: VexFlowVoiceEntry, endVfVoiceEntry: VexFlowVoiceEntry,
+    vfVibratoBracket: VexFlowVibratoBracket, staffLine: StaffLine): void {
+    const skyBottomLine: SkyBottomLineCalculator = staffLine.SkyBottomLineCalculator;
+    const height: number = vfVibratoBracket.PositionAndShape.Size.height;
+    let startX: number = startVfVoiceEntry.PositionAndShape.AbsolutePosition.x + startVfVoiceEntry.PositionAndShape.BorderLeft;
+    let markInk: { left: number, top: number, right: number, bottom: number, slurClearanceYShift: number } = undefined;
+    let measureX: number = 0;
+    if (VexFlowMusicSheetCalculator.startsOwnTrill(startVfVoiceEntry)) {
+      markInk = this.trillMarkInk(vfVibratoBracket.startNote, Vex.Flow.Modifier.Position.BELOW);
+      measureX = startVfVoiceEntry.parentStaffEntry.parentMeasure.PositionAndShape.AbsolutePosition.x;
+      startX = markInk ? Math.max(startX, measureX + markInk.right) : startX + 2;
+    }
+    let stopX: number = this.wavyLineStopX(vfVibratoBracket, endVfVoiceEntry);
+    if (stopX - startX < VexFlowMusicSheetCalculator.wavyLineMinimumWidth) {
+      vfVibratoBracket.noRoom = true;
+      return;
+    }
+    stopX = Math.max(stopX, startX + 0.5);
+    // (the samples at the mark's right edge still hold the mark's own bottom, see calculateWavyLineSkyBottomLine)
+    const headroomStart: number = markInk ?
+      Math.min((Math.floor(startX * this.rules.SamplingUnit) + 2) / this.rules.SamplingUnit, stopX) : startX;
+    const lowest: number = skyBottomLine.getBottomLineMaxInRange(headroomStart, stopX);
+    let centre: number = Math.max(isFinite(lowest) ? lowest : staffLine.StaffHeight, staffLine.StaffHeight) +
+      VexFlowMusicSheetCalculator.wavyBracketBelowClearance + height / 2;
+    if (markInk) {
+      // (the ink is from the layout draw, without the drop under a slur)
+      const drop: number = markInk.slurClearanceYShift / unitInPixels;
+      const centreAtMark: number = (markInk.top + markInk.bottom) / 2 + drop;
+      if (centre > centreAtMark) {
+        const trill: any = ((vfVibratoBracket.startNote as any).modifiers ?? []).find((modifier: any) =>
+          modifier?.type === "tr" && modifier.position === Vex.Flow.Modifier.Position.BELOW);
+        trill?.setYShift((trill.y_shift ?? 0) + (centre - centreAtMark) * unitInPixels);
+        skyBottomLine.updateBottomLineInRange(measureX + markInk.left, measureX + markInk.right,
+                                              markInk.bottom + drop + centre - centreAtMark);
+      }
+      centre = Math.max(centre, centreAtMark);
+    }
+    vfVibratoBracket.belowLine = centre;
+    skyBottomLine.updateBottomLineInRange(startX, stopX, centre + height / 2);
+  }
+
   /** The ink of a note's trill mark as the layout drew it (ornament.js layoutInk), in units relative to its stave's left
    *  edge and top line, or undefined. */
-  private trillMarkInk(note: Vex.Flow.StemmableNote):
+  private trillMarkInk(note: Vex.Flow.StemmableNote, position: number = Vex.Flow.Modifier.Position.ABOVE):
     { left: number, top: number, right: number, bottom: number, glyphTop: number, slurClearanceYShift: number, textLine: number } {
     for (const modifier of (note as any).modifiers ?? []) {
-      if (modifier?.type === "tr" && modifier.layoutInk && modifier.position === Vex.Flow.Modifier.Position.ABOVE) {
+      if (modifier?.type === "tr" && modifier.layoutInk && modifier.position === position) {
         const ink: any = modifier.layoutInk;
         return { left: ink.left / unitInPixels, top: ink.top / unitInPixels, right: ink.right / unitInPixels, bottom: ink.bottom / unitInPixels,
           glyphTop: ink.glyphTop !== undefined ? ink.glyphTop / unitInPixels : undefined,
@@ -6424,6 +6482,23 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     return VexFlowMusicSheetCalculator.noteYOnStaffLine(end) < -0.25;
   }
 
+  /**
+   * Whether a slur between two staves, drawn as two pieces, runs over (under) the beam of its start note, which lies over
+   * (under) the notes of the end note's staff: the start note's stem goes through its own staff up to that beam. Its first piece
+   * then goes on the end note's staff from the start note on, over the beam as the one curve of the slur in one system does. On
+   * the start note's staff it ran between the staves, through the stems to the beam (Massenet, Méditation, piano m64-65).
+   */
+  private slurStartsAtOtherStaffsBeam(slur: Slur): boolean {
+    const startNote: Note = slur.StartNote;
+    const endStaff: Staff = slur.EndNote.ParentStaff;
+    const above: boolean = endStaff.idInMusicSheet < startNote.ParentStaff.idInMusicSheet;
+    return this.rules.SlurPlacementFromXML && slur.PlacementXml === (above ? PlacementEnum.Above : PlacementEnum.Below) &&
+      startNote.ParentVoiceEntry.WantedStemDirection === (above ? StemDirectionType.Up : StemDirectionType.Down) &&
+      !!startNote.NoteBeam?.Notes.some(note => note.ParentStaff === endStaff &&
+        startNote.getAbsoluteTimestamp().lt(note.getAbsoluteTimestamp()) &&
+        note.ParentVoiceEntry.WantedStemDirection === startNote.ParentVoiceEntry.WantedStemDirection);
+  }
+
   /** The note's y relative to its staff line's top line, in units (the layout's boxes). */
   private static noteYOnStaffLine(note: GraphicalNote): number {
     const line: BoundingBox = note.parentVoiceEntry?.parentStaffEntry?.parentMeasure?.ParentStaffLine?.PositionAndShape;
@@ -6466,6 +6541,9 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
    */
   private crossStaffSlurSplitMeasureIndex(slur: Slur): number {
     const startIndex: number = slur.StartNote.SourceMeasure.measureListIndex;
+    if (this.slurStartsAtOtherStaffsBeam(slur)) {
+      return startIndex - 1; // no start piece on the start note's staff
+    }
     const endIndex: number = slur.EndNote.SourceMeasure.measureListIndex;
     if (this.slurRunsBetweenStaves(slur)) {
       const startLine: StaffLine = this.rules.GNote(slur.StartNote)?.parentVoiceEntry?.parentStaffEntry?.parentMeasure?.ParentStaffLine;
@@ -6679,6 +6757,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
               }
               const endPiece: GraphicalSlur = new GraphicalSlur(endPieces[pieceIndex].slur, this.rules);
               endPiece.isCrossStaffPiece = true;
+              endPiece.fromStartNote = this.slurStartsAtOtherStaffsBeam(endPieces[pieceIndex].slur);
               endPiece.pieceSide = crossStaffPieceSide.get(endPieces[pieceIndex].slur);
               staffLine.addSlurToStaffline(endPiece);
               openGraphicalSlurs.push(endPiece);
@@ -6708,8 +6787,9 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
                     if (this.isInHiddenVoice(slur.StartNote) || this.isInHiddenVoice(slur.EndNote)) {
                       continue;
                     }
-                    // add new VexFlowSlur to List
-                    if (slur.StartNote === graphicalNote.sourceNote) {
+                    // add new VexFlowSlur to List (but for one whose first piece is on the end note's staff)
+                    if (slur.StartNote === graphicalNote.sourceNote &&
+                        !(crossStaffSplitAfter.has(slur) && this.slurStartsAtOtherStaffsBeam(slur))) {
                       // TODO the following seems to have been intended to prevent unnecessary slurs that overlap ties,
                       //   but it simply leads to correct slurs being left out where the tie end note is the slur start note.
                       //   visual regression tests simply show valid slurs being left out in 4 samples.
@@ -6784,6 +6864,10 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
 
               //add the present Staffentry to all open slurs that don't contain this Staffentry already
               for (const gSlur of openGraphicalSlurs) {
+                if (gSlur.fromStartNote &&
+                    graphicalStaffEntry.getAbsoluteTimestamp().lt(gSlur.slur.StartNote.getAbsoluteTimestamp())) {
+                  continue;
+                }
                 if (gSlur.staffEntries.indexOf(graphicalStaffEntry) === -1) {
                   gSlur.staffEntries.push(graphicalStaffEntry);
                 }

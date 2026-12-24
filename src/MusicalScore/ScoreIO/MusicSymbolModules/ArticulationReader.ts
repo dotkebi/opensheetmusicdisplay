@@ -397,10 +397,10 @@ export class ArticulationReader {
           const placementAttr: Attr = node.attribute("placement");
           if (placementAttr) {
             const placementString: string = placementAttr.value;
-            // a wavy line is always drawn above the staff: an ornament that starts one stays above with it
-            const startsWavyLine: boolean = ornamentsNode.elements("wavy-line").some(
-              (wavyLine: IXmlElement) => wavyLine.attribute("type")?.value === "start");
-            if (placementString === "below" && !startsWavyLine) {
+            // a wavy line is drawn above the staff unless it is written below: an ornament that starts one stays with it
+            const startsWavyLineAbove: boolean = ornamentsNode.elements("wavy-line").some(
+              (wavyLine: IXmlElement) => wavyLine.attribute("type")?.value === "start" && wavyLine.attribute("placement")?.value !== "below");
+            if (placementString === "below" && !startsWavyLineAbove) {
               ornament.placement = PlacementEnum.Below;
             }
           }
@@ -452,6 +452,15 @@ export class ArticulationReader {
           ornament.LevelEnclosure = "parentheses";
         }
         // add this to currentVoiceEntry
+        const chordOrnament: OrnamentContainer = currentVoiceEntry.OrnamentContainer;
+        if (chordOrnament && chordOrnament.placement !== ornament.placement) { // on two notes of a chord, above and below
+          const [above, below]: OrnamentContainer[] =
+            ornament.placement === PlacementEnum.Below ? [chordOrnament, ornament] : [ornament, chordOrnament];
+          above.OtherSide = below;
+          currentVoiceEntry.OrnamentContainer = above;
+          return;
+        }
+        ornament.OtherSide = chordOrnament?.OtherSide;
         currentVoiceEntry.OrnamentContainer = ornament;
       }
     }
