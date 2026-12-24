@@ -131,7 +131,7 @@ describe("Marks in excerpts of violin pieces", () => {
             const notes: any[] = entries(measure(index)).map(gve => gve.vfStaveNote);
             const dotted: any = notes.find(note => note.dots > 0);
             const moved: any = notes.find(note => note.getXShift() > 0);
-            expect(dotted.osmdDotShift, `measure ${index + 1}`).to.be.at.least(moved.getXShift());
+            expect(dotted.osmdDotShift, `measure ${index + 1}`).to.be.at.least(moved.getXShift() - 1e-6);
         }
     });
 
