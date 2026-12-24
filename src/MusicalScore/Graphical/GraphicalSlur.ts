@@ -2390,6 +2390,12 @@ export class GraphicalSlur extends GraphicalCurve {
                     ink.left <= headX && headX <= ink.right &&
                     ink.tuplet.getNotes().includes(vfnote)) {
                     distance = Math.max(distance, above ? -ink.top : ink.bottom);
+                    if (ink.bracketed) {
+                        // and past the bracket's end on the slur's way: a slur falling steeply from the second note of a bracketed
+                        //   triplet ran into it, which moved the bracket over the slur, both far above the notes (Reger, Suite
+                        //   Op. 131d No. 3 I m17)
+                        this.articulationCorners.push(new PointF2D(isStart ? ink.right : ink.left, above ? ink.top : ink.bottom));
+                    }
                 }
             }
         }

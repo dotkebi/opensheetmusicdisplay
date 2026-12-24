@@ -5478,10 +5478,12 @@ export abstract class MusicSheetCalculator {
                                                                         staffLine,
                                                                         staffLine.isPartOfMultiStaffInstrument(),
                                                                         firstVisibleMeasureX);
-            // at its own staff, a time only the other staff of its instrument has a note at: that note's x, as for other words
+            // a time only another staff of its instrument has a note at: that note's x, as for other words
             //   (the interpolation from the staff's entry in the measure before put the piano's "a tempo" in the middle of the
-            //   measure: Fauré, Élégie Op. 24 m30, the first 32nd of the upper staff's voice written on the lower one)
-            const otherStaffX: number = onOwnStaff ? this.otherStaffSameTimeX(measures, verticalIndex, absoluteTimestamp) : undefined;
+            //   measure: Fauré, Élégie Op. 24 m30, the first 32nd of the upper staff's voice written on the lower one;
+            //   in the full score at the piano's own staff, in the piano part above the system)
+            const otherStaffX: number = measures[verticalIndex]?.ParentStaffLine === staffLine ?
+                this.otherStaffSameTimeX(measures, verticalIndex, absoluteTimestamp) : undefined;
             if (otherStaffX !== undefined) {
                 relative = new PointF2D(otherStaffX, relative.y);
             }

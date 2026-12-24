@@ -14,6 +14,7 @@ import {InstantaneousTempoExpression, MetronomeNote, MetronomeNoteGroup, Metrono
 import {MoodExpression} from "../../VoiceData/Expressions/MoodExpression";
 import {UnknownExpression} from "../../VoiceData/Expressions/UnknownExpression";
 import {AbstractExpression, PlacementEnum} from "../../VoiceData/Expressions/AbstractExpression";
+import {AbstractTempoExpression} from "../../VoiceData/Expressions/AbstractTempoExpression";
 import {TextAlignmentEnum} from "../../../Common/Enums/TextAlignment";
 import {ITextTranslation} from "../../Interfaces/ITextTranslation";
 import { log } from "../../../Common/Logging";
@@ -2080,7 +2081,9 @@ export class ExpressionReader {
         const last: {word: WordExpressionPosition, measureIndex: number} = this.lastWordExpressions.get(placement);
         const expression: AbstractExpression = last?.word.expression;
         const isGradual: boolean = expression instanceof ContinuousDynamicExpression || expression instanceof ContinuousTempoExpression ||
-            expression instanceof UnknownExpression && ExpressionReader.gradualWords.test(expression.Label); // "poco a poco sempre rit."
+            // "poco a poco sempre rit.", read as a tempo word or as other words
+            (expression instanceof AbstractTempoExpression || expression instanceof UnknownExpression) &&
+                ExpressionReader.gradualWords.test(expression.Label);
         return last && this.dashesMeasureIndex - last.measureIndex <= (isGradual ? 2 : 1) ? expression : undefined;
     }
 
