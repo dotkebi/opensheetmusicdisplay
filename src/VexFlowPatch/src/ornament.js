@@ -115,6 +115,9 @@ export class Ornament extends Modifier {
   //   (see setStackedOrnament())
   static get STACKED_ORNAMENT_GAP() { return 0.2; }
 
+  // VexFlowPatch: between the heads and a delayed ornament under them, in staff spaces (see getBetweenVoicesTop())
+  static get DELAYED_HEAD_GAP() { return 0.3; }
+
   // ## Static Methods
   // Arrange ornaments inside `ModifierContext`
   static format(ornaments, state) {
@@ -222,6 +225,34 @@ export class Ornament extends Modifier {
   getStackedOrnamentHeight() {
     if (!this.stackedGlyph || this.delayed) return 0;
     return this.stackedGlyph.getMetrics().height + this.getStackedOrnamentGap();
+  }
+
+  // VexFlowPatch: the bottom of the heads of the note and of the next one of its voice, for a delayed ornament under the
+  //   upper of two voices on the staff, else undefined. Such a sign is between the two notes, over the other voice: below
+  //   the staff it was read as the lower voice's (Vieuxtemps, Capriccio Op. 55 m7, the turn after G4 over a G3).
+  //   As osmd-dart (VexFlowAboveOrnament).
+  getBetweenVoicesTop() {
+    const note = this.note;
+    const stave = note.getStave();
+    if (!this.delayed || note.getCategory() !== 'stavenotes' || note.getStemDirection() !== StaveNote.STEM_UP) {
+      return undefined;
+    }
+    const tickContext = note.getTickContext();
+    const lowestLine = n => Math.min(...n.getKeyProps().map(key => key.line));
+    const overOtherVoice = (tickContext ? tickContext.getTickables() : []).some(other =>
+      other !== note && other instanceof StaveNote && !other.isRest() && other.getStave() === stave &&
+      other.getStemDirection() === StaveNote.STEM_DOWN && lowestLine(other) < lowestLine(note));
+    if (!overOtherVoice) {
+      return undefined;
+    }
+    const tickables = note.getVoice ? note.getVoice().getTickables() : [];
+    const next = tickables[tickables.indexOf(note) + 1];
+    const notes = [note];
+    if (next instanceof StaveNote && !next.isRest() && next.getStave() === stave) {
+      notes.push(next);
+    }
+    // (the next note's ys are still those of the previous draw, see getRenderXY())
+    return Math.max(...notes.map(n => stave.getYForNote(lowestLine(n)))) + stave.getSpacingBetweenLines() / 2;
   }
 
   // Set whether the ornament is to be delayed
@@ -453,6 +484,10 @@ export class Ornament extends Modifier {
       }
       const height = this.glyph.getMetrics().height + this.getAccidentalsHeight() + this.getStackedOrnamentHeight();
       glyphY = Math.max(stave.getYForBottomText(this.text_line), bottomBaseY + spacing * this.text_line) + height;
+      const headsBottom = this.getBetweenVoicesTop();
+      if (headsBottom !== undefined) {
+        glyphY = headsBottom + spacing * (Ornament.DELAYED_HEAD_GAP + this.text_line) + height;
+      }
     }
     if (this.position === Modifier.Position.ABOVE && !this.delayed) {
       // VexFlowPatch: keep the ornament over another voice's up stem that runs through it on this staff at this time.

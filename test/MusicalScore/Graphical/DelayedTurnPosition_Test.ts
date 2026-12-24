@@ -1,6 +1,7 @@
 import { expect } from "vitest";
 import { TestUtils } from "../../Util/TestUtils";
 import { OpenSheetMusicDisplay } from "../../../src/OpenSheetMusicDisplay/OpenSheetMusicDisplay";
+import { VexFlowVoiceEntry } from "../../../src/MusicalScore/Graphical/VexFlow/VexFlowVoiceEntry";
 import { VexFlowMeasure } from "../../../src/MusicalScore/Graphical/VexFlow/VexFlowMeasure";
 
 /**
@@ -50,5 +51,43 @@ describe("Delayed turn position", () => {
 
     it("goes halfway to the next note of its own voice, past another voice's note", () => {
         expect(fraction(2)).to.be.within(0.45, 0.55);
+    });
+});
+
+/**
+ * A delayed turn under the upper of two voices is between its note and the next one, over the lower voice (Vieuxtemps,
+ * Capriccio Op. 55 m7): below the staff it was read as the lower voice's. In a staff of one voice it stays below the
+ * staff. As osmd-dart's delayed_turn_below_test.dart.
+ */
+describe("Delayed turn below its note", () => {
+    let container: HTMLElement;
+    let osmd: OpenSheetMusicDisplay;
+    beforeEach(async () => {
+        container = TestUtils.getDivElement(document);
+        osmd = TestUtils.createOpenSheetMusicDisplay(container);
+        await osmd.load(TestUtils.getScore("test_delayed_turn_below_two_voices.musicxml"));
+        osmd.render();
+    });
+    afterEach(() => {
+        osmd.clear();
+        container.remove();
+    });
+
+    /** The turn's top and bottom (with its sharp) in staff spaces under the staff's top line. */
+    function ink(measureIndex: number): { top: number, bottom: number } {
+        const measure: VexFlowMeasure = osmd.GraphicSheet.MeasureList[measureIndex][0] as VexFlowMeasure;
+        const note: any = (measure.staffEntries[0].graphicalVoiceEntries[0] as VexFlowVoiceEntry).vfStaveNote;
+        const layoutInk: any = note.getModifiers().find((modifier: any) => modifier.getCategory() === "ornaments").layoutInk;
+        return { top: layoutInk.top / 10, bottom: layoutInk.bottom / 10 };
+    }
+
+    it("is right under the heads of the upper voice when there is a lower one", () => {
+        // the heads of G4 (half a space over the staff in the alto clef) end at the top line
+        expect(ink(0).top).to.be.within(0, 1);
+        expect(ink(0).bottom).to.be.lessThan(4.5);
+    });
+
+    it("is below the staff in a staff of one voice", () => {
+        expect(ink(1).top).to.be.greaterThan(4);
     });
 });

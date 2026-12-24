@@ -19,7 +19,8 @@ import { SourceMeasure } from "../../../src/MusicalScore/VoiceData/SourceMeasure
  * beat 4, voice 1 read first (Du bist wie eine Blume m19); (4) m7->m8 C5 start, C5 start (stop left out), C5 stop;
  * (5) m9->m10 voice 2 F4 -> voice 1 F4 stop+start (read first) -> F4; (6) m11 B4 tied through two chords, the second
  * chord's Bb4 tied from the first (Basie, Straight Ahead m87); (7) m12 a whole E5 tied to the grace E5 after it (an
- * after-grace, at the same timestamp in the model).
+ * after-grace, at the same timestamp in the model); (8) m13->m14 a C5 tied from voice 1 through voice 2 back to voice 1,
+ * whose later stop is read first (Joachim, Hebräische Melodien Op. 9 III m3-4).
  */
 describe("Tie pairing, voice first", () => {
     let container: HTMLElement;
@@ -121,5 +122,10 @@ describe("Tie pairing, voice first", () => {
         const main: Note = notes.find(n => !n.ParentVoiceEntry.IsGrace);
         const grace: Note = notes.find(n => n.ParentVoiceEntry.IsGrace);
         expect(ids(main.NoteTie?.Notes)).to.deep.equal(ids([main, grace]));
+    });
+
+    it("(8) a stop after a gap leaves the tie to the voice in between", () => {
+        const notes: Note[] = [note(13, 1, 0), note(14, 2, 0), note(14, 1, 0.5)];
+        expect(ids(notes[0].NoteTie?.Notes)).to.deep.equal(ids(notes));
     });
 });

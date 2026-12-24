@@ -1250,7 +1250,9 @@ export class MusicSystemBuilder {
             endingBarStyle === SystemLinesEnum.Bold ||
             endingBarStyle === SystemLinesEnum.DoubleBold ||
             endingBarStyle === SystemLinesEnum.None;
-        if (this.nextMeasureHasKeyInstructionChange() && !keepEndingBarStyle) {
+        // (not where another staff already changed to the new key inside this measure: the file's barline is drawn)
+        const nextSourceMeasure: SourceMeasure = this.measureList[this.measureListIndex + 1]?.[0]?.parentSourceMeasure;
+        if (this.nextMeasureHasKeyInstructionChange() && !keepEndingBarStyle && !sourceMeasure?.changesKeyBefore(nextSourceMeasure)) {
         //if (this.nextMeasureHasKeyInstructionChange() || this.thisMeasureEndsWordRepetition() || this.nextMeasureBeginsWordRepetition()) {
         //  previously, we forced a double thin barline for places like "to coda" end of measure, even if it there's no double thin barline in the xml
             return SystemLinesEnum.DoubleThin;

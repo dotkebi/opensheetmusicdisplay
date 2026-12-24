@@ -181,7 +181,8 @@ export class VexFlowConverter {
                 }
             } else {
                 if (isTuplet) {
-                    return ["64"];
+                    // a 128th in a tuplet is shorter than 1/128 (e.g. 18 in the time of 16), and has five beams, not four
+                    return [dur > 0.0078125 ? "64" : "128"];
                 } else {
                     durations.push("128");
                     remainingFraction.Sub(new Fraction(1, 128));
