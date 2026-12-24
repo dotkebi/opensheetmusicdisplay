@@ -29,8 +29,11 @@ export class AlignmentManager {
         //   aligned with the wedge, the wedge was squeezed to a stub before or after it (Cesti, Intorno all'idol mio, Piano m49:
         //   the p near the end of the dim. wedge, overlapping it; it was left out only while overlapping boxes weren't neighbours).
         //   Same as osmd-dart.
+        // A soft accent ("<>") belongs to its note, at the staff's side of the dynamics: aligned with a word at its note it was moved
+        //   onto the word (Schumann, Op. 70, piano m43: the lower <> onto "cresc."), and it was squeezed like a wedge.
         const expressions: AbstractGraphicalExpression[] = this.parentStaffline.AbstractExpressions.filter(e =>
-            !(e instanceof GraphicalInstantaneousDynamicExpression && e.InsideWedge));
+            !(e instanceof GraphicalInstantaneousDynamicExpression && e.InsideWedge) &&
+            !(e instanceof GraphicalContinuousDynamicExpression && e.IsSoftAccent));
         for (let aeIdx: number = 0; aeIdx < expressions.length - 1; aeIdx++) {
             const currentExpression: AbstractGraphicalExpression = expressions[aeIdx];
             const nextExpression: AbstractGraphicalExpression = expressions[aeIdx + 1];
