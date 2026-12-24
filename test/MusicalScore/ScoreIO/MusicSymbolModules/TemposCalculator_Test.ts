@@ -1,3 +1,4 @@
+import { InstantaneousTempoExpression } from "../../../../src/MusicalScore/VoiceData/Expressions/InstantaneousTempoExpression";
 import { expect } from "vitest";
 import { OpenSheetMusicDisplay } from "../../../../src/OpenSheetMusicDisplay/OpenSheetMusicDisplay";
 import { TestUtils } from "../../../Util/TestUtils";
@@ -115,20 +116,20 @@ describe("Tempo state", (): void => {
         expect(quarter.bpms).to.deep.equal([96, 96]);
     });
 
-    function words(text: string, sound: string = ""): string {
+    function tempoWords(text: string, sound: string = ""): string {
         return `<direction placement="above"><direction-type><words font-style="italic">${text}</words></direction-type>${sound}</direction>`;
     }
 
     // same cases as osmd-dart test/punctuated_tempo_words_test.dart
     it("plays tempo words with punctuation after them, and still draws them as plain words", async (): Promise<void> => {
         const cases: [string, string, number[]][] = [
-            [words("Lento."), "", [48, 48]],
-            [metronome("quarter", false, 120), words("Allegro,"), [120, 130]],
-            [words("Presto.") + words("Presto."), words("a tempo."), [184, 184]],
-            [metronome("quarter", false, 96) + words("Presto."), "", [96, 96]], // the metronome mark gives the tempo
-            [words("Lento.", "<sound tempo=\"40\"/>"), "", [40, 40]],
-            [metronome("quarter", false, 120), words("animato."), [120, 120]], // lower case: within a phrase
-            [metronome("quarter", false, 120), words("Tranquillo."), [120, 120]], // no tempo of its own
+            [tempoWords("Lento."), "", [48, 48]],
+            [metronome("quarter", false, 120), tempoWords("Allegro,"), [120, 130]],
+            [tempoWords("Presto.") + tempoWords("Presto."), tempoWords("a tempo."), [184, 184]],
+            [metronome("quarter", false, 96) + tempoWords("Presto."), "", [96, 96]], // the metronome mark gives the tempo
+            [tempoWords("Lento.", "<sound tempo=\"40\"/>"), "", [40, 40]],
+            [metronome("quarter", false, 120), tempoWords("animato."), [120, 120]], // lower case: within a phrase
+            [metronome("quarter", false, 120), tempoWords("Tranquillo."), [120, 120]], // no tempo of its own
         ];
         for (const [first, second, expected] of cases) {
             const { bpms, osmd } = await measureBpms(twoMeasures(4, 4, first, second));
@@ -138,17 +139,73 @@ describe("Tempo state", (): void => {
             // (words with a <sound tempo> are tempo words, as before)
             expect(drawnAsTempo).to.deep.equal(first.includes("<sound") ? ["Lento."] : []);
         }
-        const threeTempos: string = twoMeasures(4, 4, metronome("quarter", false, 120), words("Lento."))
-            .replace("</part>", `<measure number="3">${words("Tempo I.")}<note><rest measure="yes"/><duration>4</duration></note></measure></part>`);
+        const threeTempos: string = twoMeasures(4, 4, metronome("quarter", false, 120), tempoWords("Lento."))
+            .replace("</part>", `<measure number="3">${tempoWords("Tempo I.")}<note><rest measure="yes"/><duration>4</duration></note></measure></part>`);
         expect((await measureBpms(threeTempos)).bpms).to.deep.equal([120, 48, 120]);
     });
 
     it("keeps the tempo at \"vite\" after the start of a measure (Zigeunerweisen m23)", async (): Promise<void> => {
         const xml: (text: string) => string = text => twoMeasures(4, 4, metronome("quarter", false, 48), "").replace("</note></measure><measure",
-            `</note>${words(text)}<note><rest/><duration>1</duration><type>quarter</type></note></measure><measure`);
+            `</note>${tempoWords(text)}<note><rest/><duration>1</duration><type>quarter</type></note></measure><measure`);
         expect((await measureBpms(xml("vite"))).bpms).to.deep.equal([48, 48, 48]);
         expect((await measureBpms(xml("(pas trop vite)"))).bpms).to.deep.equal([48, 48, 48]);
         expect((await measureBpms(xml("Vite"))).bpms[1]).to.be.greaterThan(48);
-        expect((await measureBpms(twoMeasures(4, 4, metronome("quarter", false, 48), words("vite")))).bpms[1]).to.be.greaterThan(48);
+        expect((await measureBpms(twoMeasures(4, 4, metronome("quarter", false, 48), tempoWords("vite")))).bpms[1]).to.be.greaterThan(48);
+    });
+
+    // same cases as osmd-dart test/relative_tempo_words_test.dart
+    it("reads how much a comparing word changes the tempo", (): void => {
+        const cases: [string, number][] = [
+            ["più largo", 0.85], ["poco più lento", 0.85], ["Meno mosso; espressivo", 0.85], ["un poco meno mosso", 0.85], ["Un po’ meno mosso", 0.85],
+            ["Meno, quasi lento", 0.85], ["Un peu plus lent.", 0.85], ["Plus lent", 0.85], ["Langsamer.", 0.85], ["moins vite", 0.85],
+            ["VAR. 2 — Più lento", 0.85], ["Un poco meno Allegro", 0.85],
+            ["Molto meno", 0.7], ["molto meno mosso", 0.7], ["Beaucoup plus lent.", 0.7],
+            ["Più mosso agitato", 1.15], ["più vivo", 1.15], ["Più Allegro", 1.15], ["Piu mosso.", 1.15], ["Schneller.", 1.15], ["Plus vite", 1.15],
+            ["Etwas bewegter", 1.15], ["meno lento", 1.15], ["Molto più vivo", 1.3],
+        ];
+        for (const [text, factor] of cases) {
+            expect(InstantaneousTempoExpression.relativeTempoFactor(text), text).to.equal(factor);
+        }
+        for (const text of ["meno f", "meno", "un poco meno", "più", "più f", "più cresc.", "Più tranquillo", "più calmo", "Più sostenuto",
+            "Più animato", "poco a poco più mosso", "sempre più allegro", "nach und nach schneller",
+            "schneller", "Langsamer werdend", "schneller und schneller", "Lento",
+            "a tempo ma più lento che Tempo I.", "Più mosso (Moderato come primo)", "Più lento, quarter = 84", "più lentamente", "", undefined]) {
+            expect(InstantaneousTempoExpression.relativeTempoFactor(text), text).to.equal(undefined);
+        }
+    });
+
+    it("changes the tempo in force by a comparing word, and returns from it at \"a tempo\"", async (): Promise<void> => {
+        const play: (...directions: string[]) => Promise<number[]> = async (...directions) => {
+            const more: string = directions.slice(2).map((direction, index) => `<measure number="${index + 3}">${direction}` +
+                "<note><rest measure=\"yes\"/><duration>4</duration></note></measure>").join("");
+            const { bpms } = await measureBpms(twoMeasures(4, 4, directions[0], directions[1]).replace("</part>", more + "</part>"));
+            return bpms.map(bpm => Math.round(bpm * 1000) / 1000);
+        };
+        const start: string = metronome("quarter", false, 100);
+        expect(await play(start, tempoWords("più largo"), tempoWords("a tempo"))).to.deep.equal([100, 85, 100]);
+        expect(await play(start, tempoWords("Più mosso.") + tempoWords("Più mosso."), tempoWords("a tempo, con moto."))).to.deep.equal([100, 115, 100]);
+        expect(await play(start, tempoWords("Molto meno"), tempoWords("Molto più vivo"))).to.deep.equal([100, 70, 91]);
+        expect(await play(start, tempoWords("meno mosso"), tempoWords("meno f"))).to.deep.equal([100, 85, 85]);
+        // a metronome mark with the word gives the tempo, also to the next comparing word
+        expect(await play(start, tempoWords("Più lento") + metronome("quarter", false, 60), tempoWords("Più mosso"))).to.deep.equal([100, 60, 69]);
+        expect(await play(start, metronome("quarter", false, 60) + tempoWords("Più lento"), tempoWords("Più mosso"))).to.deep.equal([100, 60, 69]);
+        expect(await play(start, tempoWords("Più lento", "<sound tempo=\"70\"/>"), "")).to.deep.equal([100, 70, 70]);
+        // another part's copy a beat later doesn't slow down twice
+        const twice: string = tempoWords("Più lento") + "<note><rest/><duration>1</duration></note>" + tempoWords("Più lento");
+        expect((await play(start, twice, "")).slice(-1)).to.deep.equal([85]);
+        expect(await play(tempoWords("Andte religioso."), "")).to.deep.equal(await play(tempoWords("Andante"), ""));
+        // the same words again while they are in force change nothing; others add up
+        expect(await play(start, tempoWords("poco più lento."), tempoWords("poco più lento."), tempoWords("più largo"))).to.deep.equal([100, 85, 85, 72.25]);
+        // returns that are no tempo words of their own
+        expect(await play(start, tempoWords("poco più lento."), tempoWords("1º tempo."), tempoWords("poco più lento."), tempoWords("Tempo I°")))
+            .to.deep.equal([100, 85, 100, 85, 100]);
+        expect(await play(start, tempoWords("Più moto"), tempoWords("Più mosso"), tempoWords("[Tempo I]"))).to.deep.equal([100, 115, 132.25, 100]);
+        expect(await play(start, tempoWords("Più moto"), tempoWords("Più tranquillo"), tempoWords("Più mosso"), tempoWords("In tempo")))
+            .to.deep.equal([100, 115, 100, 115, 100]);
+        expect(await play(start, tempoWords("Più lento"), tempoWords("Più tranquillo"), tempoWords("Plus animé"))).to.deep.equal([100, 85, 85, 100]);
+        expect(await play(start, tempoWords("Più lento"), tempoWords("Più animato"))).to.deep.equal([100, 85, 112]); // read as Animato
+        expect(await play(start, tempoWords("Lento"), tempoWords("In tempo"), tempoWords("Tempo I°"))).to.deep.equal([100, 48, 48, 48]); // nothing to end
+        // no tempo before it: the word is the tempo of the piece, as before
+        expect((await play(tempoWords("Più lento"), ""))[0]).to.equal(48);
     });
 });

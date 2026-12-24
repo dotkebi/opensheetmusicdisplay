@@ -4,7 +4,7 @@ import { IAfterSheetReadingModule } from "../../Interfaces";
 import { MusicSheet } from "../../MusicSheet";
 import { PlacementEnum } from "../../VoiceData/Expressions/AbstractExpression";
 import { ContinuousTempoExpression } from "../../VoiceData/Expressions/ContinuousExpressions/ContinuousTempoExpression";
-import { ChangeSubType, InstantaneousTempoExpression, InstTempo, TempoType } from "../../VoiceData/Expressions/InstantaneousTempoExpression";
+import { ChangeSubType, InstantaneousTempoExpression, InstTempo, RelativeTempoWord, TempoType } from "../../VoiceData/Expressions/InstantaneousTempoExpression";
 import { MultiExpression } from "../../VoiceData/Expressions/MultiExpression";
 import { MultiTempoExpression } from "../../VoiceData/Expressions/MultiTempoExpression";
 import { SourceMeasure } from "../../VoiceData/SourceMeasure";
@@ -31,6 +31,9 @@ export class TemposCalculator implements IAfterSheetReadingModule {
     private static processTempoExpressions(musicSheet: MusicSheet | null): void {
         const AllExp: MultiTempoExpression[] = [];
         const returnWords: Map<MultiTempoExpression, ChangeSubType> = TemposCalculator.addPunctuatedTempoWords(musicSheet);
+        const relativeWords: Map<MultiTempoExpression, RelativeTempoWord> = TemposCalculator.findRelativeTempoWords(musicSheet, returnWords);
+        // the latest comparing word that changed the tempo, with the tempo right before it and before all in a row ("first")
+        let relative: { measure: SourceMeasure, factor: number, word: string, bpm: number, before: number, first: number };
         for (
             let sourceMeasureIndex: number = 0, sourceMeasures: SourceMeasure[] = musicSheet.SourceMeasures;
             sourceMeasureIndex < sourceMeasures.length; sourceMeasureIndex++
@@ -82,7 +85,30 @@ export class TemposCalculator implements IAfterSheetReadingModule {
                 default:
                     break;
             }
-            if (mte.InstantaneousTempo?.isPassingTempoWord() && !(mte.PlaybackTempoInBpm > 0)) {
+            const relativeWord: RelativeTempoWord = relativeWords.get(mte);
+            const isRelativeInForce: boolean = relative !== undefined && tempoBeforeTimestamp === relative.bpm;
+            if (relativeWord?.factor) {
+                const { factor, word }: RelativeTempoWord = relativeWord;
+                // The same words again while they are in force, or for another part a little later, don't change the tempo again.
+                if (!(isRelativeInForce && relative.word === word || relative?.measure === mte.SourceMeasureParent && relative.factor === factor)) {
+                    relative = { measure: mte.SourceMeasureParent, factor, word, bpm: tempoBeforeTimestamp * factor,
+                        before: tempoBeforeTimestamp, first: isRelativeInForce ? relative.first : tempoBeforeTimestamp };
+                }
+                mte.PlaybackTempoInBpm = relative.bpm;
+            } else if (relativeWord) {
+                const isEnded: boolean = isRelativeInForce && (relativeWord.returnsTo === "calmer" ? relative.bpm > relative.first :
+                    relativeWord.returnsTo === "livelier" ? relative.bpm < relative.first : true);
+                if (isEnded) {
+                    mte.PlaybackTempoInBpm = relativeWord.returnsTo === "before" ? aTempo : relative.first;
+                } else if (mte.EntriesList.length === 0) {
+                    const expressions: MultiTempoExpression[] = mte.SourceMeasureParent.TempoExpressions;
+                    expressions.splice(expressions.indexOf(mte), 1);
+                    continue;
+                }
+            }
+            // (a comparing word gets here with a metronome mark, which is before it in the list and gives the tempo)
+            if ((mte.InstantaneousTempo?.isPassingTempoWord() || mte.InstantaneousTempo?.TempoType === TempoType.inst &&
+                InstantaneousTempoExpression.relativeTempoFactor(mte.InstantaneousTempo.Label)) && !(mte.PlaybackTempoInBpm > 0)) {
                 mte.InstantaneousTempo.TempoInBpm = previousTempo;
             }
             if (previousMte === null || mte.AbsoluteTimestamp !== previousMte.AbsoluteTimestamp) {
@@ -142,7 +168,9 @@ export class TemposCalculator implements IAfterSheetReadingModule {
                 // "a tempo" returns to the tempo before the latest temporary change: before its timestamp, so also before
                 //   a metronome mark given with it (e.g. piu mosso with a BPM). At the start, a temporary-looking word gives
                 //   the tempo of the piece (e.g. Poco allegretto). "a tempo" itself keeps the tempo to return to.
-                if (TemposCalculator.isTemporaryChange(mte) && !isAtStart) {
+                if (relativeWord?.factor) {
+                    aTempo = relative.before;
+                } else if (TemposCalculator.isTemporaryChange(mte) && !isAtStart && !(relativeWord && mte.PlaybackTempoInBpm > 0)) {
                     aTempo = tempoBeforeTimestamp;
                 } else if (mte.InstantaneousTempo?.ChangeSubType !== ChangeSubType.atempo) {
                     aTempo = previousTempo;
@@ -280,6 +308,48 @@ export class TemposCalculator implements IAfterSheetReadingModule {
             }
         }
         return returnWords;
+    }
+
+    /** The expressions whose words only compare with the tempo in force ("più lento", "Molto meno") or end such a change, see
+     *  InstantaneousTempoExpression.relativeTempoWord(). Playback takes the tempo from this, the drawing doesn't change: words
+     *  that are no tempo expression get one without entries. Not at the start of the piece, nor where the score gives a tempo
+     *  at that moment.
+     */
+    private static findRelativeTempoWords(musicSheet: MusicSheet,
+                                          returnWords: Map<MultiTempoExpression, ChangeSubType>): Map<MultiTempoExpression, RelativeTempoWord> {
+        const words: Map<MultiTempoExpression, RelativeTempoWord> = new Map();
+        const givesTempo: (tempo: InstantaneousTempoExpression) => boolean = tempo => tempo?.isMetronomeMark ||
+            tempo?.TempoType === TempoType.change && tempo.ChangeSubType !== ChangeSubType.none ||
+            tempo?.TempoType === TempoType.inst && !InstantaneousTempoExpression.relativeTempoFactor(tempo.Label);
+        for (const measure of musicSheet.SourceMeasures) {
+            const wordsHere: [Fraction, RelativeTempoWord, MultiTempoExpression][] = [];
+            for (const tempo of measure.TempoExpressions) {
+                for (const entry of tempo.EntriesList) {
+                    wordsHere.push([tempo.Timestamp, InstantaneousTempoExpression.relativeTempoWord(entry.label), tempo]);
+                }
+            }
+            for (const multiExpression of [].concat(...measure.StaffLinkedExpressions) as MultiExpression[]) {
+                for (const unknown of multiExpression.UnknownList) {
+                    wordsHere.push([multiExpression.Timestamp, InstantaneousTempoExpression.relativeTempoWord(unknown.Label), undefined]);
+                }
+            }
+            // (a comparison before a return at the same moment)
+            wordsHere.sort((a, b) => (a[1]?.factor ? 0 : 1) - (b[1]?.factor ? 0 : 1));
+            for (const [timestamp, word, expression] of wordsHere) {
+                const sameMoment: MultiTempoExpression[] = measure.TempoExpressions.filter(other => other.Timestamp.Equals(timestamp));
+                if (!word || Fraction.plus(measure.AbsoluteTimestamp, timestamp).RealValue === 0 ||
+                    sameMoment.some(other => words.has(other) ? !expression || !word.factor : other.PlaybackTempoInBpm > 0 ||
+                        returnWords.has(other) || givesTempo(other.InstantaneousTempo))) {
+                    continue;
+                }
+                const tempo: MultiTempoExpression = expression ?? new MultiTempoExpression(measure, timestamp.clone());
+                if (!expression) {
+                    measure.TempoExpressions.push(tempo);
+                }
+                words.set(tempo, word);
+            }
+        }
+        return words;
     }
 
     /** Whether the expression changes the tempo in force for a while, so that "a tempo" returns to the tempo before it:

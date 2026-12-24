@@ -362,17 +362,74 @@ export class InstantaneousTempoExpression extends AbstractTempoExpression {
     /** The tempo word a text consists of when only the punctuation after it keeps isInputStringInstantaneousTempo() from
      *  reading it: "Lento." and "a tempo," give "Lento" and "a tempo". Undefined otherwise. Such a text is drawn as plain
      *  words (tempo words are bold and go above the system), but playback follows it, see TemposCalculator.
-     *  Not a main tempo word in lower case ("animato." within a phrase). Same rule as osmd-dart. */
+     *  Not a main tempo word in lower case ("animato." within a phrase). Also "a tempo" before a comma ("a tempo, con moto.")
+     *  and the abbreviation "Andte". Same rule as osmd-dart. */
     public static punctuatedTempoWord(inputString: string): string {
         const text: string = (inputString ?? "").split(/[\r\n]+/)[0].trim();
-        const word: string = text.replace(/[\s.,:;]+$/, "");
-        if (!word || word === text || InstantaneousTempoExpression.isInputStringInstantaneousTempo(text) ||
+        if (/^a tempo\s*[,;:]/i.test(text)) { // "a tempo, con moto."
+            return "a tempo";
+        }
+        const word: string = text.replace(/[\s.,:;]+$/, "").replace(/^And(?:an)?te\.?(?=\s|$)/, "Andante"); // "Andte religioso."
+        if (!word || word === text || InstantaneousTempoExpression.relativeTempoFactor(text) ||
+            InstantaneousTempoExpression.isInputStringInstantaneousTempo(text) ||
             !InstantaneousTempoExpression.isInputStringInstantaneousTempo(word)) {
             return undefined;
         }
         const isChangeWord: boolean = InstantaneousTempoExpression.isStringInStringList(
             InstantaneousTempoExpression.listInstantaneousTempoChangesGeneral, word);
         return isChangeWord || word[0] !== word[0].toLowerCase() ? word : undefined;
+    }
+
+    /** How a text that starts with a comparison changes the tempo in force: "più lento", "Meno mosso", "un peu plus lent" and
+     *  "Langsamer" to 0.85 of it ("Molto meno": 0.7), "Più mosso", "più vivo" and "Schneller" to 1.15 ("Molto più vivo": 1.3).
+     *  Such a word is no tempo of its own: "più largo" isn't Largo. A lone "Meno" or "Schneller" only with a capital letter: "meno f",
+     *  and "schneller" is also the end of a "nach und nach schneller" written over several measures.
+     *  Undefined for other texts, for gradual changes ("poco a poco più mosso", "sempre più", "nach und nach schneller"),
+     *  comparisons with something else than the tempo in force ("più lento che la prima volta") and a text that gives the
+     *  tempo itself ("Più mosso (Moderato come primo)", "Più lento, quarter = 84"). Same rule as osmd-dart. */
+    public static relativeTempoFactor(inputString: string): number {
+        return InstantaneousTempoExpression.relativeTempoWord(inputString)?.factor;
+    }
+
+    /** relativeTempoFactor() with the comparing words themselves ("più largo" of "più largo sempre"), or, for a text that ends
+     *  such a change, what it returns to: the first tempo ("Tempo I°", "1º tempo."), the tempo as after "a tempo" ("In tempo"),
+     *  or the tempo before the change when it was a faster one ("calmer": "Più tranquillo") or a slower one ("livelier":
+     *  "Plus animé"), which have no share of their own. Same rule as osmd-dart. */
+    public static relativeTempoWord(inputString: string): RelativeTempoWord {
+        const original: string = (inputString ?? "").split(/[\r\n]+/)[0].replace(/\s+/g, " ").trim()
+            .replace(/^var(?:\.|iation)? ?\w+\.? ?[—–-] ?/i, "").replace(/^\[(.*)\]$/, "$1");
+        const isCapital: boolean = /^\p{Lu}/u.test(original);
+        const text: string = original.toLowerCase().replace(/[ùúü]/g, "u").replace(/’/g, "'");
+        const spaced: string = text.replace(/[º°.]/g, " ").replace(/\s+/g, " ").trim();
+        if (/^(?:a )?tempo (?:primo|[i1] ?(?:o|mo)?)(?![\p{L}\d])/u.test(spaced) ||
+            /^(?:primo|[i1] ?(?:o|mo|er)?|premier|erstes|im ersten) (?:tempo|mouv|zeitma)/.test(spaced)) {
+            return { returnsTo: "first" };
+        }
+        if (/^(?:(?:a|in|im|au|wieder im) (?:tempo|zeitma(?:ß|ss)|mouv(?:ement|t| t)?)(?!\p{L})|tempo$)/u.test(spaced)) {
+            return { returnsTo: "before" };
+        }
+        if (/[(=]|(^|[^\p{L}])(che|que|als|than|werden|werdend)(?!\p{L})|(\p{L}+er) und (immer |noch )?\3/u.test(text)) {
+            return undefined;
+        }
+        const degrees: string = "((?:(?:un|poco|po'|pochettino|pochissimo|ancora|molto|assai|peu|encore|beaucoup|bien|etwas|ein|wenig|noch|viel|" +
+            "a little|a bit|much) )*)";
+        const match: RegExpMatchArray = text.match(new RegExp("^(?:tempo )?" + degrees +
+            "(?:(piu|plus|meno|moins)(?: (?:(lento|largo|adagio|lent)|(mosso|vivo|vivace|allegro|presto|moto|vite|vif)))?" +
+            "|(langsamer|slower)|(schneller|bewegter|lebhafter|faster))(?!\\p{L})(.*)$", "u"));
+        const [, degree, comparison, slow, fast, slower, faster, rest]: string[] = match ?? [];
+        const isAlone: boolean = comparison ? !slow && !fast : !degree;
+        if (!match || isAlone && (!isCapital || comparison && (comparison !== "meno" || rest.startsWith(" ")))) {
+            const character: RegExpMatchArray = text.match(new RegExp("^" + degrees +
+                "(piu |plus )?(?:(tranquill|calm|sosten|moderat|ruhig|breit)|(animat|agitat|anim[eé]))", "u"));
+            if (!character || !isCapital && !character[2] && !/^(ruhiger|breiter)/.test(text)) {
+                return undefined;
+            }
+            return { returnsTo: character[3] ? "calmer" : "livelier" };
+        }
+        const isLess: boolean = comparison === "meno" || comparison === "moins";
+        const isSlower: boolean = !!slower || (!faster && (isLess ? !slow : !!slow));
+        const isMuch: boolean = /(molto|assai|beaucoup|bien|viel|much) /.test(degree);
+        return { factor: isSlower ? (isMuch ? 0.7 : 0.85) : (isMuch ? 1.3 : 1.15), word: text.slice(0, text.length - rest.length) };
     }
 
     /** Whether the words give no tempo for what follows but say how to play the few notes they stand at: the French adverb
@@ -690,4 +747,11 @@ export enum ChangeSubType {
     atempo,
     doppioMovimento,
     tempoprimo,
+}
+
+/** What InstantaneousTempoExpression.relativeTempoWord() reads: a share of the tempo in force, or a return to an earlier tempo. */
+export interface RelativeTempoWord {
+    factor?: number;
+    word?: string;
+    returnsTo?: "first" | "before" | "calmer" | "livelier";
 }
