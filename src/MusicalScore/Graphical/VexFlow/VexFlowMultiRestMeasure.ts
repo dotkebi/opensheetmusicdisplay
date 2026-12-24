@@ -48,6 +48,9 @@ export class VexFlowMultiRestMeasure extends VexFlowMeasure {
         this.multiRestElement = new VF.MultiMeasureRest(sourceMeasure.multipleRestMeasures, {
             // padding_right: padding_right, // this overwrites any padding/endX calculations in Vexflow. doesn't work well for end clefs
             // number_line: 3
+            // one measure of rest with its number (<multiple-rest>1): a whole rest under the 1, as printed, not the thick bar of
+            //   several measures (Beethoven, Cello Sonata Op. 69 II m54). Same as osmd-dart.
+            use_symbols: sourceMeasure.multipleRestMeasures === 1
         });
     }
 

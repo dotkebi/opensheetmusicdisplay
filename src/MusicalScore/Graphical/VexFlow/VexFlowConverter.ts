@@ -869,7 +869,7 @@ export class VexFlowConverter {
                 //   Note: this should not apply to most pickup measures, e.g. with an 8th pickup measure in a 3/4 time signature)
                 // const measureDuration: number = note.sourceNote.SourceMeasure.Duration.RealValue;
                 const isWholeMeasureRest: boolean = note.sourceNote.IsWholeMeasureRest ||
-                    baseNoteLength.RealValue === note.sourceNote.SourceMeasure.ActiveTimeSignature.RealValue;
+                    note.sourceNote.SourceMeasure.isWholeMeasureLength(baseNoteLength, note.sourceNote);
                 if (isWholeMeasureRest) {
                     keys = ["d/5"];
                     if (gve.parentStaffEntry.parentMeasure.ParentStaff.StafflineCount <= 2) {

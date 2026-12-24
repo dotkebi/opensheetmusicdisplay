@@ -439,6 +439,9 @@ export class CrossStaffCurve {
         this.placement = below ? PlacementEnum.Below : PlacementEnum.Above;
         gSlur.placement = this.placement;
         this.segments = best.segments;
+        if (gSlur.toSystemEnd) {
+            this.extendTo(geometry.origin(this.endLine).x + this.endLine.PositionAndShape.Size.width);
+        }
         this.followsHull = best.hull;
         this.unclearedObstacles = best.uncleared;
         gSlur.bezierStartPt = this.segments[0][0];
@@ -446,6 +449,17 @@ export class CrossStaffCurve {
         gSlur.bezierEndControlPt = this.segments[this.segments.length - 1][2];
         gSlur.bezierEndPt = this.segments[this.segments.length - 1][3];
         return true;
+    }
+
+    /** Stretches the curve's last segment to end at x instead of its end left of it. */
+    private extendTo(x: number): void {
+        const last: Segment = this.segments[this.segments.length - 1];
+        const from: number = last[0].x;
+        if (last[3].x >= x || last[3].x - from < 0.1) {
+            return;
+        }
+        const factor: number = (x - from) / (last[3].x - from);
+        this.segments[this.segments.length - 1] = last.map(p => new PointF2D(from + (p.x - from) * factor, p.y)) as Segment;
     }
 
     /** One arch clear of notes over (under, below) them, from beside the start's notehead on its other side to the end; undefined

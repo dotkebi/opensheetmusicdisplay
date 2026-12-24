@@ -231,6 +231,7 @@ export abstract class MusicSheetCalculator {
                 for (const staffEntry of container.StaffEntries) {
                     for (const voiceEntry of staffEntry?.VoiceEntries ?? []) {
                         voiceEntry.WantedStemDirection = StemDirectionType.Undefined;
+                        CrossStaffChord.placeSlurs(voiceEntry);
                     }
                 }
             }
@@ -2802,7 +2803,9 @@ export abstract class MusicSheetCalculator {
      *  A stop at the end of the end measure (MusicXML: after its last note) is the time of the next measure's first note.
      *  When the next measure starts a later system, that note's x belongs to the later system, which ended the line
      *  near the start of staffLine and dropped it as too short (Myrthen 17 m29-31 "ritard. - - -", m31 the last
-     *  measure of its system): the line ends at the end of staffLine then. */
+     *  measure of its system): the line ends at the end of staffLine then. Else it ends at the barline: up to the next
+     *  measure's first note it seemed to go on in that measure, by half of it at a whole-measure rest (Rachmaninoff, Cello
+     *  Sonata Op. 19 I m213, IV m136). Same as osmd-dart. */
     private expressionDashesEndX(expression: AbstractExpression, staffLine: StaffLine, staffIndex: number): number {
         const endMeasure: SourceMeasure = expression?.DashesEndMeasure;
         if (!endMeasure || !expression.DashesEndTimestamp || staffLine.Measures.length === 0) {
@@ -2818,8 +2821,8 @@ export abstract class MusicSheetCalculator {
             this.graphicalMusicSheet.MeasureList[endMeasureIndex + 1]?.[staffIndex]?.ParentStaffLine !== staffLine) {
             return staffLineEndX;
         }
-        if (expression.DashesWithoutText && expression.DashesEndTimestamp.RealValue >= endMeasure.Duration.RealValue) {
-            // a bracket without a word to the end of its measure ends at the barline, its hook not after it
+        if (expression.DashesEndTimestamp.RealValue >= endMeasure.Duration.RealValue) {
+            // (a bracket's hook is not after the barline either)
             const measure: GraphicalMeasure = this.graphicalMusicSheet.MeasureList[endMeasureIndex][staffIndex];
             return measure.PositionAndShape.RelativePosition.x + measure.PositionAndShape.Size.width;
         }
@@ -4409,9 +4412,10 @@ export abstract class MusicSheetCalculator {
 
     /**
      * The x of the stop (in the measure's source measure) in score time, if a note of the measure's staff is held through it, or
-     * the staff has only a whole-measure rest there (onlyWholeMeasureRest()): see systemTimeX(). Undefined for a stop at the start
-     * or the end of the measure, or one inside a rest of a staff with other notes or rests in the measure (it keeps the end of the
-     * measure, or goes to the next entry of the staff). Same as osmd-dart.
+     * the staff has only a whole-measure rest there (onlyWholeMeasureRest()), or nothing at all at the stop (its notes cross to
+     * the other staff; staffIsEmptyAt()): see systemTimeX(). Undefined for a stop at the start or the end of the measure, or one
+     * inside a rest of a staff with other notes or rests in the measure (it keeps the end of the measure, or goes to the next
+     * entry of the staff). Same as osmd-dart.
      */
     protected heldNoteStopX(measure: GraphicalMeasure, stop: Fraction, endOfMeasure: number): number {
         const sourceMeasure: SourceMeasure = measure.parentSourceMeasure;
@@ -4422,10 +4426,31 @@ export abstract class MusicSheetCalculator {
             se.graphicalVoiceEntries.some(gve => !gve.parentVoiceEntry.IsGrace &&
                 gve.parentVoiceEntry.Notes.some(note => !note.isRest() &&
                     Fraction.plus(se.relInMeasureTimestamp, note.Length).gt(stop))));
-        if (!held && !this.onlyWholeMeasureRest(measure)) {
+        if (!held && !this.onlyWholeMeasureRest(measure) && !this.staffIsEmptyAt(measure, stop)) {
             return undefined;
         }
         return this.systemTimeX(measure, stop, endOfMeasure);
+    }
+
+    /** Whether the measure's staff has neither a note nor a rest just before the time (in its source measure), after an earlier
+     *  one: the voice went on in the other staff of the instrument. Same as osmd-dart. */
+    protected staffIsEmptyAt(measure: GraphicalMeasure, time: Fraction): boolean {
+        let anyBefore: boolean = false;
+        for (const se of measure.staffEntries) {
+            if (!se.relInMeasureTimestamp.lt(time)) {
+                continue;
+            }
+            for (const gve of se.graphicalVoiceEntries) {
+                if (gve.parentVoiceEntry.IsGrace) {
+                    continue;
+                }
+                anyBefore = true;
+                if (gve.parentVoiceEntry.Notes.some(note => !Fraction.plus(se.relInMeasureTimestamp, note.Length).lt(time))) {
+                    return false;
+                }
+            }
+        }
+        return anyBefore;
     }
 
     /**
@@ -4457,7 +4482,7 @@ export abstract class MusicSheetCalculator {
     }
 
     /** Whether the entry holds only rests as long as the source measure, which VexFlow draws in the middle of the measure. */
-    private static wholeMeasureRestEntry(entry: GraphicalStaffEntry, sourceMeasure: SourceMeasure): boolean {
+    protected static wholeMeasureRestEntry(entry: GraphicalStaffEntry, sourceMeasure: SourceMeasure): boolean {
         if (entry.graphicalVoiceEntries.length === 0) {
             return false;
         }
@@ -4479,8 +4504,10 @@ export abstract class MusicSheetCalculator {
      * m471 "poco accel." were drawn at the right hand's whole rest in the middle of the measure), or at the time only a rest as
      * long as the measure (Bowen, Viola Sonata No. 2, Piano m279: "dim." at an invisible rest under the left hand's notes crossing
      * to the right hand). User decision 2026-10-27 (A+D). Only where another staff of the system has an entry in the measure to
-     * give the time (a solo part's whole rest keeps its text where it was: there is no time in the system to take). Same as
-     * osmd-dart.
+     * give the time (a solo part's whole rest keeps its text where it was: there is no time in the system to take). So too before
+     * the staff's first entry in the measure: the time lies between the last entry of the measure before and that one, and in the
+     * app the p at the first beat was drawn on the barline (Beethoven, Cello Sonata No. 3 III, piano m146: the right hand starts
+     * on the fourth beat). Same as osmd-dart.
      */
     protected takesTimeFromSystem(measure: GraphicalMeasure, time: Fraction): boolean {
         const sourceMeasure: SourceMeasure = measure.parentSourceMeasure;
@@ -4491,6 +4518,9 @@ export abstract class MusicSheetCalculator {
             return true;
         }
         if (this.onlyWholeMeasureRest(measure)) {
+            return true;
+        }
+        if (measure.staffEntries.every(se => se.graphicalVoiceEntries.length === 0 || se.relInMeasureTimestamp.gt(time))) {
             return true;
         }
         return measure.staffEntries.some(se => se.relInMeasureTimestamp.Equals(time) &&
@@ -4776,6 +4806,11 @@ export abstract class MusicSheetCalculator {
             endMeasure.staffEntries.some(se => !se.relInMeasureTimestamp.lt(stopTimestamp));
         const stopAtNote: boolean = stopTimestamp !== undefined &&
             endMeasure.staffEntries.some(se => se.relInMeasureTimestamp.Equals(stopTimestamp) && se.graphicalVoiceEntries.length > 0);
+        // A stop at the end of the measure goes there also when the staff's last note ends before it, the voice going on in the
+        //   other staff (Bruch, Kol Nidrei, Piano m72: a crescendo over the last beats, the notes in the left hand's staff, ended
+        //   where the right hand's last note did, as a short "<"). Same as osmd-dart.
+        const stopAtMeasureEnd: boolean = stopTimestamp !== undefined &&
+            !stopTimestamp.lt(graphicalContinuousDynamic.ContinuousDynamic.EndMultiExpression.SourceMeasureParent.Duration);
         const beginOfNextNote: Fraction = stopBeforeNote ?
             Fraction.plus(graphicalContinuousDynamic.ContinuousDynamic.EndMultiExpression.SourceMeasureParent.AbsoluteTimestamp, stopTimestamp) :
             Fraction.plus(endAbsoluteTimestamp, maxNoteLength);
@@ -4845,14 +4880,17 @@ export abstract class MusicSheetCalculator {
             }
         }
 
-        // A stop inside a note of the staff held through it (no note of the staff at or after it in the measure): the x of the
+        // A stop inside a note of the staff held through it (no note of the staff at it in the measure): the x of the
         //   stop in score time, WedgeHorizontalMargin before it (Mozart, Oboe Concerto K.314 I, Oboe m71: a crescendo over a
         //   whole note stopped at the half went to the end of the measure; the print ends it before the piano's second half).
         //   With an instantaneous dynamic of the staff and side at the stop, the x the dynamic is drawn at (from the staff's own
         //   notes): the wedge reaches it, as "> pp" in the print (Bowen, Viola Sonata No. 2 m437: a diminuendo over a dotted
-        //   half stopped at its third beat at a pp ended two thirds of the measure before the pp). Same as osmd-dart.
+        //   half stopped at its third beat at a pp ended two thirds of the measure before the pp). So also with a later note of
+        //   the staff in the measure: the wedge ended 1/WedgeEndDistanceBetweenTimestampsFactor of the way to the stop (Beethoven,
+        //   Cello Sonata Op. 69 III, Piano m195: a crescendo stopped at beat 3 1/2 of a dotted half ended at the third beat, with
+        //   a gap before the diminuendo starting there). Same as osmd-dart.
         let heldNoteStopX: number = undefined;
-        if (!isSoftAccent && pairEndX === undefined && stopTimestamp !== undefined && !stopBeforeNote) {
+        if (!isSoftAccent && pairEndX === undefined && stopTimestamp !== undefined && !stopAtNote) {
             let x: number = this.heldNoteStopX(endMeasure, stopTimestamp, endOfMeasure);
             if (x !== undefined && this.dynamicAtWedgeStop(continuousDynamic, staffIndex)) {
                 x = this.getRelativePositionInStaffLineFromTimestamp(
@@ -4896,7 +4934,8 @@ export abstract class MusicSheetCalculator {
             //   renderer leftovers 2, decision C-6). Same as osmd-dart.
             endPosInStaffLine.x = (nextNotePosInStaffLine.x < endOfMeasure ? nextNotePosInStaffLine.x : endOfMeasure) -
                 this.rules.WedgeHorizontalMargin;
-        } else if (!nextNoteInOtherSystem && nextNotePosInStaffLine.x > endPosInStaffLine.x && nextNotePosInStaffLine.x < endOfMeasure) {
+        } else if (!stopAtMeasureEnd && !nextNoteInOtherSystem && nextNotePosInStaffLine.x > endPosInStaffLine.x &&
+            nextNotePosInStaffLine.x < endOfMeasure) {
             endPosInStaffLine.x += (nextNotePosInStaffLine.x - endPosInStaffLine.x) / this.rules.WedgeEndDistanceBetweenTimestampsFactor;
         } else { //Otherwise extend to the end of the measure
             endPosInStaffLine.x = endOfMeasure - this.rules.WedgeHorizontalMargin;
@@ -6514,7 +6553,21 @@ export abstract class MusicSheetCalculator {
                     leftX = staffLine.PositionAndShape.RelativePosition.x;
                 }
             }
-            relative = new PointF2D(leftX + (rightX - leftX) * timestampQuotient, 0.0);
+            let x: number = leftX + (rightX - leftX) * timestampQuotient;
+            // A time inside the last note of a measure stays in that measure: towards the next measure's first note it went over the
+            //   barline when that measure has a clef, key or few notes (Bruch, Kol Nidrei, Violoncello m58: the p at the fourth
+            //   beat of a whole note; Popper, Hungarian Rhapsody, Piano m41: a crescendo from the second beat of a half note).
+            //   Same as osmd-dart.
+            if (firstVisibleMeasureRelativeX <= 0 && timestampQuotient > 0 && leftMeasureEnd !== undefined && timestamp.lt(leftMeasureEnd) &&
+                rightStaffEntry.parentMeasure !== leftMeasure && leftMeasure.ParentStaffLine === staffLine) {
+                const leftTime: Fraction = leftStaffEntry.getAbsoluteTimestamp();
+                const barlineX: number = leftMeasure.PositionAndShape.RelativePosition.x + leftMeasure.PositionAndShape.BorderRight;
+                if (x > barlineX - this.rules.WedgeHorizontalMargin && barlineX > leftX) {
+                    x = leftX + (barlineX - leftX) * Fraction.minus(timestamp, leftTime).RealValue /
+                        Fraction.minus(leftMeasureEnd, leftTime).RealValue;
+                }
+            }
+            relative = new PointF2D(x, 0.0);
         }
         return relative;
     }
