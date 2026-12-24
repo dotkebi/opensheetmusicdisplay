@@ -5849,6 +5849,34 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     return raise;
   }
 
+  /** How far a fermata goes on, away from its note, to clear the end of a tie of the note on its side (0: none): the tie ends
+   *  beside the note head, at the fermata's tip (Schumann, Die beiden Grenadiere, piano m82: the tie into G2 all but touched the
+   *  inverted fermata under the last chord). Same as osmd-dart. */
+  private static fermataMoveBeyondTies(ink: { fermata: any, above: boolean, top: number, bottom: number }, measure: VexFlowMeasure): number {
+    const note: any = ink.fermata.getNote?.();
+    const lines: number[] = note?.getKeyProps?.().map((key: any) => key.line);
+    if (!lines) {
+      return 0;
+    }
+    const measures: GraphicalMeasure[] = measure.ParentStaffLine.Measures;
+    const next: GraphicalMeasure = measures[measures.indexOf(measure) + 1]; // draws the ties over the barline to it
+    const clearance: number = 0.6; // from the tie's end: the tie goes on toward the fermata from there
+    const side: number = ink.above ? -1 : 1;
+    let move: number = 0;
+    for (const tie of [...measure.vfTies, ...(next instanceof VexFlowMeasure ? next.vfTies : [])] as any[]) {
+      const indices: number[] = tie.last_note === note ? tie.last_indices : tie.first_note === note ? tie.first_indices : undefined;
+      if (!indices || tie instanceof VF.TabSlide || (tie.direction || note.getStemDirection()) !== side) {
+        continue;
+      }
+      for (const index of indices) {
+        const tieEnd: number = 5 - lines[index] + side * tie.render_options.y_shift / unitInPixels;
+        move = Math.max(move, ink.above ? ink.bottom + clearance - tieEnd
+          : tieEnd + clearance - ink.top);
+      }
+    }
+    return move;
+  }
+
   /** How far ink below the notes goes down to clear the slurs below that would touch it (0: none), like raiseOverSlursAbove(). */
   private static dropUnderSlursBelow(ink: { left: number, right: number, top: number, bottom: number }, staffLine: StaffLine,
                                      inside: number = GraphicalSlur.ornamentClearance - 0.1,
@@ -5924,7 +5952,8 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         // An inverted fermata below goes under a slur below that would touch it, as an accent below: the slur ends at its
         //   note's stem, where the fermata is (Methodist Hymnal 460, Lead, Kindly Light m18: the slur's end ran into the
         //   fermata under the last chord). As in osmd-dart.
-        const drop: number = VexFlowMusicSheetCalculator.dropUnderSlursBelow(ink, staffLine);
+        const drop: number = Math.max(VexFlowMusicSheetCalculator.dropUnderSlursBelow(ink, staffLine),
+                                      VexFlowMusicSheetCalculator.fermataMoveBeyondTies(ink, measure));
         if (drop > 0) {
           ink.fermata.slurClearanceYShift = drop * unitInPixels;
           staffLine.SkyBottomLineCalculator.updateBottomLineInRange(ink.left, ink.right, ink.bottom + drop);
@@ -5932,7 +5961,8 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         }
         continue;
       }
-      const raise: number = VexFlowMusicSheetCalculator.raiseOverSlursAbove(ink, staffLine);
+      const raise: number = Math.max(VexFlowMusicSheetCalculator.raiseOverSlursAbove(ink, staffLine),
+                                     VexFlowMusicSheetCalculator.fermataMoveBeyondTies(ink, measure));
       if (raise > 0) {
         ink.fermata.slurClearanceYShift = -raise * unitInPixels;
         staffLine.SkyBottomLineCalculator.updateSkyLineInRange(ink.left, ink.right, ink.top - raise);
