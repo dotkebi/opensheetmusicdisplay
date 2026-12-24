@@ -238,4 +238,38 @@ describe("Tempo state", (): void => {
         // no tempo before it: the word is the tempo of the piece, as before
         expect((await play(tempoWords("Più lento"), ""))[0]).to.equal(48);
     });
+
+    // same cases as osmd-dart test/simultaneous_tempo_test.dart
+    it("gives one tempo to marks and words at the same moment", async (): Promise<void> => {
+        const play: (...directions: string[]) => Promise<number[]> = async (...directions) => {
+            const more: string = directions.slice(2).map((direction, index) => `<measure number="${index + 3}">${direction}` +
+                "<note><rest measure=\"yes\"/><duration>4</duration></note></measure>").join("");
+            const { bpms } = await measureBpms(twoMeasures(4, 4, directions[0], directions[1]).replace("</part>", more + "</part>"));
+            return bpms.map(bpm => Math.round(bpm * 1000) / 1000);
+        };
+        const mark: string = metronome("quarter", false, 100);
+        const sound: (bpm: number) => string = bpm => `<sound tempo="${bpm}"/>`;
+        const markWithSound: (bpm: number) => string = bpm => metronome("quarter", false, bpm).replace("</direction>", sound(bpm) + "</direction>");
+        // the metronome mark, not the default BPM of "Allegro" (130), is the tempo that later words compare with and return to
+        for (const start of [mark + tempoWords("Allegro"), tempoWords("Allegro") + mark]) {
+            expect(await play(start, tempoWords("Più lento"), tempoWords("a tempo")), start).to.deep.equal([100, 85, 100]);
+        }
+        // different sound tempos: the one of the (first) metronome mark, otherwise the last one
+        for (const second of [tempoWords("Lento", sound(52.5)) + markWithSound(42), markWithSound(42) + tempoWords("Lento", sound(52.5))]) {
+            expect(await play(mark, second, ""), second).to.deep.equal([100, 42, 42]);
+        }
+        expect(await play(mark, markWithSound(158) + markWithSound(138), "")).to.deep.equal([100, 158, 158]);
+        expect(await play(mark, metronome("quarter", false, 158) + metronome("quarter", false, 138), "")).to.deep.equal([100, 158, 158]);
+        expect(await play(mark, tempoWords("Lento", sound(70)) + tempoWords("Largo", sound(60)), "")).to.deep.equal([100, 60, 60]);
+        // a return to a known tempo, over a word with a default BPM and one that compares
+        for (const other of ["Lento", "più moderato"]) {
+            for (const third of [tempoWords("a tempo") + tempoWords(other), tempoWords(other) + tempoWords("a tempo")]) {
+                expect(await play(mark, tempoWords("Più mosso"), third, ""), third).to.deep.equal([100, 115, 100, 100]);
+            }
+        }
+        // a word with a tempo of its own, over one that compares with the tempo in force
+        for (const second of [tempoWords("Lento") + tempoWords("Più mosso"), tempoWords("Più mosso") + tempoWords("Lento")]) {
+            expect(await play(mark, second, ""), second).to.deep.equal([100, 48, 48]);
+        }
+    });
 });

@@ -30,6 +30,7 @@ export class TemposCalculator implements IAfterSheetReadingModule {
      */
     private static processTempoExpressions(musicSheet: MusicSheet | null): void {
         const AllExp: MultiTempoExpression[] = [];
+        const readingOrder: Map<MultiTempoExpression, number> = new Map();
         const returnWords: Map<MultiTempoExpression, ChangeSubType> = TemposCalculator.addPunctuatedTempoWords(musicSheet);
         const relativeWords: Map<MultiTempoExpression, RelativeTempoWord> = TemposCalculator.findRelativeTempoWords(musicSheet, returnWords);
         // the latest comparing word that changed the tempo, with the tempo right before it and before all in a row ("first"),
@@ -41,6 +42,9 @@ export class TemposCalculator implements IAfterSheetReadingModule {
             sourceMeasureIndex < sourceMeasures.length; sourceMeasureIndex++
         ) {
             const sourceMeasure: SourceMeasure = sourceMeasures[sourceMeasureIndex];
+            for (const mte of sourceMeasure.TempoExpressions) {
+                readingOrder.set(mte, readingOrder.size);
+            }
             // most importantly we need to sort the lists within the measures!!
             sourceMeasure.TempoExpressions.sort(TempoSorter.Compare);
             for (
@@ -58,7 +62,10 @@ export class TemposCalculator implements IAfterSheetReadingModule {
                 AllExp.push(mte1);
             }
         }
-        AllExp.sort(TempoSorter.Compare);
+        const priority: (mte: MultiTempoExpression) => number = TemposCalculator.playbackPriority;
+        AllExp.sort((x, y) => x.AbsolutePlaybackTimestamp.RealValue - y.AbsolutePlaybackTimestamp.RealValue ||
+            priority(x) - priority(y) || readingOrder.get(x) - readingOrder.get(y));
+        TemposCalculator.resolveSimultaneousSoundTempos(AllExp, readingOrder);
         const primoTempo: number = TemposCalculator.cleanExpListStartingEntry(musicSheet, AllExp);
         const ExpressionsList: MultiTempoExpression[] = [];
         let previousMte: MultiTempoExpression = null;
@@ -67,7 +74,8 @@ export class TemposCalculator implements IAfterSheetReadingModule {
         // The tempo that "a tempo" returns to: the one before the latest temporary change, e.g. before a rit. or piu lento.
         let aTempo: number = primoTempo;
         let tempoBeforeTimestamp: number = primoTempo;
-        let soundTempoTimestamp: Fraction;
+        // the latest moment that was given a tempo: by its sound tempo or the first of its marks and words (see TempoSorter)
+        let tempoTimestamp: Fraction;
         for (let mteIndex: number = 0, mteSource: MultiTempoExpression[] = AllExp; mteIndex < mteSource.length; mteIndex++) {
             const mte: MultiTempoExpression = mteSource[mteIndex];
             const isAtStart: boolean = mte.AbsolutePlaybackTimestamp.Equals(mteSource[0].AbsolutePlaybackTimestamp);
@@ -116,8 +124,7 @@ export class TemposCalculator implements IAfterSheetReadingModule {
                 continue;
             }
             // (a comparing word gets here with a metronome mark, which is before it in the list and gives the tempo)
-            if ((mte.InstantaneousTempo?.isPassingTempoWord() || mte.InstantaneousTempo?.TempoType === TempoType.inst &&
-                InstantaneousTempoExpression.relativeTempoFactor(mte.InstantaneousTempo.Label)) && !(mte.PlaybackTempoInBpm > 0)) {
+            if ((mte.InstantaneousTempo?.isPassingTempoWord() || TemposCalculator.isComparingWord(mte)) && !(mte.PlaybackTempoInBpm > 0)) {
                 mte.InstantaneousTempo.TempoInBpm = previousTempo;
             }
             if (previousMte === null || mte.AbsoluteTimestamp !== previousMte.AbsoluteTimestamp) {
@@ -167,12 +174,18 @@ export class TemposCalculator implements IAfterSheetReadingModule {
                         }
                     }
                 }
-                // Keep explicit sound BPM over simultaneous inferred values as the baseline for later marks.
+                // Keep explicit sound BPM over simultaneous inferred values as the baseline for later marks, and a metronome mark
+                //   over the default BPM of a word given with it ("Allegro", quarter = 100: 100, also at a later "a tempo").
                 if (mte.PlaybackTempoInBpm > 0) {
                     previousTempo = mte.PlaybackTempoInBpm;
-                    soundTempoTimestamp = mte.AbsolutePlaybackTimestamp;
-                } else if (mte.InstantaneousTempo?.TempoInBpm > 0 && !mte.AbsolutePlaybackTimestamp.Equals(soundTempoTimestamp)) {
-                    previousTempo = mte.InstantaneousTempo.TempoInQuarterNotesPerMinute;
+                    tempoTimestamp = mte.AbsolutePlaybackTimestamp;
+                } else if (mte.InstantaneousTempo?.TempoInBpm > 0) {
+                    if (!mte.AbsolutePlaybackTimestamp.Equals(tempoTimestamp)) {
+                        previousTempo = mte.InstantaneousTempo.TempoInQuarterNotesPerMinute;
+                        tempoTimestamp = mte.AbsolutePlaybackTimestamp;
+                    } else if (mte.InstantaneousTempo.TempoInQuarterNotesPerMinute !== previousTempo) {
+                        mte.PlaybackTempoInBpm = previousTempo;
+                    }
                 }
                 // "a tempo" returns to the tempo before the latest temporary change: before its timestamp, so also before
                 //   a metronome mark given with it (e.g. piu mosso with a BPM). At the start, a temporary-looking word gives
@@ -221,14 +234,15 @@ export class TemposCalculator implements IAfterSheetReadingModule {
             }
         }
         previousTempo = primoTempo;
-        soundTempoTimestamp = undefined;
+        tempoTimestamp = undefined;
         for (let exp_index: number = 0; exp_index < ExpressionsList.length; exp_index++) {
             const mte: MultiTempoExpression = ExpressionsList[exp_index];
             if (mte.PlaybackTempoInBpm > 0) {
                 previousTempo = mte.PlaybackTempoInBpm;
-                soundTempoTimestamp = mte.AbsolutePlaybackTimestamp;
-            } else if (mte.InstantaneousTempo != null && !mte.AbsolutePlaybackTimestamp.Equals(soundTempoTimestamp)) {
+                tempoTimestamp = mte.AbsolutePlaybackTimestamp;
+            } else if (mte.InstantaneousTempo?.TempoInBpm > 0 && !mte.AbsolutePlaybackTimestamp.Equals(tempoTimestamp)) {
                 previousTempo = mte.InstantaneousTempo.TempoInQuarterNotesPerMinute;
+                tempoTimestamp = mte.AbsolutePlaybackTimestamp;
             }
             if (mte.ContinuousTempo != null) {
                 const cte: ContinuousTempoExpression = mte.ContinuousTempo;
@@ -283,6 +297,39 @@ export class TemposCalculator implements IAfterSheetReadingModule {
             musicSheet.DefaultStartTempoInBpm = primoTempo;
         }
     }
+    /** Whether the expression is a tempo word that only compares with the tempo in force, see relativeTempoFactor(). */
+    private static isComparingWord(mte: MultiTempoExpression): boolean {
+        return mte.InstantaneousTempo?.TempoType === TempoType.inst &&
+            !!InstantaneousTempoExpression.relativeTempoFactor(mte.InstantaneousTempo.Label);
+    }
+
+    /** Which of the expressions at one moment gives the tempo, the lowest first: a metronome mark, a return to a known tempo
+     *  ("a tempo", "Tempo I"), a word with only a default BPM ("Allegro"), a word that compares with the tempo in force
+     *  ("Plus lent"), and those without a tempo (see TempoSorter, whose order the drawing keeps). Same rule as osmd-dart. */
+    private static playbackPriority(mte: MultiTempoExpression): number {
+        const isReturn: boolean = mte.InstantaneousTempo?.TempoType === TempoType.change &&
+            mte.InstantaneousTempo.ChangeSubType !== ChangeSubType.none;
+        return isReturn ? 1.5 : TemposCalculator.isComparingWord(mte) ? 4.5 : TempoSorter.calcSortPriority(mte);
+    }
+
+    /** Different sound tempos at one moment: the one given with a metronome mark is the printed tempo ("Lento", quarter = 42 with
+     *  sound 42, and another "Lento" with sound 52.5: 42; the first of different marks), otherwise the last one read replaces those before it ("Rit." with a
+     *  sound at the end of a measure, and "Più lento" at the start of the next). Same rule as osmd-dart. */
+    private static resolveSimultaneousSoundTempos(sorted: MultiTempoExpression[], readingOrder: Map<MultiTempoExpression, number>): void {
+        for (let start: number = 0, end: number; start < sorted.length; start = end) {
+            end = start + 1;
+            while (end < sorted.length && sorted[end].AbsolutePlaybackTimestamp.Equals(sorted[start].AbsolutePlaybackTimestamp)) {
+                end++;
+            }
+            const sounds: MultiTempoExpression[] = sorted.slice(start, end).filter(mte => mte.PlaybackTempoInBpm > 0)
+                .sort((x, y) => readingOrder.get(x) - readingOrder.get(y));
+            const giving: MultiTempoExpression = sounds.find(mte => mte.InstantaneousTempo?.isMetronomeMark) ?? sounds[sounds.length - 1];
+            for (const mte of sounds) {
+                mte.PlaybackTempoInBpm = giving.PlaybackTempoInBpm;
+            }
+        }
+    }
+
     /** Lets playback follow the tempo words that are read as plain words because of the punctuation after them ("Lento.",
      *  "Tempo I.", see InstantaneousTempoExpression.punctuatedTempoWord()): each gets a MultiTempoExpression without
      *  entries, like a sound tempo without a printed one, so that nothing of the drawing changes. Not where the score gives
