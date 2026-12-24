@@ -425,6 +425,10 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
                 return;
             }
         }
+        const startMeasure: GraphicalMeasure = graphicalSlur.staffEntries[0]?.parentMeasure;
+        if (startMeasure instanceof VexFlowMeasure && startMeasure.curvedTupletDrawsSlur(graphicalSlur.slur)) {
+            return; // one arc for the slur and the tuplet
+        }
         const curvePointsInPixels: PointF2D[] = [];
         // 1) create inner or original curve:
         const p1: PointF2D = new PointF2D(graphicalSlur.bezierStartPt.x + abs.x, graphicalSlur.bezierStartPt.y + abs.y);

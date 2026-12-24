@@ -910,6 +910,7 @@ export class VoiceGenerator {
               }
             }
           }
+          this.breakBetweenOpposingHooks(openBeam, sortedBeamNodes);
           // const lastBeamNote: Note = openBeam.Notes.last();
           // const graceStatusChanged: boolean = (lastBeamNote?.IsCueNote || lastBeamNote?.IsGraceNote) !== (note.IsCueNote) || (note.IsGraceNote);
           if (currentBeamTag === "end") {
@@ -940,6 +941,28 @@ export class VoiceGenerator {
       openBeam.SecondaryBreakIndices.pop();
     }
     this.lastSecondaryBreak = undefined;
+  }
+
+  /** The last note read with a second beam level that is a backward hook inside a continuing beam. */
+  private lastBackwardHook: { beam: Beam, noteIndex: number };
+
+  /** Two notes next to each other in a beam, the first with a backward hook and the second with a forward hook, are not
+   *  joined by the second beam level: each has its own short beam, pointing away from the other (an 8th, two 16ths and an
+   *  8th). VexFlow joins neighbouring notes of the same length, so the beam's secondary levels are broken between them,
+   *  as where the first of the two ends the level (see createBeam()). */
+  private breakBetweenOpposingHooks(openBeam: Beam, beamNodes: IXmlElement[]): void {
+    const noteIndex: number = openBeam.Notes.length - 1;
+    const last: { beam: Beam, noteIndex: number } = this.lastBackwardHook;
+    this.lastBackwardHook = undefined;
+    if (beamNodes[0].value !== "continue") {
+      return;
+    }
+    const hook: string = beamNodes.find(beamNode => beamNode.attribute("number")?.value === "2")?.value;
+    if (hook === "backward hook") {
+      this.lastBackwardHook = { beam: openBeam, noteIndex };
+    } else if (hook === "forward hook" && last?.beam === openBeam && last.noteIndex === noteIndex - 1) {
+      openBeam.SecondaryBreakIndices.push(last.noteIndex);
+    }
   }
 
   private endBeam(): void {
@@ -1107,6 +1130,7 @@ export class VoiceGenerator {
             tuplet.BracketedXmlValue = bracketedXmlValue;
             tuplet.ShowNumberNoneGivenInXml = showNumberNoneGiven;
             tuplet.ShowNumberActualGivenInXml = showNumberActualGiven;
+            tuplet.CurvedBracket = this.readCurvedBracket(tupletNode);
             //Default to above
             tuplet.tupletLabelNumberPlacement = PlacementEnum.Above;
             //If we ever encounter a placement attribute for this tuplet, should override.
@@ -1242,6 +1266,7 @@ export class VoiceGenerator {
             tuplet.BracketedXmlValue = bracketedXmlValue;
             tuplet.ShowNumberNoneGivenInXml = showNumberNoneGiven;
             tuplet.ShowNumberActualGivenInXml = showNumberActualGiven;
+            tuplet.CurvedBracket = this.readCurvedBracket(n);
             //Default to above
             tuplet.tupletLabelNumberPlacement = PlacementEnum.Above;
           }
@@ -1327,6 +1352,11 @@ export class VoiceGenerator {
       }
     }
     return false;
+  }
+
+  /** Whether <tuplet line-shape="curved"> is given: an arc for a bracket (see Tuplet.CurvedBracket). */
+  private readCurvedBracket(tupletNode: IXmlElement): boolean {
+    return tupletNode.attribute("line-shape")?.value === "curved";
   }
 
   /** `show-number="actual"` or `"both"` written explicitly (the attribute's default is also "actual",

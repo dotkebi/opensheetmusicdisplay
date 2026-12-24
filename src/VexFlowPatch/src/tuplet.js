@@ -66,6 +66,19 @@
    static get ARTICULATION_CLEARANCE() {
      return 1.5;
    }
+   // VexFlowPatch: the arc of a curved bracket (see drawCurvedBracket()), in staff spaces: how far its ends are from the
+   //   tuplet's line towards the notes, how far its control points are from its ends (the arc's top is at 3/4 of that), and
+   //   its control points' distance that makes its thickness. The arc passes over the
+   //   number. Fitted to the arcs of one printed score, not a general engraving measure. As osmd-dart (VexFlowTuplet).
+   static get CURVE_END_OFFSET() {
+     return 0.7;
+   }
+   static get CURVE_HEIGHT() {
+     return 2.65;
+   }
+   static get CURVE_THICKNESS() {
+     return 0.17;
+   }
    static get LOCATION_TOP() {
      return 1;
    }
@@ -501,6 +514,26 @@
      return y_pos + nested_tuplet_y_offset;
    }
  
+   // VexFlowPatch: the bracket as an arc over (under) the number, for <tuplet line-shape="curved"> (this.curved, set by
+   //   VexFlowMeasure.createVfTuplet())
+   drawCurvedBracket() {
+     const side = this.location;
+     const space = this.notes[0].getStave().getSpacingBetweenLines();
+     const left = this.x_pos;
+     const right = this.x_pos + this.width;
+     const x1 = left + this.width * 0.25;
+     const x2 = left + this.width * 0.75;
+     const y = this.y_pos + side * space * Tuplet.CURVE_END_OFFSET;
+     const outer = y - side * space * Tuplet.CURVE_HEIGHT;
+     const inner = outer + side * space * Tuplet.CURVE_THICKNESS;
+     this.context.beginPath();
+     this.context.moveTo(left, y);
+     this.context.bezierCurveTo(x1, outer, x2, outer, right, y);
+     this.context.bezierCurveTo(x2, inner, x1, inner, left, y);
+     this.context.closePath();
+     this.context.fill();
+   }
+ 
    draw() {
      this.checkContext();
      this.setRendered();
@@ -540,7 +573,9 @@
      this.context.openGroup('tuplet', undefined, { mergeIntoChild: true, omitIfEmpty: true });
  
      // draw bracket if the tuplet is not beamed
-     if (this.bracketed) {
+     if (this.bracketed && this.curved) {
+       this.drawCurvedBracket();
+     } else if (this.bracketed) {
        const line_width = this.width / 2 - width / 2 - 5;
  
        // only draw the bracket if it has positive length

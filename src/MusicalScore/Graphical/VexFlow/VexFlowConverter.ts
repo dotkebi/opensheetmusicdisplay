@@ -527,6 +527,43 @@ export class VexFlowConverter {
     }
 
     /**
+     * The line (VexFlow: 1 is the bottom line) of a whole-measure rest (<rest measure="yes">) the MusicXML gives a place on
+     * the staff by display-step and display-octave, under its clef; undefined for other rests: those keep the lines of the
+     * rests without a place. Not on a staff that hasn't 5 lines, under an octave clef, or in a measure with an instruction
+     * (clef, key) after its start, in which the rest isn't centred.
+     */
+    public static lineOfPositionedMeasureRest(gve: GraphicalVoiceEntry): number {
+        const note: GraphicalNote = gve.notes[0];
+        const sourceNote: Note = note.sourceNote;
+        const clef: ClefInstruction = (note as VexFlowGraphicalNote).Clef();
+        const measure: GraphicalMeasure = gve.parentStaffEntry.parentMeasure;
+        if (!sourceNote.IsWholeMeasureRest || !sourceNote.isRest() || !sourceNote.Pitch ||
+            sourceNote.displayStepUnpitched === undefined || sourceNote.displayOctaveUnpitched === undefined ||
+            !clef || clef.OctaveOffset !== 0 || measure.ParentStaff.StafflineCount !== 5 ||
+            measure.staffEntries.some(entry => entry.sourceStaffEntry?.Timestamp?.RealValue > 0 &&
+                entry.sourceStaffEntry.Instructions?.length > 0)) {
+            return undefined;
+        }
+        const steps: NoteEnum[] = [NoteEnum.C, NoteEnum.D, NoteEnum.E, NoteEnum.F, NoteEnum.G, NoteEnum.A, NoteEnum.B];
+        const stepsFromC0: (step: NoteEnum, octave: number) => number = (step, octave) => octave * 7 + steps.indexOf(step);
+        let stepOnClefLine: number;
+        switch (clef.ClefType) {
+            case ClefEnum.G:
+                stepOnClefLine = stepsFromC0(NoteEnum.G, 4);
+                break;
+            case ClefEnum.F:
+                stepOnClefLine = stepsFromC0(NoteEnum.F, 3);
+                break;
+            case ClefEnum.C:
+                stepOnClefLine = stepsFromC0(NoteEnum.C, 4);
+                break;
+            default:
+                return undefined;
+        }
+        return clef.Line + (stepsFromC0(sourceNote.displayStepUnpitched, sourceNote.displayOctaveUnpitched) - stepOnClefLine) / 2;
+    }
+
+    /**
      * The line for a rest of one of several voices in a 5-line staff, while another voice is present (upstream 3.0.0, PR #2017
      * and #2018; the fork uses it for half and whole rests only, the shorter rests keep its own placement, see StaveNote()).
      * Like in Behind Bars (pp. 35-37) and MuseScore, the rest of an upper voice goes above the middle of the staff and the rest
@@ -746,6 +783,7 @@ export class VexFlowConverter {
         let restDefaultKey: string;
         let restShiftSide: number = 0;
         let restStaysOnLine: boolean = false;
+        let positionedLine: number; // see lineOfPositionedMeasureRest()
         for (const note of notes) {
             if (numDots < note.numberOfDots) {
                 numDots = note.numberOfDots;
@@ -757,6 +795,14 @@ export class VexFlowConverter {
                 if (note.sourceNote.Pitch) {
                     const restVfPitch: [string, string, ClefInstruction] = (note as VexFlowGraphicalNote).vfpitch;
                     keys = [restVfPitch[0]];
+                    positionedLine = VexFlowConverter.lineOfPositionedMeasureRest(gve);
+                    if (positionedLine !== undefined) {
+                        // a whole rest in the middle of the measure, like the measure rests without a place
+                        //   (see VexFlowMeasure.centerPositionedMeasureRests())
+                        duration = "w";
+                        numDots = 0;
+                        alignCenter = true;
+                    }
                     break;
                 } else {
                     keys = ["b/4"]; // default placement
@@ -1206,6 +1252,11 @@ export class VexFlowConverter {
         //   not a rest the MusicXML puts on a line (display-step), and invisible notes don't count. A half or whole rest
         //   that got its line above keeps it (osmdRestOnLine): only another voice's rest at its time moves away from it.
         (vfnote as any).osmdExplicitRest = isRest && !!gve.notes[0].sourceNote.Pitch;
+        if (positionedLine !== undefined) {
+            (vfnote as any).setKeyLine(0, positionedLine);
+            (vfnote as any).shiftRestVerticalDisabled = true; // StaveNote.format() doesn't move it from the notes either
+            (vfnote as any).osmdPositionedMeasureRest = true; // see VexFlowMeasure.centerPositionedMeasureRests()
+        }
         (vfnote as any).osmdRestOnLine = restStaysOnLine;
         (vfnote as any).osmdInvisible = gve.notes.every((note: GraphicalNote) => !note.sourceNote.PrintObject);
         // check for slash noteheads (among other noteheads)

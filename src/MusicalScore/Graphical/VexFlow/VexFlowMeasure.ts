@@ -24,6 +24,7 @@ import { log } from "../../../Common/Logging";
 import {unitInPixels, VexFlowMusicSheetDrawer} from "./VexFlowMusicSheetDrawer";
 import {PointF2D} from "../../../Common/DataObjects/PointF2D";
 import {Tuplet} from "../../VoiceData/Tuplet";
+import { Slur } from "../../VoiceData/Expressions/ContinuousExpressions/Slur";
 import {RepetitionInstructionEnum, RepetitionInstruction, AlignmentType} from "../../VoiceData/Instructions/RepetitionInstruction";
 import {SystemLinePosition} from "../SystemLinePosition";
 import {ArticulationEnum, StemDirectionType, VoiceEntry} from "../../VoiceData/VoiceEntry";
@@ -1345,6 +1346,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
         undoRestsAmongVoices(this.staffEntries);
         this.clearRestsOfTheirBeams();
         this.clearRestsOfHeldNotes();
+        this.centerPositionedMeasureRests();
         this.separateRestsFromCenteredMeasureRests();
         this.moveCenteredRestsClearOfSlurs();
         this.clearRestsOfCueNotes();
@@ -2027,6 +2029,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
             undoRestsAmongVoices(this.staffEntries);
             this.clearRestsOfTheirBeams();
             this.clearRestsOfHeldNotes();
+            this.centerPositionedMeasureRests();
             this.separateRestsFromCenteredMeasureRests();
             this.moveCenteredRestsClearOfSlurs();
             this.clearRestsOfCueNotes();
@@ -2620,6 +2623,48 @@ export class VexFlowMeasure extends GraphicalMeasure {
             lineY += thickness * 1.5;
         }
         return edge;
+    }
+
+    /**
+     * Puts the whole-measure rests the MusicXML gives a line (display-step and display-octave, see
+     * VexFlowConverter.lineOfPositionedMeasureRest()) in the middle between the measure's barlines, or, where the measure
+     * begins with a clef, key or time signature, between the start of its notes and its end. The start of the notes is the
+     * accidental of another voice's first note there, if it has one. The formatter centres a measure rest in the room for
+     * the notes, which begins right of the barline.
+     * By the shift of a centred note: the formatter sets it anew each time, and it takes no room in the rest's column. (An
+     * x shift does: the first column of a measure grew by the distance to its middle in the next layout pass.)
+     */
+    private centerPositionedMeasureRests(): void {
+        for (const staffEntry of this.staffEntries) {
+            for (const gve of staffEntry.graphicalVoiceEntries) {
+                const rest: any = (gve as VexFlowVoiceEntry).vfStaveNote;
+                if (!rest?.osmdPositionedMeasureRest) {
+                    continue;
+                }
+                let left: number = this.stave.getX();
+                if (this.stave.getModifiers(VF.StaveModifier.Position.BEGIN).length > 1) { // not only the barline
+                    left = this.stave.getNoteStartX();
+                    const accidentals: number[] = [];
+                    for (const other of staffEntry.graphicalVoiceEntries) {
+                        const note: any = (other as VexFlowVoiceEntry).vfStaveNote;
+                        if (other.parentVoiceEntry.IsGrace || !note?.getModifiers || note.isRest()) {
+                            continue;
+                        }
+                        for (const modifier of note.getModifiers()) {
+                            if (modifier.getCategory() === "accidentals") {
+                                accidentals.push(note.getModifierStartXY(VF.Modifier.Position.LEFT, modifier.getIndex()).x +
+                                    modifier.getXShift() - modifier.getWidth() / 2);
+                            }
+                        }
+                    }
+                    if (accidentals.length > 0) {
+                        left = Math.max(left, Math.min(...accidentals));
+                    }
+                }
+                const right: number = this.stave.getX() + this.stave.getWidth();
+                rest.center_x_shift += (left + right - rest.getGlyphWidth()) / 2 - rest.getAbsoluteX() - rest.getXShift();
+            }
+        }
     }
 
     /**
@@ -3569,6 +3614,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
                           ratioed: tuplet.Ratioed,
                           y_offset: yOffset,
                         });
+                      (vftuplet as any).curved = tuplet.CurvedBracket; // drawn as an arc if it is bracketed, see tuplet.js draw()
                       if (crossesStaves) {
                         // A tuplet crossing the staves is made once the other staff's notes exist, after the voice of one of
                         //   the staves was built: VexFlow multiplied its notes' ticks again, unreduced (4096/6 for the voice's
@@ -3590,6 +3636,32 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     //   a visible unison note). No VexFlow tuplet for it, but keep its place in the list, so that
                     //   this.vftuplets[voiceID][i] stays the VexFlow tuplet of this.tuplets[voiceID][i], as draw() pairs them.
                     return undefined;
+    }
+
+    /**
+     * Whether the arc of one of this measure's tuplets with a curved bracket (Tuplet.CurvedBracket) is also the slur: a solid
+     * slur from the tuplet's first note to its last one, on the side of the tuplet's number. Engravers print one arc for the
+     * two, so the slur isn't drawn again over it. It stays in the staffline's slurs: the layout keeps its room.
+     */
+    public curvedTupletDrawsSlur(slur: Slur): boolean {
+        for (const voiceID in this.vftuplets) {
+            if (!this.vftuplets.hasOwnProperty(voiceID)) {
+                continue;
+            }
+            for (let i: number = 0; i < this.vftuplets[voiceID].length; i++) {
+                const vftuplet: any = this.vftuplets[voiceID][i];
+                if (!vftuplet?.curved || !vftuplet.bracketed) {
+                    continue;
+                }
+                const tuplet: Tuplet = this.tuplets[voiceID][i][0];
+                if (tuplet.Notes[0][0] === slur.StartNote &&
+                    CollectionUtil.last(tuplet.Notes).indexOf(slur.EndNote) >= 0 &&
+                    slur.LineType === undefined && slur.PlacementXml === tuplet.tupletLabelNumberPlacement) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**
@@ -3782,9 +3854,11 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     const graphicalLength: Fraction = voiceEntry.notes[0].graphicalNoteLength;
                     const vfTicks: VF.Fraction = vexFlowVoiceEntry.vfStaveNote.getTicks();
                     // whole measure rests keep their vexflow "w" ticks: nothing follows them
-                    //   in the voice, and correcting them would change spacing unnecessarily.
-                    const isWholeMeasureRest: boolean = sourceNote.IsWholeMeasureRest ||
-                        graphicalLength.RealValue === this.parentSourceMeasure.ActiveTimeSignature.RealValue;
+                    //   in the voice, and correcting them would change spacing unnecessarily. (Not those with a place on
+                    //   the staff, which are next to the notes of another voice: the longer ticks leave room after the last.)
+                    const isWholeMeasureRest: boolean = !(vexFlowVoiceEntry.vfStaveNote as any).osmdPositionedMeasureRest &&
+                        (sourceNote.IsWholeMeasureRest ||
+                        graphicalLength.RealValue === this.parentSourceMeasure.ActiveTimeSignature.RealValue);
                     const ticksMismatch: boolean =
                         Math.abs(vfTicks.value() - graphicalLength.RealValue * VF.RESOLUTION) > 0.001;
                     // (not for stand-alone grace notes, whose vexflow ticks the rest filling above has used and fitted)
