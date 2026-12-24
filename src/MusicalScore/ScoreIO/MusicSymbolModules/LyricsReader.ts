@@ -4,6 +4,7 @@ import {IXmlElement} from "../../../Common/FileIO/Xml";
 import {LyricsEntry} from "../../VoiceData/Lyrics/LyricsEntry";
 import {ITextTranslation} from "../../Interfaces/ITextTranslation";
 import {LyricLanguage, MusicSheet} from "../../MusicSheet";
+import { FontStyles } from "../../../Common/Enums/FontStyles";
 
 export class LyricsReader {
     private openLyricWords: { [_: number]: LyricWord } = {};
@@ -150,6 +151,7 @@ export class LyricsReader {
                                 lyricsEntry.syllabic = syllabic;
                                 lyricsEntry.placementAbove = lyricNode.attribute("placement")?.value === "above";
                                 lyricsEntry.elisionToNext = elisionToNext;
+                                lyricsEntry.textFontStyle = LyricsReader.textFontStyle(lyricNode);
                                 lyricsEntry.language = this.readLanguage(lyricNode, currentLyricVerseNumber);
                                 // only add the lyric entry if not another entry has already been given:
                                 if (!currentVoiceEntry.LyricsEntries[currentLyricVerseNumber]) {
@@ -183,6 +185,18 @@ export class LyricsReader {
                     continue;
                 }
             }
+        }
+    }
+
+    /** Returns the style the first <text> of a lyric gives with its font-style, undefined if it gives none. */
+    private static textFontStyle(lyricNode: IXmlElement): FontStyles {
+        switch (lyricNode.element("text")?.attribute("font-style")?.value) {
+            case "italic":
+                return FontStyles.Italic;
+            case "normal":
+                return FontStyles.Regular;
+            default:
+                return undefined;
         }
     }
 

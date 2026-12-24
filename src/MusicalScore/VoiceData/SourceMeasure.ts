@@ -6,6 +6,7 @@ import {RepetitionInstruction, RepetitionInstructionEnum, AlignmentType} from ".
 import {Staff} from "./Staff";
 import {VoiceEntry, ArticulationEnum} from "./VoiceEntry";
 import {Articulation} from "./Articulation";
+import {Note} from "./Note";
 import {Voice} from "./Voice";
 import {MusicSheet} from "../MusicSheet";
 import {MultiExpression} from "./Expressions/MultiExpression";
@@ -224,6 +225,16 @@ export class SourceMeasure {
 
     public set Duration(value: Fraction) {
         this.duration = value;
+    }
+
+    /** Whether a rest (or note) of this length fills the measure: it is as long as the time signature, and the measure is not longer
+     *  than that. In a free measure written longer than its time signature (a cadenza), a rest as long as the time signature is one
+     *  rest among others and drawn as written (Popper, Hungarian Rhapsody, Piano m19: the half rests of a 2/4 measure of 10 1/4
+     *  quarters were drawn as whole rests in the middle of the measure). Not one written as a whole rest (note.TypeLength):
+     *  the pause under the cadenza, in the middle as printed (Haydn, Oboe Concerto III, Piano m80). Same as osmd-dart. */
+    public isWholeMeasureLength(length: Fraction, note: Note): boolean {
+        return length.RealValue === this.activeTimeSignature?.RealValue &&
+            (note.TypeLength?.RealValue === 1 || !(this.duration && length.RealValue < this.duration.RealValue - 0.0001));
     }
 
     public get ActiveTimeSignature(): Fraction {

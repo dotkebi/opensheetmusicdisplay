@@ -2552,6 +2552,19 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
           dynamicPosition = new PointF2D(dynamicPosition.x - over, dynamicPosition.y);
         }
       }
+      // A dynamic between the staves at an arpeggio through both starts right of its wavy line, see crossStaffArpeggioXAt()
+      const arpeggioX: number = VexFlowMeasure.crossStaffArpeggioXAt(staffLine, multiExpression.SourceMeasureParent,
+        multiExpression.Timestamp, multiExpression.InstantaneousDynamic.Placement === PlacementEnum.Below, this.rules);
+      if (arpeggioX !== undefined) {
+        const box: BoundingBox = graphicalInstantaneousDynamic.Label.PositionAndShape;
+        const glyphs: ClearanceBox = CrossStaffExpressionClearance.dynamicBox(
+          new ClearanceBox(dynamicPosition.x + box.BorderLeft, 0, dynamicPosition.x + box.BorderRight, 1),
+          multiExpression.InstantaneousDynamic.DynamicExpression);
+        const under: number = arpeggioX + VexFlowMeasure.CrossStaffArpeggioDynamicRoom - glyphs.left;
+        if (under > 0 && glyphs.right > arpeggioX - VexFlowMeasure.CrossStaffArpeggioDynamicRoom) {
+          dynamicPosition = new PointF2D(dynamicPosition.x + under, dynamicPosition.y);
+        }
+      }
       // compare with multiExpression.InstantaneousDynamic.InMeasureTimestamp or add a relative timestamp? if we ever need a separate timestamp
       this.calculateGraphicalInstantaneousDynamicExpression(graphicalInstantaneousDynamic, dynamicPosition, absoluteTimestamp);
       this.dynamicExpressionMap.set(absoluteTimestamp.RealValue, graphicalInstantaneousDynamic.PositionAndShape);
@@ -3364,7 +3377,9 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         continue;
       }
       const entry: GraphicalStaffEntry = other.staffEntries.find(se => se.relInMeasureTimestamp?.Equals(time));
-      if (entry && this.hasVexFlowNote(entry)) {
+      // (a whole-measure rest is drawn in the middle of the measure: Bruch, Kol Nidrei m60-65, the Ped. under the left hand's rest at
+      //   the start of the measure went to the cello's rest, next to the Ped. of the third beat)
+      if (entry && this.hasVexFlowNote(entry) && !MusicSheetCalculator.wholeMeasureRestEntry(entry, measure.parentSourceMeasure)) {
         return entry;
       }
     }
@@ -6376,6 +6391,47 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
   }
 
   /**
+   * The first piece of a slur drawn as two pieces (crossStaffSlurIsSplit()) whose voice has gone over to the end note's staff
+   * by the end of the start note's system: a slur from its start note to the voice's last note there, one curve between the
+   * staves (CrossStaffCurve) that goes on to the end of the system (GraphicalSlur.toSystemEnd). It was cut at a barline
+   * within the system into a piece on each staff, the first running over a staff the voice had left (Beethoven, Cello
+   * Sonata Op. 69 I, piano m51-52; Rachmaninoff, Cello Sonata II, piano m92). Undefined where the pieces stay as they are:
+   * no XML placement, a slur running between the staves or over its beam on the other staff. Same as osmd-dart.
+   */
+  private crossStaffFirstPiece(slur: Slur): Slur {
+    if (!this.rules.SlurPlacementFromXML || slur.PlacementXml !== PlacementEnum.Above && slur.PlacementXml !== PlacementEnum.Below ||
+        this.slurRunsBetweenStaves(slur) || this.slurStartsAtOtherStaffsBeam(slur)) {
+      return undefined;
+    }
+    const system: MusicSystem =
+      this.rules.GNote(slur.StartNote)?.parentVoiceEntry?.parentStaffEntry?.parentMeasure?.ParentStaffLine?.ParentMusicSystem;
+    const from: number = slur.StartNote.getAbsoluteTimestamp().RealValue;
+    const to: number = slur.EndNote.getAbsoluteTimestamp().RealValue;
+    let last: Note = undefined;
+    let lastTime: number = from;
+    for (const voiceEntry of slur.StartNote.ParentVoiceEntry.ParentVoice.VoiceEntries) {
+      const note: Note = voiceEntry.IsGrace ? undefined : voiceEntry.Notes.find(n => !n.isRest() && n.PrintObject);
+      const time: number = note?.getAbsoluteTimestamp().RealValue;
+      if (!note || time <= lastTime || time >= to) {
+        continue;
+      }
+      if (this.rules.GNote(note)?.parentVoiceEntry?.parentStaffEntry?.parentMeasure?.ParentStaffLine?.ParentMusicSystem === system) {
+        last = note;
+        lastTime = time;
+      }
+    }
+    if (!system || !last || last.ParentStaff !== slur.EndNote.ParentStaff) {
+      return undefined;
+    }
+    const piece: Slur = new Slur();
+    piece.StartNote = slur.StartNote;
+    piece.EndNote = last;
+    piece.PlacementXml = slur.PlacementXml;
+    piece.LineType = slur.LineType;
+    return piece;
+  }
+
+  /**
    * The CrossStaffCurve of a slur from the start entry's note to a note on another staff of the same system — or, both
    * notes on one staff, over its voice's notes on innerLine (sameStaffSlurInnerLine()) — held by the measures it spans
    * on both staves; undefined when its end note is not placed in this system.
@@ -6817,6 +6873,8 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     const crossStaffSplitAfter: Map<Slur, number> = new Map<Slur, number>();
     // the side of the end piece of those running between the staves (see slurRunsBetweenStaves()): facing the start staff
     const crossStaffPieceSide: Map<Slur, PlacementEnum> = new Map<Slur, PlacementEnum>();
+    // the first pieces of those that are one curve between the staves up to the end of the system
+    const crossStaffFirstPieces: Map<Slur, Slur> = new Map<Slur, Slur>();
     for (const musicSystem of this.musicSystems) {
       for (const staffLine of musicSystem.StaffLines) {
         for (const graphicalMeasure of staffLine.Measures) {
@@ -6829,6 +6887,14 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
                     continue;
                   }
                   const endStaffId: number = this.rules.GNote(slur.EndNote).parentVoiceEntry.parentStaffEntry.parentMeasure.ParentStaff.idInMusicSheet;
+                  const firstPiece: Slur = this.crossStaffFirstPiece(slur);
+                  const systemEnd: number = staffLine.Measures[staffLine.Measures.length - 1].parentSourceMeasure?.measureListIndex;
+                  if (firstPiece && systemEnd !== undefined) {
+                    crossStaffFirstPieces.set(slur, firstPiece);
+                    crossStaffSplitAfter.set(slur, systemEnd);
+                    (crossStaffEndPieces[endStaffId] ??= []).push({ slur, fromMeasureIndex: systemEnd + 1 });
+                    continue;
+                  }
                   const splitAfter: number = this.crossStaffSlurSplitMeasureIndex(slur);
                   crossStaffSplitAfter.set(slur, splitAfter);
                   // (the end piece from the measure after the start piece's last — from the measure before an end note
@@ -6940,9 +7006,14 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
                       // }
 
                       // Add a Graphical Slur to the staffline, if the recent note is the Startnote of a slur
-                      const gSlur: GraphicalSlur = new GraphicalSlur(slur, this.rules);
+                      const firstPiece: Slur = crossStaffFirstPieces.get(slur);
+                      const gSlur: GraphicalSlur = new GraphicalSlur(firstPiece ?? slur, this.rules);
                       staffLine.addSlurToStaffline(gSlur);
-                      if (crossStaffSplitAfter.has(slur)) {
+                      if (firstPiece) {
+                        gSlur.toSystemEnd = true;
+                        gSlur.staffEntries = [graphicalStaffEntry];
+                        this.crossStaffCurveOf(gSlur, graphicalStaffEntry);
+                      } else if (crossStaffSplitAfter.has(slur)) {
                         // the start piece of a slur between staves drawn as two pieces: closed where it changes staff
                         gSlur.isCrossStaffPiece = true;
                         openGraphicalSlurs.push(gSlur);

@@ -37,6 +37,11 @@ const OSMD_BREATH_TICK_FONT = {
 
 const { ABOVE, BELOW } = Modifier.Position;
 
+// VexFlowPatch: articulations of one note closer than the first (staff spaces) are parted by the second, see
+//   beyondInnerArticulations()
+const INNER_ARTICULATION_TOUCH = 0.05;
+const INNER_ARTICULATION_GAP = 0.3;
+
 const roundToNearestHalf = (mathFn, value) => mathFn(value / 0.5) * 0.5;
 
 // This includes both staff and ledger lines
@@ -705,6 +710,30 @@ export class Articulation extends Modifier {
       y += Math.abs(snappedLine - articLine) * staffSpace * offsetDirection;
     }
     this.renderCentred = centred; // VexFlowPatch: (for drawnInk, see draw())
-    return y;
+    return this.beyondInnerArticulations(y, centred, staffSpace);
+  }
+
+  // VexFlowPatch: y, moved away from the note where the articulation would run into one drawn nearer to the note (of a lower
+  //   text line). An accent goes out of the staff whatever its text line, and a tenuto after it, whose text line is counted
+  //   from the note, was drawn on it: the two read as one sign (Bruch, Kol Nidrei, violoncello m42: accent and tenuto over
+  //   C5). As the app stacks them.
+  beyondInnerArticulations(y, centred, staffSpace) {
+    const above = this.position === ABOVE;
+    const { height } = this.glyph.getMetrics();
+    const top = centred ? y - height / 2 : above ? y - height : y;
+    let shift = 0;
+    for (const other of this.note.getModifiers()) {
+      if (other === this || other.getCategory() !== Articulation.CATEGORY || other.getPosition() !== this.position ||
+        other.text_line >= this.text_line || !other.drawnInk) {
+        continue;
+      }
+      const { top: otherTop, bottom: otherBottom } = other.drawnInk;
+      if (top - INNER_ARTICULATION_TOUCH * staffSpace < otherBottom && top + height + INNER_ARTICULATION_TOUCH * staffSpace > otherTop) {
+        shift = above
+          ? Math.min(shift, otherTop - INNER_ARTICULATION_GAP * staffSpace - (top + height))
+          : Math.max(shift, otherBottom + INNER_ARTICULATION_GAP * staffSpace - top);
+      }
+    }
+    return y + shift;
   }
 }

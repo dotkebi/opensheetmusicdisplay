@@ -952,8 +952,10 @@ export class VexFlowMeasure extends GraphicalMeasure {
      * (Couperin, Concerts royaux IV, Courante françoise m17, m18: voice 5's quarter rest on beat 3 over the head of
      * voice 6's half note from beat 2). Here the spacing doesn't bring them that close in the corpus.
      * What the last call did is taken back first, so drawing again doesn't add it up.
+     * A rest the MusicXML puts on a line keeps it, unless it is drawn over a head at its own time, see clearPositionedRestsOfHeads().
      */
     private clearRestsOfHeldNotes(): void {
+        this.clearPositionedRestsOfHeads();
         // A timed cue chord is a GraceNote in VexFlow, outside the
         // StaveNote collision pass. Separate it from a simultaneous stem.
         for (const entry of this.staffEntries) {
@@ -982,7 +984,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
         for (let i: number = 1; i < this.staffEntries.length; i++) {
             for (const gve of this.staffEntries[i].graphicalVoiceEntries) {
                 const rest: any = (gve as VexFlowVoiceEntry).vfStaveNote;
-                if (!rest?.isRest?.() || !rest.getKeyProps) {
+                if (!rest?.isRest?.() || !rest.getKeyProps || rest.osmdExplicitRest) {
                     continue;
                 }
                 const previous: {xShiftBefore: number, xShift: number, lines: number} = rest.osmdHeldNoteMove;
@@ -1080,6 +1082,103 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 }
             }
         }
+    }
+
+    /**
+     * A rest the MusicXML puts on a line (display-step) that is drawn over the head of another voice's note at its time moves away
+     * from the head, up or down, until it clears it by a quarter of a space: its place is right in the print, where the rest stands
+     * beside the head (Rachmaninoff, Cello Sonata Op. 19 IV, Piano m4, m74: a quarter and an 8th rest over the heads of the whole
+     * notes). Not a whole-measure rest in the middle of the measure. What the last call did is taken back first. Same as osmd-dart
+     * (clearRestsOfHeldNotes()).
+     */
+    private clearPositionedRestsOfHeads(): void {
+        const gap: number = 2;
+        for (const staffEntry of this.staffEntries) {
+            for (const gve of staffEntry.graphicalVoiceEntries) {
+                const rest: any = (gve as VexFlowVoiceEntry).vfStaveNote;
+                if (!rest?.isRest?.() || !rest.getKeyProps || !rest.osmdExplicitRest) {
+                    continue;
+                }
+                if (rest.osmdClearedHeadLines) {
+                    rest.setKeyLine(0, rest.getKeyLine(0) - rest.osmdClearedHeadLines);
+                    rest.osmdClearedHeadLines = undefined;
+                }
+                if (rest.osmdInvisible || rest.osmdPositionedMeasureRest) {
+                    continue;
+                }
+                const restBox: VF.BoundingBox = rest.getBoundingBox();
+                const restLeft: number = restBox.getX() + rest.getXShift();
+                const restRight: number = restLeft + restBox.getW();
+                const above: number = rest.glyph.line_above;
+                const below: number = rest.glyph.line_below;
+                const start: number = rest.getKeyLine(0);
+                const heads: {low: number, high: number}[] = [];
+                for (const other of staffEntry.graphicalVoiceEntries) {
+                    const note: any = (other as VexFlowVoiceEntry).vfStaveNote;
+                    if (other.parentVoiceEntry.ParentVoice === gve.parentVoiceEntry.ParentVoice || other.parentVoiceEntry.IsGrace ||
+                        !note?.getKeyProps || note.isRest() || note.osmdInvisible || note.getStave() !== rest.getStave()) {
+                        continue;
+                    }
+                    const lines: number[] = note.getKeyProps().map((props: any) => props.line);
+                    const head: {low: number, high: number} = {low: Math.min(...lines) - 0.5, high: Math.max(...lines) + 0.5};
+                    if (restLeft >= note.getNoteHeadEndX() + gap || restRight <= note.getNoteHeadBeginX() ||
+                        start - below >= head.high - 0.25 || start + above <= head.low + 0.25) { // (touching at most)
+                        continue;
+                    }
+                    heads.push(head);
+                }
+                if (heads.length === 0) {
+                    continue;
+                }
+                const middle: number = (Math.min(...heads.map(head => head.low)) + Math.max(...heads.map(head => head.high))) / 2;
+                const side: number = start === middle ? rest.getStemDirection() : (start > middle ? 1 : -1);
+                let line: number = start;
+                for (let step: number = 0; step < 12 && heads.some(head =>
+                    line - below < head.high + 0.25 && line + above > head.low - 0.25); step++) {
+                    line += 0.5 * side;
+                }
+                if (line !== start) {
+                    rest.setKeyLine(0, line);
+                    rest.osmdClearedHeadLines = line - start;
+                }
+            }
+        }
+    }
+
+    /** VexFlow lines the rests of a tuplet up with its notes. A rest before or after all of them stays on the middle line where the
+     *  staff has one voice in the measure, as printed: before chords over the staff the rests went over the staff with them (Fauré,
+     *  Elegie Op. 24, Piano m42-44: 32nd rests of triplets). Same as osmd-dart.
+     *  @returns the function that puts them back on their lines, once the tuplet is made */
+    private keepOuterTupletRests(notes: any[]): () => void {
+        const voices: Set<Voice> = new Set();
+        for (const staffEntry of this.staffEntries) {
+            for (const gve of staffEntry.graphicalVoiceEntries) {
+                if (gve.notes.some(note => note.sourceNote.PrintObject)) {
+                    voices.add(gve.parentVoiceEntry.ParentVoice);
+                }
+            }
+        }
+        const isRest: (note: any) => boolean = (note: any): boolean => !!note?.isRest?.();
+        const first: number = notes.findIndex(note => !isRest(note));
+        let last: number = notes.length - 1;
+        while (last >= 0 && isRest(notes[last])) {
+            last--;
+        }
+        const kept: {rest: any, line: number}[] = [];
+        if (voices.size === 1 && first >= 0) {
+            notes.forEach((note, i) => {
+                if ((i < first || i > last) && isRest(note) && note.getKeyLine && note.setKeyLine) {
+                    kept.push({rest: note, line: note.getKeyLine(0)});
+                }
+            });
+        }
+        return () => {
+            for (const {rest, line} of kept) {
+                if (rest.getKeyLine(0) !== line) {
+                    rest.setKeyLine(0, line);
+                }
+            }
+        };
     }
 
     /**
@@ -1734,6 +1833,55 @@ export class VexFlowMeasure extends GraphicalMeasure {
             }
         }
         return found;
+    }
+
+    /** The room in units between the wavy line of an arpeggio through both staves and the glyphs of a dynamic right of it. */
+    public static readonly CrossStaffArpeggioDynamicRoom: number = 0.4;
+
+    /** The x (units from the staffline's left) of the wavy line of an arpeggio that goes through the room between the staffline's
+     * staff and the next one of its instrument (below it, or above it) at the timestamp in the source measure; undefined if none
+     * does. A dynamic centred on the chord there lay on the line (Glazunov, Chant du ménestrel, piano m25; Bruch, Kol Nidrei,
+     * piano m57): it starts right of it (VexFlowMusicSheetCalculator). Same as osmd-dart.
+     */
+    public static crossStaffArpeggioXAt(staffLine: StaffLine, source: SourceMeasure, timestamp: Fraction, below: boolean,
+                                        rules: EngravingRules): number {
+        const staff: Staff = staffLine.ParentStaff;
+        if (!staff || !rules.RenderArpeggios) {
+            return undefined;
+        }
+        for (const line of staffLine.ParentMusicSystem?.StaffLines ?? []) {
+            if (line.ParentStaff?.ParentInstrument !== staff.ParentInstrument) {
+                continue;
+            }
+            const entry: GraphicalStaffEntry = line.Measures.find(measure => measure?.parentSourceMeasure === source)?.staffEntries
+                .find(se => Math.abs(se.relInMeasureTimestamp.RealValue - timestamp.RealValue) <= 1e-6);
+            for (const gve of entry?.graphicalVoiceEntries ?? []) {
+                const arpeggio: Arpeggio = gve.parentVoiceEntry?.Arpeggio;
+                if (!arpeggio || arpeggio.parentVoiceEntry !== gve.parentVoiceEntry) {
+                    continue;
+                }
+                const notes: VexFlowGraphicalNote[] = arpeggio.notes.map(note => rules.GNote(note) as VexFlowGraphicalNote)
+                    .filter(note => (note?.vfnote?.[0] as any) instanceof VF.StaveNote);
+                const lineOf: (note: VexFlowGraphicalNote) => StaffLine = note =>
+                    note.parentVoiceEntry.parentStaffEntry.parentMeasure.ParentStaffLine;
+                const staves: number[] = notes.map(note => lineOf(note)?.ParentStaff?.idInMusicSheet);
+                if (!staves.includes(staff.idInMusicSheet) ||
+                    !staves.some(id => below ? id > staff.idInMusicSheet : id < staff.idInMusicSheet)) {
+                    continue;
+                }
+                let left: number = undefined;
+                for (const note of notes) {
+                    const x: number = (VF.Stroke as any).leftOfChords([note.vfnote[0]]);
+                    if (x !== undefined) {
+                        const relative: number = VexFlowMusicSheetDrawer.staffLineNoteFrame(note).x(x) +
+                            lineOf(note).PositionAndShape.AbsolutePosition.x - staffLine.PositionAndShape.AbsolutePosition.x;
+                        left = left === undefined ? relative : Math.min(left, relative);
+                    }
+                }
+                return left;
+            }
+        }
+        return undefined;
     }
 
     /** By how many pixels the stem of a note of this measure in a tremolo between the staves of its instrument
@@ -3605,6 +3753,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
                             }
                         }
                       }
+                      const putBackOuterRests: () => void = this.keepOuterTupletRests(tupletStaveNotes);
                       const vftuplet: VF.Tuplet = new VF.Tuplet(tupletStaveNotes,
                         {
                           bracketed: bracketed,
@@ -3614,6 +3763,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
                           ratioed: tuplet.Ratioed,
                           y_offset: yOffset,
                         });
+                      putBackOuterRests();
                       (vftuplet as any).curved = tuplet.CurvedBracket; // drawn as an arc if it is bracketed, see tuplet.js draw()
                       if (crossesStaves) {
                         // A tuplet crossing the staves is made once the other staff's notes exist, after the voice of one of
@@ -3766,6 +3916,17 @@ export class VexFlowMeasure extends GraphicalMeasure {
                         (graceSlurPlacement === PlacementEnum.Above || graceSlurPlacement === PlacementEnum.Below)) {
                         (graceNoteGroup as any).slur_direction = graceSlurPlacement === PlacementEnum.Below ?
                             VF.StaveNote.STEM_UP : VF.StaveNote.STEM_DOWN; // a VexFlow tie for stem up curves below the notes
+                        // a second slur to the main note, placed on the other side
+                        const otherPlacement: PlacementEnum = graceSlurPlacement === PlacementEnum.Below ?
+                            PlacementEnum.Above : PlacementEnum.Below;
+                        const graceIndex: number = gracesOfMainNote.findIndex(
+                            (graceGve: GraphicalVoiceEntry) => graceGve.parentVoiceEntry.hasGraceGroupSlur(otherPlacement));
+                        if (graceIndex >= 0) {
+                            (graceNoteGroup as any).second_slur_options = {
+                                direction: otherPlacement === PlacementEnum.Below ? VF.StaveNote.STEM_UP : VF.StaveNote.STEM_DOWN,
+                                grace_index: graceIndex,
+                            };
+                        }
                     }
                     let xMargin: number = this.rules.GraceNoteGroupXMargin;
                     if (graceNotes.length > 1) {
@@ -3858,7 +4019,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     //   the staff, which are next to the notes of another voice: the longer ticks leave room after the last.)
                     const isWholeMeasureRest: boolean = !(vexFlowVoiceEntry.vfStaveNote as any).osmdPositionedMeasureRest &&
                         (sourceNote.IsWholeMeasureRest ||
-                        graphicalLength.RealValue === this.parentSourceMeasure.ActiveTimeSignature.RealValue);
+                        this.parentSourceMeasure.isWholeMeasureLength(graphicalLength, sourceNote));
                     const ticksMismatch: boolean =
                         Math.abs(vfTicks.value() - graphicalLength.RealValue * VF.RESOLUTION) > 0.001;
                     // (not for stand-alone grace notes, whose vexflow ticks the rest filling above has used and fitted)

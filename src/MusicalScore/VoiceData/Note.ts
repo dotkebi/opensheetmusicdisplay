@@ -72,6 +72,7 @@ export class Note {
     private noteTies: Tie[] = [];
     private glissando: Glissando;
     private slurs: Slur[] = [];
+    private writtenSlurs: Slur[];
     private playbackInstrumentId: string = undefined;
     private notehead: Notehead = undefined;
     /** Custom notehead vexflow code. E.g. "vb" = quarter, "v1d" = whole, "v53" = half, etc. - see tables.js
@@ -255,6 +256,15 @@ export class Note {
      *  the MusicXML (PlacementEnum.NotYetDefined if none). Undefined if there is none. A short tie is drawn to the right of the
      *  note, see VexFlowMusicSheetCalculator.layoutLetRingTie(). */
     public LetRingDirection: PlacementEnum;
+    /** The slurs of the note as written, where the layout has put some at another note of its chord
+     *  (CrossStaffChord.placeSlurs()), else its NoteSlurs. For playback. */
+    public get WrittenSlurs(): Slur[] {
+        return this.writtenSlurs ?? this.slurs;
+    }
+    /** Keeps the note's slurs of now as its WrittenSlurs. */
+    public keepWrittenSlurs(): void {
+        this.writtenSlurs ??= this.slurs.slice();
+    }
     public get NoteSlurs(): Slur[] {
         return this.slurs;
     }
@@ -381,7 +391,7 @@ export class Note {
      * whole rest: length = measure length. (4/4 in a 4/4 time signature, 3/4 in a 3/4 time signature, 1/4 in a 1/4 time signature, etc.)
      */
     public isWholeRest(): boolean {
-        return this.isRest() && this.Length.RealValue === this.sourceMeasure.ActiveTimeSignature.RealValue;
+        return this.isRest() && this.sourceMeasure.isWholeMeasureLength(this.Length, this);
     }
 
     /** Whether the note fills the whole measure. */

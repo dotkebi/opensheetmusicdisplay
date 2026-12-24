@@ -27,7 +27,13 @@ export class Accidental extends Modifier {
   static get CATEGORY() { return 'accidentals'; }
 
   // Arrange accidentals inside a ModifierContext.
-  static format(accidentals, state, context) {
+  static format(allAccidentals, state, context) {
+    // VexFlowPatch: the accidentals of a note moved right of another voice's altered unison stand between the two notes
+    //   (StaveNote.placeAlteredUnison()) and take no part here
+    const accidentals = allAccidentals && allAccidentals.filter(accidental => accidental.osmdBesideHead === undefined);
+    for (const accidental of allAccidentals || []) {
+      if (accidental.osmdBesideHead !== undefined) accidental.x_shift = accidental.osmdBesideHead;
+    }
     const noteheadAccidentalPadding = 1;
     const leftShift = state.left_shift + noteheadAccidentalPadding;
     const accidentalSpacing = 3;

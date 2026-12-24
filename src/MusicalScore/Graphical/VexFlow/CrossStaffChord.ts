@@ -1,3 +1,4 @@
+import { PlacementEnum } from "../../VoiceData/Expressions/AbstractExpression";
 import { Note } from "../../VoiceData/Note";
 import { Staff } from "../../VoiceData/Staff";
 import { StemDirectionType, VoiceEntry } from "../../VoiceData/VoiceEntry";
@@ -97,6 +98,64 @@ export class CrossStaffChord {
         const parts: VoiceEntry[] = CrossStaffChord.partsOf(voiceEntry);
         const up: boolean = CrossStaffChord.stemDirection(voiceEntry) === StemDirectionType.Up;
         return parts[parts.indexOf(voiceEntry) + (up ? -1 : 1)];
+    }
+
+    /** The note of the note's chord on the outer staff on a slur's side: of the top staff's part for a slur above, of the bottom
+     *  staff's for one below; the note itself if its chord is on one staff. */
+    public static slurNoteOf(note: Note, above: boolean): Note {
+        const main: VoiceEntry = note?.ParentVoiceEntry?.ChordPartOf ?? note?.ParentVoiceEntry;
+        if (!main || main.ChordParts.length === 0) {
+            return note;
+        }
+        const side: number = above ? 1 : -1;
+        let best: Note = note;
+        for (const part of [main, ...main.ChordParts]) {
+            for (const other of part.Notes) {
+                if (other.isRest() || !other.PrintObject || !other.ParentStaff) {
+                    continue;
+                }
+                const down: number = side * (CrossStaffChord.staffIndex(best.ParentVoiceEntry) - CrossStaffChord.staffIndex(part));
+                if (down > 0 || down === 0 && best.ParentVoiceEntry !== note.ParentVoiceEntry && side * (other.halfTone - best.halfTone) > 0) {
+                    best = other;
+                }
+            }
+        }
+        return best;
+    }
+
+    /** Puts the slurs that start or end at a chord on several staves at its outer note on their side (slurNoteOf()), as at a
+     *  chord on one staff. MusicXML gives them to the chord's first note, whichever staff it is on: a slur above over the right
+     *  hand's chords ended down at the last one's note on the lower staff (Bruch, Kol Nidrei, piano m80), one along such chords
+     *  ran between the staves through their stems (Beethoven, Cello Sonata Op. 69 I, piano m16-17). Before the layout; playback
+     *  goes by the notes they are written at (Note.WrittenSlurs, Slur.WrittenStartNote). As osmd-dart's CrossStaffChord.placeSlurs. */
+    public static placeSlurs(voiceEntry: VoiceEntry): void {
+        if (!voiceEntry.ChordPartOf && voiceEntry.ChordParts.length === 0) {
+            return;
+        }
+        for (const note of voiceEntry.Notes) {
+            for (const slur of note.NoteSlurs.slice()) {
+                if (slur.PlacementXml !== PlacementEnum.Above && slur.PlacementXml !== PlacementEnum.Below || slur.isGraceGroupSlur()) {
+                    continue;
+                }
+                const outer: Note = CrossStaffChord.slurNoteOf(note, slur.PlacementXml === PlacementEnum.Above);
+                if (outer === note || slur.StartNote === outer || slur.EndNote === outer) {
+                    continue;
+                }
+                if (slur.StartNote !== note && slur.EndNote !== note) {
+                    continue;
+                }
+                note.keepWrittenSlurs();
+                outer.keepWrittenSlurs();
+                slur.keepWrittenNotes();
+                if (slur.StartNote === note) {
+                    slur.StartNote = outer;
+                } else {
+                    slur.EndNote = outer;
+                }
+                note.NoteSlurs.splice(note.NoteSlurs.indexOf(slur), 1);
+                outer.NoteSlurs.push(slur);
+            }
+        }
     }
 
     /** The note that stands for the note's chord in its beam: one of the tipPart(), where the beam meets the stem. The note

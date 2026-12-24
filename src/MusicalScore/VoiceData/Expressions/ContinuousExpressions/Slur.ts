@@ -11,6 +11,8 @@ export class Slur {
 
     private startNote: Note;
     private endNote: Note;
+    private writtenStartNote: Note;
+    private writtenEndNote: Note;
     public PlacementXml: PlacementEnum; // how the slur is placed in the XML
     /** The slur's line in the XML (line-type), "dashed" or "dotted"; undefined: solid (Vivaldi, Concerto Op. 44 No. 11
      *  (Eulenburg): the editor's dotted slurs). See CurveLineType. */
@@ -35,6 +37,20 @@ export class Slur {
     }
     public set EndNote(value: Note) {
         this.endNote = value;
+    }
+    /** The note the slur starts at as written, where the layout has put its start at another note of the chord
+     *  (CrossStaffChord.placeSlurs()), else its StartNote. For playback. */
+    public get WrittenStartNote(): Note {
+        return this.writtenStartNote ?? this.startNote;
+    }
+    /** As WrittenStartNote, for the slur's end. */
+    public get WrittenEndNote(): Note {
+        return this.writtenEndNote ?? this.endNote;
+    }
+    /** Keeps the slur's notes of now as its WrittenStartNote and WrittenEndNote. */
+    public keepWrittenNotes(): void {
+        this.writtenStartNote ??= this.startNote;
+        this.writtenEndNote ??= this.endNote;
     }
     /* The next three leave out a grace note group's arc to its main note (isGraceGroupSlur()): drawn by the group, not as a
      * GraphicalSlur, it doesn't take a note's slur end (Bowen, Viola Sonata No. 2 I m221: the slur below from D5 to D6 keeps

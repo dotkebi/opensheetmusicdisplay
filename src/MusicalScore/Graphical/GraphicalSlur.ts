@@ -131,6 +131,9 @@ export class GraphicalSlur extends GraphicalCurve {
      *  (see VexFlowMusicSheetCalculator.crossStaffSlurIsSplit()): its start piece ends at the end of the start note's
      *  measure, its end piece starts at the start of the following measure, instead of at the staff line's ends. */
     public isCrossStaffPiece: boolean = false;
+    /** The first piece of a slur between staves going on in the next system, drawn as one curve between the staves to the end
+     *  of its system (VexFlowMusicSheetCalculator.crossStaffFirstPiece()): beyond its slur's end note. */
+    public toSystemEnd: boolean = false;
     /** Whether a cross-staff piece on the end note's staff starts over (under) the start note on the other staff
      *  (VexFlowMusicSheetCalculator.slurStartsAtOtherStaffsBeam()). */
     public fromStartNote: boolean = false;
@@ -1273,7 +1276,7 @@ export class GraphicalSlur extends GraphicalCurve {
      *  less between close chords, down to innerSlurMinGap for a curve innerSlurMinWidth wide. */
     private static readonly innerSlurGap: number = 0.3;
     private static readonly innerSlurMinGap: number = 0.1;
-    private static readonly innerSlurMinWidth: number = 0.5;
+    private static readonly innerSlurMinWidth: number = 0.4;
     /** How far (in units) a slur from an inner note of a chord whose outer note on its side has a curve to the same chord goes
      *  beyond the chord's curve when there is no room between the chords (see [[calculateInnerChordCurve]]). */
     private static readonly innerSlurOutsideShift: number = 1.0;
@@ -1306,10 +1309,12 @@ export class GraphicalSlur extends GraphicalCurve {
         if (split) {
             slurStartNote ??= this.otherChordNote(this.slur.StartNote);
             slurEndNote ??= this.otherChordNote(this.slur.EndNote);
-        } else if (this.staffEntries.length !== 2) {
+        } else if (this.staffEntries.length < 2) {
             return false;
         }
-        if (!slurStartNote || !slurEndNote || !this.hasOuterCurveInChord(slurStartNote, slurEndNote)) {
+        if (!slurStartNote || !slurEndNote ||
+            !split && this.staffEntries.length > 2 && !this.onlyOtherVoicesAside(slurStartNote, slurEndNote) ||
+            !this.hasOuterCurveInChord(slurStartNote, slurEndNote)) {
             return false;
         }
         const startVf: any = (slurStartNote as VexFlowGraphicalNote).vfnote?.[0];
@@ -1378,6 +1383,34 @@ export class GraphicalSlur extends GraphicalCurve {
         return true;
     }
 
+    /** Whether the staff entries between the two chords hold only other voices' notes and rests beyond the room of an inner
+     *  curve (calculateInnerChordCurve()) between the two noteheads (Fauré, Élégie, piano m16: the octave G2/G1 on the offbeat
+     *  below the left hand's chords). */
+    private onlyOtherVoicesAside(slurStartNote: GraphicalNote, slurEndNote: GraphicalNote): boolean {
+        const voice: Voice = slurStartNote.sourceNote.ParentVoiceEntry.ParentVoice;
+        const startY: number = GraphicalSlur.noteYInStaffLine(slurStartNote);
+        const endY: number = GraphicalSlur.noteYInStaffLine(slurEndNote);
+        const above: boolean = this.placement === PlacementEnum.Above;
+        const top: number = Math.min(startY, endY) - (above ? 1 + GraphicalSlur.innerSlurMaxHeight : 0);
+        const bottom: number = Math.max(startY, endY) + (above ? 0 : 1 + GraphicalSlur.innerSlurMaxHeight);
+        for (const entry of this.staffEntries.slice(1, -1)) {
+            for (const voiceEntry of entry.graphicalVoiceEntries) {
+                if (voiceEntry.notes.every(note => !note.sourceNote.PrintObject)) {
+                    continue;
+                }
+                if (voiceEntry.parentVoiceEntry.ParentVoice === voice) {
+                    return false;
+                }
+                const box: BoundingBox = voiceEntry.PositionAndShape;
+                const y: number = box.RelativePosition.y;
+                if (y + box.BorderTop < bottom && y + box.BorderBottom > top) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     /** Recover the other note only for two single-entry pieces of the same slur on adjacent measures.
      * A longer phrase can also have a single entry at one end. It must keep its ordinary continuation. */
     private otherChordNote(note: Note): GraphicalNote {
@@ -1401,7 +1434,9 @@ export class GraphicalSlur extends GraphicalCurve {
     /** Whether the slur starts at an inner note of its chord and the chord's outer note on the slur's side starts a slur
      *  placed on that side in the XML, or a tie curved to that side, ending in the slur's end chord. A slur on the chord's
      *  bottom note placed above, the usual MusicXML for a slur over the chord, stays over the chord, also over a tie of its
-     *  top note (Torelli, Tu lo sai, piano m36) or of a middle note (Pergolesi/Ciampi, Nina, piano m12). */
+     *  top note (Torelli, Tu lo sai, piano m36) or of a middle note (Pergolesi/Ciampi, Nina, piano m12). With a slur of its
+     *  own over the chord's top note it is the inner one of two (Fauré, Élégie, piano m16: the left hand's Ab3/Eb3-G3/D3, a
+     *  slur above for each note). */
     private hasOuterCurveInChord(slurStartNote: GraphicalNote, slurEndNote: GraphicalNote): boolean {
         const above: boolean = this.placement === PlacementEnum.Above;
         const endChord: GraphicalVoiceEntry = slurEndNote.parentVoiceEntry;
@@ -1423,7 +1458,7 @@ export class GraphicalSlur extends GraphicalCurve {
             }
         }
         const startY: number = GraphicalSlur.noteYInStaffLine(slurStartNote);
-        if (outer === undefined || outer === slurStartNote || startY === outerY || startY === innerY) {
+        if (outer === undefined || outer === slurStartNote || startY === outerY) {
             return false; // not an inner note
         }
         for (const slur of outer.sourceNote.NoteSlurs) {
@@ -1431,6 +1466,9 @@ export class GraphicalSlur extends GraphicalCurve {
                 slur.PlacementXml === this.placement && !slur.isGraceGroupSlur()) { // (a grace group's arc: no GraphicalSlur)
                 return true;
             }
+        }
+        if (startY === innerY) {
+            return false; // (under a tie: over the chord)
         }
         const tie: Tie = outer.sourceNote.NoteTie;
         const tieIndex: number = tie ? tie.Notes.indexOf(outer.sourceNote) : -1;

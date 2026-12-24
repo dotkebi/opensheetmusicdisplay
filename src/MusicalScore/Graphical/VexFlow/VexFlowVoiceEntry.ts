@@ -93,6 +93,9 @@ export class VexFlowVoiceEntry extends GraphicalVoiceEntry {
     public set vfStaveNote(value: VF.StemmableNote) {
         this.mVexFlowStaveNote = value;
         const entry: VoiceEntry = this.parentVoiceEntry;
+        if (value) { // for two voices with C natural and C sharp, see VexFlowPatch stavenote.js placeAlteredUnison()
+            (value as any).osmdAlterations = this.notes.map((note: GraphicalNote): number => note.sourceNote.Pitch?.AccidentalHalfTones);
+        }
         if (value && entry && !entry.IsGrace && entry.Notes.length > 0 && entry.Notes.every((note: Note): boolean => note.PrintObject) &&
             (entry.StemDirectionXml === StemDirectionType.Up || entry.StemDirectionXml === StemDirectionType.Down) &&
             entry.ParentSourceStaffEntry?.VoiceEntries.length > 1) {

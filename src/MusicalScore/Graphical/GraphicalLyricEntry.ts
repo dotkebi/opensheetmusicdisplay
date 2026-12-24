@@ -61,6 +61,11 @@ export class GraphicalLyricEntry {
             graphicalStaffEntry.PositionAndShape,
         );
         this.graphicalLabel.SVGClass = "osmd-lyrics";
+        // before the label is measured: italics are narrower. The style of a chorus or translation is only set when the lyrics are
+        //   positioned (MusicSheetCalculator).
+        if (lyricsEntry.textFontStyle !== undefined) {
+            this.graphicalLabel.Label.fontStyle = lyricsEntry.textFontStyle;
+        }
         this.graphicalLabel.Label.colorDefault = rules.DefaultColorLyrics; // if undefined, no change. saves an if check
         this.graphicalLabel.PositionAndShape.RelativePosition = new PointF2D(0, staffHeight);
         this.graphicalLabel.setLabelPositionAndShapeBorders(); // needed to have Size.width
