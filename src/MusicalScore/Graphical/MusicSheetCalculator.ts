@@ -4839,7 +4839,10 @@ export abstract class MusicSheetCalculator {
 
         const startCollideBox: BoundingBox =
             this.dynamicExpressionMap.get(graphicalContinuousDynamic.ContinuousDynamic.StartMultiExpression.AbsoluteTimestamp.RealValue);
-        if (startCollideBox && !startIsClipped) { // (a cut-off start's dynamic isn't drawn)
+        // (a cut-off start's dynamic isn't drawn; a soft accent stays at its note: another one at the same time on the other side of
+        //   the staff moved its start only, past its end, so that its halves lay over each other - Schumann, Op. 70, piano m42-43.
+        //   Same as osmd-dart)
+        if (startCollideBox && !startIsClipped && !isSoftAccent) {
             if ((startCollideBox.DataObject as any).ParentStaffLine === staffLine) {
                 // TODO the dynamicExpressionMap doesn't distinguish between staffLines, so we may react to a different staffline otherwise
                 //   so the more fundamental solution would be to fix dynamicExpressionMap mapping across stafflines.
@@ -4947,6 +4950,8 @@ export abstract class MusicSheetCalculator {
             lowerStartX = endPosInStaffLine.x + wedgePadding;
             lowerEndX = lowerStartX + staffEntryWidth / 2 * sizeFactor;
         }
+        // (a soft accent's second half is on the same row: it must be clear of the notes too)
+        const rowEndX: number = isSoftAccent ? lowerEndX : upperEndX;
 
         // the Height of the Expression's placement
         let idealY: number = 0;
@@ -4987,7 +4992,7 @@ export abstract class MusicSheetCalculator {
             }
             // must check BottomLine for possible collisions within the Length of the Expression
             // find the corresponding max value for the given Length
-            let maxBottomLineValueForExpressionLength: number = skyBottomLineCalculator.getBottomLineMaxInRange(upperStartX, upperEndX);
+            let maxBottomLineValueForExpressionLength: number = skyBottomLineCalculator.getBottomLineMaxInRange(upperStartX, rowEndX);
             graphicalContinuousDynamic.LineBeforeWedge = maxBottomLineValueForExpressionLength;
 
             // if collisions, then set the Height accordingly
@@ -5048,7 +5053,7 @@ export abstract class MusicSheetCalculator {
                 idealY += this.rules.WedgeVerticalMargin;
             }
             if (sameStaffLine) {
-                idealY = this.wedgeBeyondCrossStaffCurves(staffLine, upperStartX, upperEndX, idealY,
+                idealY = this.wedgeBeyondCrossStaffCurves(staffLine, upperStartX, rowEndX, idealY,
                                                           this.rules.WedgeOpeningLength, true);
             }
 
@@ -5082,7 +5087,7 @@ export abstract class MusicSheetCalculator {
 
             // must check SkyLine for possible collisions within the Length of the Expression
             // find the corresponding min value for the given Length
-            let minSkyLineValueForExpressionLength: number = skyBottomLineCalculator.getSkyLineMinInRange(upperStartX, upperEndX);
+            let minSkyLineValueForExpressionLength: number = skyBottomLineCalculator.getSkyLineMinInRange(upperStartX, rowEndX);
             graphicalContinuousDynamic.LineBeforeWedge = minSkyLineValueForExpressionLength;
 
             // if collisions, then set the Height accordingly
@@ -5139,7 +5144,7 @@ export abstract class MusicSheetCalculator {
             if (!sameStaffLine) {
                 endIdealY -= this.rules.WedgeVerticalMargin;
             } else {
-                idealY = this.wedgeBeyondCrossStaffCurves(staffLine, upperStartX, upperEndX, idealY,
+                idealY = this.wedgeBeyondCrossStaffCurves(staffLine, upperStartX, rowEndX, idealY,
                                                           this.rules.WedgeOpeningLength, false);
             }
         }
@@ -5233,7 +5238,9 @@ export abstract class MusicSheetCalculator {
                 endGraphicalContinuousDynamic.calcPsi();
             }
         }
-        this.dynamicExpressionMap.set(endAbsoluteTimestamp.RealValue, graphicalContinuousDynamic.PositionAndShape);
+        if (!isSoftAccent) { // (a wedge from the note of a soft accent starts at the note)
+            this.dynamicExpressionMap.set(endAbsoluteTimestamp.RealValue, graphicalContinuousDynamic.PositionAndShape);
+        }
     }
 
     /**
@@ -8843,8 +8850,7 @@ export abstract class MusicSheetCalculator {
                     }
 
                     if (this.graphicalMusicSheet.MeasureList[i][j].isVisible()) {
-                        for (let k: number = 0; k < sourceMeasure.StaffLinkedExpressions[j].length; k++) {
-                            const multiExpression: MultiExpression = sourceMeasure.StaffLinkedExpressions[j][k];
+                        for (const multiExpression of this.softAccentsFirst(sourceMeasure.StaffLinkedExpressions[j])) {
                             if (insideWedges.has(multiExpression) !== firstPass) {
                                 continue;
                             }
@@ -8861,6 +8867,17 @@ export abstract class MusicSheetCalculator {
             }
         }
         this.dynamicExpressionMap.clear();
+    }
+
+    /** The expressions of a staff's measure in their order, but the soft accents ("<>") before the others: they belong to their notes
+     *  as articulations, and the dynamics and words at the notes go beyond them (Schumann, Op. 70, piano m43: "cresc." is printed
+     *  under the lower <>; read after the note's directions, the <> went under the word). Same as osmd-dart. */
+    private softAccentsFirst(expressions: MultiExpression[]): MultiExpression[] {
+        const isSoftAccent: (expression: MultiExpression) => boolean = expression => !!expression.StartingContinuousDynamic?.IsStartOfSoftAccent;
+        if (!expressions.some(isSoftAccent)) {
+            return expressions;
+        }
+        return [...expressions.filter(isSoftAccent), ...expressions.filter(expression => !isSoftAccent(expression))];
     }
 
     /**

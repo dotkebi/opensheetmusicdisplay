@@ -179,6 +179,9 @@ export class CrossStaffCurve {
      *  ends: near an end, the arch turns steeply into it. */
     private static readonly ControlFractions: number[] = [0.02, 0.1, 0.2, 0.3, 0.4];
 
+    /** The most a wide slur's arch may go past one of its ends across, in staff spaces (about a notehead), see fitArch(). */
+    private static readonly MaxOverhang: number = 1;
+
     /** The calculated curve, in the frame of the last calculate(): cubic Bézier segments, end to end. */
     public segments: Segment[] = [];
     public placement: PlacementEnum = PlacementEnum.NotYetDefined;
@@ -400,6 +403,22 @@ export class CrossStaffCurve {
                 below = steepBelow;
             }
         }
+        // a slur whose start's voice begins another one before its end, going on to its end or longer: the notes from there on are
+        //   the next slur's, and the print goes between them and the other staff's notes to the end note (Schumann, Op. 70, piano
+        //   m58-60: under the right hand's last two eighths and their slur down to the left hand's A3; over them it rose 5 over
+        //   the staff and fell along the A5's stem). Only where that is clear of all notes, stems and beams. As in osmd-dart.
+        const nextSlurFrom: number = best && !sameStaff && !betweenStaves ? this.nextSlurFrom(startLine) : undefined;
+        if (nextSlurFrom !== undefined) {
+            const own: CrossStaffCurveNote[] = [
+                ...this.voiceNotesBetween(geometry, startLine, nextSlurFrom), ...this.voiceNotesBetween(geometry, otherLine)];
+            const passing: SlurFit = this.fitSlur(rules, geometry, upper, lower, upperOrigin, lowerOrigin, start, end, own, below, false,
+                                                  [], false, false, curve => this.passesClear(geometry, curve, [startLine, otherLine]));
+            const reach: (tried: SlurFit) => number = tried =>
+                CrossStaffCurve.reach(tried.segments, tried.segments[0][0], tried.segments[tried.segments.length - 1][3], below);
+            if (passing && reach(passing) < reach(best)) {
+                best = passing;
+            }
+        }
         if (!best) {
             return false;
         }
@@ -416,11 +435,12 @@ export class CrossStaffCurve {
     }
 
     /** The slur's curve on one side: the best of its end pairs (calculateSlur()), or for a steep one from its notes'
-     *  facing sides (facingEnd()). */
+     *  facing sides (facingEnd()). With accept only one arch it accepts, undefined without one. */
     private fitSlur(rules: EngravingRules, geometry: CrossStaffCurveGeometry, upper: StaffLine, lower: StaffLine,
                     upperOrigin: PointF2D, lowerOrigin: PointF2D, start: CrossStaffCurveNote, end: CrossStaffCurveNote,
                     inner: CrossStaffCurveNote[], below: boolean, steep: boolean,
-                    facing: CrossStaffCurveNote[] = [], between: boolean = false, sameStaff: boolean = false): SlurFit {
+                    facing: CrossStaffCurveNote[] = [], between: boolean = false, sameStaff: boolean = false,
+                    accept: (curve: Segment[]) => boolean = undefined): SlurFit {
         const gap: number = rules.SlurNoteHeadYOffset;
         const far: StaffLine = below ? upper : lower;
         const farOrigin: PointF2D = below ? upperOrigin : lowerOrigin;
@@ -470,12 +490,18 @@ export class CrossStaffCurve {
             //   and the other staff's notes stand high over a nearly level line, those near its ends projecting past
             //   it along the line, Bellini Sogno m36's C4 at its end)
             const upright: boolean = sameStaff && p3.x - p0.x > 0.5;
-            const arch: Segment[] = this.fitArch(rules, p0, p3, points, below, bowCap);
+            const arch: Segment[] = this.fitArch(rules, p0, p3, points, below, bowCap, accept);
+            if (!arch) {
+                continue;
+            }
             const archReach: number = CrossStaffCurve.reach(arch, p0, p3, below);
             // (the hull reaches as far as its highest corner: an obstacle, or the least bow)
             const hullReach: number = CrossStaffCurve.hullHeight(rules, p0, p3, points, below, bowCap, upright);
             const cleanArch: boolean = CrossStaffCurve.uncleared(arch, points, below, upright) === 0;
-            const useArch: boolean = archReach <= hullReach * 1.25 + 0.5 && cleanArch;
+            if (accept && !cleanArch) {
+                continue;
+            }
+            const useArch: boolean = !!accept || archReach <= hullReach * 1.25 + 0.5 && cleanArch;
             const hull: Segment[] = useArch ? arch : this.hullCurve(rules, p0, p3, points, below, bowCap, upright);
             // one clean arch first, then the usual ends, then the lower curve (a blocked one between the staves after the
             //   others). The hull at ends where a clean arch was found too, taller than the hull, counts as a clean arch:
@@ -744,13 +770,16 @@ export class CrossStaffCurve {
         return new PointF2D(headCenterX(note) + (isStart ? 0.2 : -0.2), (below ? headBottom(note) : headTop(note)) + side * gap);
     }
 
-    /** The notes of the curve's measures on both staves, any voice, across its width — but its own two. */
-    private notesUnder(geometry: CrossStaffCurveGeometry, curve: Segment[]): CrossStaffCurveNote[] {
+    /** The notes of the curve's measures on both staves (or on one of them, on), any voice, across its width — but its own two. */
+    private notesUnder(geometry: CrossStaffCurveGeometry, curve: Segment[], on: StaffLine = undefined): CrossStaffCurveNote[] {
         const xs: number[] = CrossStaffCurve.sampleOf(curve, 16).map(p => p.x);
         const fromX: number = Math.min(...xs) - 1;
         const toX: number = Math.max(...xs) + 1;
         const result: CrossStaffCurveNote[] = [];
         for (const measure of this.participants) {
+            if (on && measure.ParentStaffLine !== on) {
+                continue;
+            }
             for (const staffEntry of measure.staffEntries) {
                 for (const voiceEntry of staffEntry.graphicalVoiceEntries) {
                     for (const gNote of voiceEntry.notes) {
@@ -782,8 +811,9 @@ export class CrossStaffCurve {
     }
 
     /** The notes of the slur's voices (its start note's and end note's) strictly between its two notes: in its measures
-     *  on both staves, or on one of them (on). */
-    private voiceNotesBetween(geometry: CrossStaffCurveGeometry, on: StaffLine = undefined): CrossStaffCurveNote[] {
+     *  on both staves, or on one of them (on), before a time (until). */
+    private voiceNotesBetween(geometry: CrossStaffCurveGeometry, on: StaffLine = undefined,
+                              until: number = Number.POSITIVE_INFINITY): CrossStaffCurveNote[] {
         const slur: GraphicalSlur["slur"] = this.graphicalSlur.slur;
         const from: number = slur.StartNote.getAbsoluteTimestamp().RealValue;
         const to: number = slur.EndNote.getAbsoluteTimestamp().RealValue;
@@ -805,7 +835,7 @@ export class CrossStaffCurve {
                             continue;
                         }
                         const time: number = note.getAbsoluteTimestamp().RealValue;
-                        if (time <= from || time >= to) {
+                        if (time <= from || time >= to || time >= until - 1e-9) {
                             continue;
                         }
                         const noteGeometry: CrossStaffCurveNote = geometry.note(gNote);
@@ -817,6 +847,54 @@ export class CrossStaffCurve {
             }
         }
         return result;
+    }
+
+    /** The time at which the slur's start voice begins another slur on its start staff, between the slur's notes, that ends with it or
+     *  after it on that staff; undefined without one. */
+    private nextSlurFrom(startLine: StaffLine): number {
+        const slur: GraphicalSlur["slur"] = this.graphicalSlur.slur;
+        const from: number = slur.StartNote.getAbsoluteTimestamp().RealValue;
+        const to: number = slur.EndNote.getAbsoluteTimestamp().RealValue;
+        const voice: Voice = slur.StartNote.ParentVoiceEntry.ParentVoice;
+        let result: number = undefined;
+        for (const measure of this.participants) {
+            if (measure.ParentStaffLine !== startLine) {
+                continue;
+            }
+            for (const staffEntry of measure.staffEntries) {
+                for (const voiceEntry of staffEntry.graphicalVoiceEntries) {
+                    if (voiceEntry.parentVoiceEntry.IsGrace || voiceEntry.parentVoiceEntry.ParentVoice !== voice) {
+                        continue;
+                    }
+                    for (const gNote of voiceEntry.notes) {
+                        const note: Note = gNote.sourceNote;
+                        const time: number = note.getAbsoluteTimestamp().RealValue;
+                        if (time > from + 1e-9 && time < to - 1e-9 && (result === undefined || time < result) &&
+                            note.NoteSlurs.some(other => other !== slur && other.StartNote === note && other.EndNote &&
+                                other.EndNote !== slur.EndNote && other.EndNote.ParentStaff === note.ParentStaff &&
+                                other.EndNote.getAbsoluteTimestamp().RealValue >= to - 1e-9)) {
+                            result = time;
+                        }
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    /** Whether the curve is clear of all notes across it on both staves, their stems and beams (MinClearance from the noteheads),
+     *  and doesn't go past its ends across. */
+    private passesClear(geometry: CrossStaffCurveGeometry, curve: Segment[], staves: StaffLine[]): boolean {
+        // (each staff's stems and beams on their own: its neighbours by x would be joined with the other staff's)
+        const notesOf: CrossStaffCurveNote[][] = staves.map(line => this.notesUnder(geometry, curve, line));
+        const notes: CrossStaffCurveNote[] = notesOf.flat();
+        if (CrossStaffCurve.alongNotes(curve, notes) || notesOf.some(own => CrossStaffCurve.crossesStemsAndBeams(curve, own)) ||
+            CrossStaffCurve.overhang(curve, curve[0][0], curve[curve.length - 1][3]) > CrossStaffCurve.MaxOverhang) {
+            return false;
+        }
+        const samples: PointF2D[] = CrossStaffCurve.sampleOf(curve, 32);
+        return notes.every(note => [note.headLeft, note.headRight].every(x => [headTop(note), headBottom(note)].every(y =>
+            CrossStaffCurve.distanceToPolyline(samples, new PointF2D(x, y)) >= CrossStaffCurve.MinClearance)));
     }
 
     /** A note's ink on the slur's side: its notehead, and its stem's end when the stem points that way. */
@@ -900,10 +978,13 @@ export class CrossStaffCurve {
      * ObstacleClearance and give the slur its bow (EngravingRules.SlurCrossStaff*: 0.12 of its length, 0.8 to 2.5). The
      * curve's distance beyond the line is linear in the two amounts, and its place along the line doesn't depend on
      * them, so each obstacle is a linear constraint; the least sum is searched along 11 directions. Of the arches, the
-     * one reaching least far from the line wins.
+     * one reaching least far from the line wins. One moved square to the line of a slur wider than high can go past an
+     * end's x and turn back to it, a hook around the end note (Schumann, Op. 70, piano m58-60: 1.8 right of the left
+     * hand's A3, where the print comes down to the notehead): such an arch only if there is no other.
+     * With accept, the arch reaching least far of those it accepts, of all directions, undefined without one.
      */
     private fitArch(rules: EngravingRules, p0: PointF2D, p3: PointF2D, points: PointF2D[], below: boolean,
-                    bowCap: number = Number.POSITIVE_INFINITY): Segment[] {
+                    bowCap: number = Number.POSITIVE_INFINITY, accept: (curve: Segment[]) => boolean = undefined): Segment[] {
         const side: number = below ? 1 : -1;
         const dx: number = p3.x - p0.x;
         const dy: number = p3.y - p0.y;
@@ -919,6 +1000,7 @@ export class CrossStaffCurve {
         ];
         let result: Segment[] = undefined;
         let bestReach: number = undefined;
+        let resultHooks: boolean = false;
         for (const [sweep, offset] of families) {
             const along: (p: PointF2D) => number = (p: PointF2D): number => (p.x - p0.x) * sweep.x + (p.y - p0.y) * sweep.y;
             // beyond the line, measured along offset (zero on the line)
@@ -981,6 +1063,15 @@ export class CrossStaffCurve {
                         }
                     }
                     constraints.push([0.375, 0.375, 0.75 * bow]);
+                    const archAt: (up1: number, up2: number) => Segment = (up1: number, up2: number): Segment => [
+                        p0,
+                        new PointF2D(q1.x + offset.x * up1, q1.y + offset.y * up1),
+                        new PointF2D(q2.x + offset.x * up2, q2.y + offset.y * up2),
+                        p3,
+                    ];
+                    // (between equal reaches, the more even places)
+                    const reachOf: (tried: Segment) => number = (tried: Segment): number =>
+                        CrossStaffCurve.reach([tried], p0, p3, below) + 0.01 * Math.abs(a - b);
                     let bestSum: number = Number.POSITIVE_INFINITY;
                     let hA: number = 0;
                     let hB: number = 0;
@@ -991,36 +1082,45 @@ export class CrossStaffCurve {
                             const denominator: number = c[0] * r + c[1] * (1 - r);
                             raise = denominator <= 1e-9 ? Number.POSITIVE_INFINITY : Math.max(raise, c[2] / denominator);
                         }
+                        if (accept) {
+                            const candidate: Segment = raise > 20 * length ? undefined : archAt(r * raise, (1 - r) * raise);
+                            const candidateReach: number = candidate ? reachOf(candidate) : undefined;
+                            if (candidate && (bestReach === undefined || candidateReach < bestReach) && accept([candidate])) {
+                                bestReach = candidateReach;
+                                result = [candidate];
+                            }
+                            continue;
+                        }
                         if (raise < bestSum) {
                             bestSum = raise;
                             hA = r * raise;
                             hB = (1 - r) * raise;
                         }
                     }
-                    if (bestSum > 20 * length) {
+                    if (accept || bestSum > 20 * length) {
                         continue;
                     }
-                    const segment: Segment = [
-                        p0,
-                        new PointF2D(q1.x + offset.x * hA, q1.y + offset.y * hA),
-                        new PointF2D(q2.x + offset.x * hB, q2.y + offset.y * hB),
-                        p3,
-                    ];
-                    // (between equal reaches, the more even places)
-                    const reach: number = CrossStaffCurve.reach([segment], p0, p3, below) + 0.01 * Math.abs(a - b);
-                    if (bestReach === undefined || reach < bestReach) {
+                    const segment: Segment = archAt(hA, hB);
+                    const reach: number = reachOf(segment);
+                    if (bestReach !== undefined && reach >= bestReach && !resultHooks) {
+                        continue;
+                    }
+                    const hooks: boolean = offset.x !== 0 && dx > Math.abs(dy) &&
+                        CrossStaffCurve.overhang([segment], p0, p3) > CrossStaffCurve.MaxOverhang;
+                    if (bestReach === undefined || (hooks === resultHooks ? reach < bestReach : resultHooks)) {
                         bestReach = reach;
                         result = [segment];
+                        resultHooks = hooks;
                     }
                 }
             }
         }
-        return result ?? [[
+        return result ?? (accept ? undefined : [[
             p0,
             new PointF2D(p0.x + dx / 3 + n.x * bow, p0.y + dy / 3 + n.y * bow),
             new PointF2D(p0.x + 2 * dx / 3 + n.x * bow, p0.y + 2 * dy / 3 + n.y * bow),
             p3,
-        ]];
+        ]]);
     }
 
     /** The curve over (under) the convex hull of the ends and the obstacles (each ObstacleClearance out), with the
@@ -1160,6 +1260,17 @@ export class CrossStaffCurve {
             reach = Math.max(reach, (point.x - p0.x) * n.x + (point.y - p0.y) * n.y);
         }
         return reach;
+    }
+
+    /** How far the curve goes past the ends across: left of the left one or right of the right one. */
+    private static overhang(curve: Segment[], p0: PointF2D, p3: PointF2D): number {
+        const left: number = Math.min(p0.x, p3.x);
+        const right: number = Math.max(p0.x, p3.x);
+        let overhang: number = 0;
+        for (const point of CrossStaffCurve.sampleOf(curve, 32)) {
+            overhang = Math.max(overhang, left - point.x, point.x - right);
+        }
+        return overhang;
     }
 
     /** The obstacles closer than MinClearance to the curve or past it (on its side of the line from its start to its
