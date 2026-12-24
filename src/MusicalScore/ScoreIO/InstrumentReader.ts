@@ -1321,6 +1321,9 @@ export class InstrumentReader {
       first = this.currentMeasure;
     }
     const clefInstruction: ClefInstruction = new ClefInstruction(ClefEnum.G, 0, 2);
+    // a staff without lines and without a <clef> is no staff to read: the default clef only positions its notes, it is not drawn
+    const staff: Staff = this.instrument.Staves[staffIndex - this.musicSheet.getGlobalStaffIndexOfFirstStaff(this.instrument)];
+    clefInstruction.PrintObject = staff.StafflineCount !== 0;
     let firstStaffEntry: SourceStaffEntry;
     if (!first.FirstInstructionsStaffEntries[staffIndex]) {
       firstStaffEntry = new SourceStaffEntry(undefined, undefined);
