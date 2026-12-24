@@ -264,14 +264,14 @@ describe("Tempo direction timing", (): void => {
     });
 
     it("returns to the tempo before the latest temporary change at a tempo, and to the first tempo at Tempo I", async (): Promise<void> => {
-        // piu lento and poco lento get Lento's 48 BPM
+        // piu lento is 0.85 of the tempo in force, poco lento gets Lento's 48 BPM
         await osmd.load(score(tempo(120) + note("C") + wordsDirection("piu lento") + note("D") +
             wordsDirection("a tempo") + note("E") + note("F")));
-        expect(bpms()).to.deep.equal([120, 48, 120, 120]);
+        expect(bpms()).to.deep.equal([120, 102, 120, 120]);
         // in quarter notes per minute: half = 30 without a sound tempo is 60
         await osmd.load(score(metronome("half", 30) + note("C") + wordsDirection("piu lento") + note("D") +
             wordsDirection("a tempo") + note("E") + note("F")));
-        expect(bpms()).to.deep.equal([60, 48, 60, 60]);
+        expect(bpms()).to.deep.equal([60, 51, 60, 60]);
         await osmd.load(score(tempo(120) + note("C") + tempo(90) + note("D") + wordsDirection("poco lento") + note("E") +
             wordsDirection("a tempo") + note("F")));
         expect(bpms()).to.deep.equal([120, 90, 48, 90]);

@@ -4107,17 +4107,19 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     if (!previous || previous.staffEntries.length === 0 || !previous.ParentStaffLine) {
       return undefined;
     }
-    // the trilled note goes on to the barline. A line over several notes or measures keeps its stop, but not where a new
-    //   system starts there: a fragment of it was left over the first note, like a mordent (Vitali, Chaconne m59→60).
-    const breaksSystem: boolean = !!stopMeasure.ParentStaffLine && previous.ParentStaffLine !== stopMeasure.ParentStaffLine;
-    if (!breaksSystem && stopIndex !== startIndex + 1) {
+    const startTimestamp: Fraction = wavyLine.ParentStartMultiExpression.Timestamp;
+    // the trilled note goes on to the barline. A line over several notes or measures keeps its stop, but not a trill's where
+    //   a new system starts there: a fragment of it was left over the first note, like a mordent (Vitali, Chaconne m59→60).
+    const trillBreaksSystem: boolean = !!stopMeasure.ParentStaffLine && previous.ParentStaffLine !== stopMeasure.ParentStaffLine &&
+      !!this.graphicalMusicSheet.MeasureList[startIndex]?.[staffIndex]?.findGraphicalStaffEntryFromTimestamp(startTimestamp)
+        ?.graphicalVoiceEntries.some(gve => VexFlowMusicSheetCalculator.startsOwnTrill(gve as VexFlowVoiceEntry));
+    if (!trillBreaksSystem && stopIndex !== startIndex + 1) {
       return undefined;
     }
-    const startTimestamp: Fraction = wavyLine.ParentStartMultiExpression.Timestamp;
     const startEntry: GraphicalStaffEntry = previous.findGraphicalStaffEntryFromTimestamp(startTimestamp);
     const measureLength: number = previous.parentSourceMeasure.Duration.RealValue;
     const lastNotes: Note[] = [];
-    for (const entry of breaksSystem ? previous.staffEntries : startEntry ? [startEntry] : []) {
+    for (const entry of trillBreaksSystem ? previous.staffEntries : startEntry ? [startEntry] : []) {
       for (const gve of entry.graphicalVoiceEntries) {
         if (!gve.parentVoiceEntry.IsGrace) {
           lastNotes.push(...gve.parentVoiceEntry.Notes.filter((note: Note): boolean =>
