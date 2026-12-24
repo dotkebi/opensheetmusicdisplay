@@ -1769,6 +1769,19 @@ export abstract class MusicSheetCalculator {
         return [box.BorderLeft, box.BorderRight];
     }
 
+    /** Whether words above the staff that start at x leave room for two dashes of their dashed line, which ends at dashesEndX;
+     *  true without one. A word that starts at its note, not centered on it, lost the dashes of a short line (Pergolesi,
+     *  Ogni pena più spietata, voice m126 "ritenuto assai - -"). */
+    private hasRoomForDashesAfter(x: number, text: string, fontStyle: FontStyles, dashesEndX: number): boolean {
+        if (dashesEndX === undefined) {
+            return true;
+        }
+        const [left, right] = this.wordsLabelExtent(text, fontStyle, PlacementEnum.Above, this.rules.UnknownTextHeight);
+        const dashesStartX: number = x + (right - left) * MusicSheetCalculator.labelMarginFactor + this.rules.ExpressionDashesTextDistance;
+        return dashesEndX - this.rules.ExpressionDashesTextDistance - dashesStartX >=
+            2 * this.rules.ExpressionDashesDashLength + this.rules.ExpressionDashesDashGap;
+    }
+
     /** Factor on the margins of an expression's label (createExpressionLabel()). */
     private static readonly labelMarginFactor: number = 1.1;
 
@@ -5598,11 +5611,15 @@ export abstract class MusicSheetCalculator {
                     continue;
                 }
                 let textAlignment: TextAlignmentEnum = this.rules.TempoExpressionTextAlignment;
-                if (this.rules.CompactMode) {
-                    textAlignment = TextAlignmentEnum.LeftBottom;
-                }
                 const fontStyle: FontStyles = entry.Expression.fontStyle ?? multiTempoExpression.getFontstyleOfFirstEntry();
                 const dashesEndX: number = this.expressionDashesEndX(entry.Expression, staffLine, verticalIndex);
+                // A gradual tempo change ("ritardando", "accel.") starts at its note, as below the staff and in print: centered
+                //   on it, it began half its length before the note the change starts at (Schumann, Die beiden Grenadiere m17,
+                //   m77: the voice's "ritardando" a beat before the piano's below, at the same time). Same as osmd-dart.
+                if (this.rules.CompactMode || ContinuousTempoExpression.isGradualTempoChange(entry.label) &&
+                    this.hasRoomForDashesAfter(relative.x, entry.label, fontStyle, dashesEndX)) {
+                    textAlignment = TextAlignmentEnum.LeftBottom;
+                }
                 // tempo words don't start left of their measure either (see keepWordsBeforeStrongBarline()): centered on their note,
                 //   long ones over the barline read as the measure's before (Reger, Suites Op.131d: No.1 II m96 "poco a poco
                 //   sempre rit.", No.1 IV m61 "sempre rit."; Fauré, Élégie Op.24 m23 "sempre molto adagio.")

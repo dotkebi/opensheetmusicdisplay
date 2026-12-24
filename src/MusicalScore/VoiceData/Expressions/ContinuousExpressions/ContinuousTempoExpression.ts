@@ -38,6 +38,15 @@ export class ContinuousTempoExpression extends AbstractTempoExpression {
             || ContinuousTempoExpression.isStringInStringList(ContinuousTempoExpression.listContinuousTempoSlower, inputString)
         );
     }
+    /** Whether the words tell a gradual tempo change ("rit.", "poco a poco accel.", "molto rall."), which begins at the note they
+     *  are written at. Not a change to a new tempo ("meno mosso", "Lento"). By the words, as "rit." is read as an
+     *  InstantaneousTempoExpression. Same as osmd-dart's ContinuousTempoExpression.isGradualTempoChange. */
+    public static isGradualTempoChange(label: string): boolean {
+        return ContinuousTempoExpression.gradualTempoChange.test(label ?? "");
+    }
+    private static readonly gradualTempoChange: RegExp = new RegExp(
+        "(^|[^\\p{L}])(rit|riten|ritenuto|ritard|ritardando|rall|rallent|rallentando|accel|accelerando|" +
+        "allarg|allargando|calando|string|stringendo)(?!\\p{L})", "iu");
     public static isIncreasingTempo(tempoType: ContinuousTempoType): boolean {
         return tempoType <= ContinuousTempoType.piuMosso;
     }
