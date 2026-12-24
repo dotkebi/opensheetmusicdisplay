@@ -32,8 +32,10 @@ export class TemposCalculator implements IAfterSheetReadingModule {
         const AllExp: MultiTempoExpression[] = [];
         const returnWords: Map<MultiTempoExpression, ChangeSubType> = TemposCalculator.addPunctuatedTempoWords(musicSheet);
         const relativeWords: Map<MultiTempoExpression, RelativeTempoWord> = TemposCalculator.findRelativeTempoWords(musicSheet, returnWords);
-        // the latest comparing word that changed the tempo, with the tempo right before it and before all in a row ("first")
-        let relative: { measure: SourceMeasure, factor: number, word: string, bpm: number, before: number, first: number };
+        // the latest comparing word that changed the tempo, with the tempo right before it and before all in a row ("first"),
+        //   or that ended such a change ("Più tranquillo" after "Più mosso": isReturn)
+        let relative: { measure: SourceMeasure; factor: number; word: string; bpm: number; before: number; first: number;
+            isReturn?: boolean; };
         for (
             let sourceMeasureIndex: number = 0, sourceMeasures: SourceMeasure[] = musicSheet.SourceMeasures;
             sourceMeasureIndex < sourceMeasures.length; sourceMeasureIndex++
@@ -86,25 +88,32 @@ export class TemposCalculator implements IAfterSheetReadingModule {
                     break;
             }
             const relativeWord: RelativeTempoWord = relativeWords.get(mte);
-            const isRelativeInForce: boolean = relative !== undefined && tempoBeforeTimestamp === relative.bpm;
-            if (relativeWord?.factor) {
+            // (also when "a tempo" ended only the latest of several in a row)
+            const isRelativeInForce: boolean = relative !== undefined && !relative.isReturn && (tempoBeforeTimestamp === relative.bpm ||
+                tempoBeforeTimestamp === relative.before && relative.before !== relative.first);
+            const isEnded: boolean = !!relativeWord?.returnsTo && isRelativeInForce && (
+                relativeWord.returnsTo === "calmer" ? tempoBeforeTimestamp > relative.first :
+                relativeWord.returnsTo === "livelier" ? tempoBeforeTimestamp < relative.first : true);
+            if (isEnded) {
+                mte.PlaybackTempoInBpm = relativeWord.returnsTo === "before" ? aTempo : relative.first;
+                if (relativeWord.factor) {
+                    const { factor, word }: RelativeTempoWord = relativeWord;
+                    const first: number = relative.first;
+                    relative = { measure: mte.SourceMeasureParent, factor, word, bpm: first, before: first, first, isReturn: true };
+                }
+            } else if (relativeWord?.factor) {
                 const { factor, word }: RelativeTempoWord = relativeWord;
                 // The same words again while they are in force, or for another part a little later, don't change the tempo again.
-                if (!(isRelativeInForce && relative.word === word || relative?.measure === mte.SourceMeasureParent && relative.factor === factor)) {
+                if (!(tempoBeforeTimestamp === relative?.bpm && relative.word === word ||
+                    relative?.measure === mte.SourceMeasureParent && relative.factor === factor)) {
                     relative = { measure: mte.SourceMeasureParent, factor, word, bpm: tempoBeforeTimestamp * factor,
                         before: tempoBeforeTimestamp, first: isRelativeInForce ? relative.first : tempoBeforeTimestamp };
                 }
                 mte.PlaybackTempoInBpm = relative.bpm;
-            } else if (relativeWord) {
-                const isEnded: boolean = isRelativeInForce && (relativeWord.returnsTo === "calmer" ? relative.bpm > relative.first :
-                    relativeWord.returnsTo === "livelier" ? relative.bpm < relative.first : true);
-                if (isEnded) {
-                    mte.PlaybackTempoInBpm = relativeWord.returnsTo === "before" ? aTempo : relative.first;
-                } else if (mte.EntriesList.length === 0) {
-                    const expressions: MultiTempoExpression[] = mte.SourceMeasureParent.TempoExpressions;
-                    expressions.splice(expressions.indexOf(mte), 1);
-                    continue;
-                }
+            } else if (relativeWord && mte.EntriesList.length === 0) {
+                const expressions: MultiTempoExpression[] = mte.SourceMeasureParent.TempoExpressions;
+                expressions.splice(expressions.indexOf(mte), 1);
+                continue;
             }
             // (a comparing word gets here with a metronome mark, which is before it in the list and gives the tempo)
             if ((mte.InstantaneousTempo?.isPassingTempoWord() || mte.InstantaneousTempo?.TempoType === TempoType.inst &&
@@ -328,9 +337,14 @@ export class TemposCalculator implements IAfterSheetReadingModule {
                     wordsHere.push([tempo.Timestamp, InstantaneousTempoExpression.relativeTempoWord(entry.label), tempo]);
                 }
             }
-            for (const multiExpression of [].concat(...measure.StaffLinkedExpressions) as MultiExpression[]) {
-                for (const unknown of multiExpression.UnknownList) {
-                    wordsHere.push([multiExpression.Timestamp, InstantaneousTempoExpression.relativeTempoWord(unknown.Label), undefined]);
+            for (const staffExpressions of measure.StaffLinkedExpressions) {
+                for (const { Timestamp, UnknownList } of staffExpressions) {
+                    for (const unknown of UnknownList) {
+                        // "meno" above the staff is a tempo unless its dynamic is there too ("meno f" over a voice)
+                        const isTempoPlace: boolean = unknown.Placement === PlacementEnum.Above && !staffExpressions.some(other =>
+                            other.Timestamp.Equals(Timestamp) && other.InstantaneousDynamic?.Placement === PlacementEnum.Above);
+                        wordsHere.push([Timestamp, InstantaneousTempoExpression.relativeTempoWord(unknown.Label, isTempoPlace), undefined]);
+                    }
                 }
             }
             // (a comparison before a return at the same moment)
