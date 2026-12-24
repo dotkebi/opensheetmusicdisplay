@@ -31,6 +31,9 @@ export class Tuplet {
      * number on this group, so the consecutive-repetition rule (EngravingRules.TupletNumberLimitConsecutiveRepetitions)
      * must not hide it (EngravingRules.TupletNumberUseShowActualXMLValue). Counterpart of ShowNumberNoneGivenInXml. */
     public ShowNumberActualGivenInXml: boolean = false;
+    /** Whether <tuplet line-shape="curved"> was given in the XML: the bracket, if the tuplet has one, is an arc instead of
+     *  straight lines with hooks. */
+    public CurvedBracket: boolean = false;
 
     /** Determines whether the tuplet should be bracketed (arguments are EngravingRules). */
     public shouldBeBracketed(useXmlValue: boolean,
