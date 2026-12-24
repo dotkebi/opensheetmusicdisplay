@@ -5917,6 +5917,108 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     return GraphicalSlur.raiseOverSlursAbove(ink, staffLine.GraphicalSlurs, inside, skip);
   }
 
+  /** The ink of the sign that an editorial "[" and "]" at timestamp above (or below) the staff enclose: the rest there if the
+   *  brackets are written at a height within the staff, else the fermata on their side, else the articulations there, else the
+   *  number of the tuplet over (under) that time. With its move beyond a slur. As in osmd-dart (inkInsideEditorialBrackets()). */
+  protected override inkInsideEditorialBrackets(measure: GraphicalMeasure, timestamp: Fraction, above: boolean, withinStaff: boolean):
+    { left: number, right: number, top: number, bottom: number } {
+    if (!(measure instanceof VexFlowMeasure)) {
+      return undefined;
+    }
+    const stave: any = measure.getVFStave();
+    const measureX: number = measure.PositionAndShape.RelativePosition.x;
+    const unitX: (px: number) => number = px => measureX + (px - stave.getX()) / unitInPixels;
+    const unitY: (px: number) => number = px => (px - stave.getYForLine(0)) / unitInPixels;
+    let ink: { left: number, right: number, top: number, bottom: number } = undefined;
+    const add: (left: number, top: number, right: number, bottom: number) => void = (left, top, right, bottom) => {
+      ink = !ink ? { left, right, top, bottom } : {
+        left: Math.min(ink.left, left), right: Math.max(ink.right, right),
+        top: Math.min(ink.top, top), bottom: Math.max(ink.bottom, bottom),
+      };
+    };
+    const side: number = above ? VF.Modifier.Position.ABOVE : VF.Modifier.Position.BELOW;
+    const notes: any[] = [];
+    for (const staffEntry of measure.staffEntries) {
+      if (!staffEntry.relInMeasureTimestamp?.Equals(timestamp)) {
+        continue;
+      }
+      for (const gve of staffEntry.graphicalVoiceEntries) {
+        const note: any = (gve as VexFlowVoiceEntry).vfStaveNote;
+        if (note instanceof VF.StaveNote && gve.notes.some(n => n.sourceNote.PrintObject)) {
+          notes.push(note);
+        }
+      }
+    }
+    if (withinStaff) {
+      for (const rest of notes.filter(note => note.isRest())) {
+        const box: any = rest.getBoundingBox();
+        // (VexFlow gives most rests no height)
+        const extent: { above: number, below: number } = VexFlowConverter.restExtent(rest.duration);
+        const y: number = unitY(rest.getYs()[0]);
+        add(unitX(box.getX()), extent ? y - extent.above : unitY(box.getY()),
+            unitX(box.getX() + box.getW()), extent ? y + extent.below : unitY(box.getY() + box.getH()));
+      }
+      if (ink) {
+        return ink;
+      }
+    }
+    for (const fermata of measure.FermataInk) {
+      if (fermata.above === above && notes.includes(fermata.fermata.note)) {
+        const move: number = (fermata.fermata.slurClearanceYShift ?? 0) / unitInPixels;
+        add(fermata.left, fermata.top + move, fermata.right, fermata.bottom + move);
+      }
+    }
+    const articulations: any[] = [];
+    for (const note of notes) {
+      articulations.push(...note.getModifiers().filter((modifier: any) =>
+        modifier instanceof VF.Articulation && modifier.getPosition() === side));
+    }
+    // (a fermata beyond an ornament of its note, which draws it)
+    for (const sign of articulations) {
+      const ornament: any = sign.type === "a@a" || sign.type === "a@u" ? sign.stackingOrnament?.() : undefined;
+      if (ornament && sign.stackedInk) {
+        const move: number = ornament.slurClearanceYShift ?? 0;
+        add(measureX + sign.stackedInk.left / unitInPixels, (sign.stackedInk.top + move) / unitInPixels,
+            measureX + sign.stackedInk.right / unitInPixels, (sign.stackedInk.bottom + move) / unitInPixels);
+      }
+    }
+    if (ink) {
+      return ink;
+    }
+    for (const accent of measure.AccentInk.filter(a => articulations.includes(a.accent))) {
+      const shift: number = accent.accent.slurClearanceYShift ?? 0;
+      const top: number = (above && shift !== 0 ? accent.accent.raisedInkTop?.(shift) : undefined) ?? accent.top + shift / unitInPixels;
+      add(accent.left, top, accent.right, top + accent.bottom - accent.top);
+    }
+    for (const sign of articulations) {
+      const extent: { top: number, bottom: number } = sign.goesOutsideSlurs && sign.layoutInk ? undefined : sign.inkYExtent?.();
+      if (!extent) {
+        continue;
+      }
+      const centre: number = sign.note.getModifierStartXY(side, sign.index).x + (sign.getXShift?.() ?? 0);
+      const half: number = sign.glyph.getMetrics().width / 2;
+      add(unitX(centre - half), unitY(extent.top), unitX(centre + half), unitY(extent.bottom));
+    }
+    if (ink) {
+      return ink;
+    }
+    const timeOf: (note: any) => Fraction = note => measure.staffEntries.find(staffEntry =>
+      staffEntry.graphicalVoiceEntries.some(gve => (gve as VexFlowVoiceEntry).vfStaveNote === note))?.relInMeasureTimestamp;
+    for (const tupletNumber of measure.TupletNumberInk) {
+      // (the ink of a bracketed tuplet covers its bracket too)
+      if (tupletNumber.above !== above || tupletNumber.bracketed) {
+        continue;
+      }
+      const tupletNotes: any[] = tupletNumber.tuplet.getNotes();
+      const from: Fraction = timeOf(tupletNotes[0]);
+      const to: Fraction = timeOf(tupletNotes[tupletNotes.length - 1]);
+      if (from && to && from.RealValue <= timestamp.RealValue + 1e-6 && timestamp.RealValue <= to.RealValue + 1e-6) {
+        return { left: tupletNumber.left, right: tupletNumber.right, top: tupletNumber.top, bottom: tupletNumber.bottom };
+      }
+    }
+    return undefined;
+  }
+
   /**
    * A fermata above a note goes over a slur above that would touch it, like an ornament (layoutOrnament()): the slur
    * ends at its note's stem, where the fermata is (Torelli, Tu lo sai, piano m38 and m44; Giordani, Caro mio ben, voice m29:
