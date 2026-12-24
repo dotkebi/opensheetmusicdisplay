@@ -162,16 +162,24 @@ describe("Tempo state", (): void => {
             ["Molto meno", 0.7], ["molto meno mosso", 0.7], ["Beaucoup plus lent.", 0.7],
             ["Più mosso agitato", 1.15], ["più vivo", 1.15], ["Più Allegro", 1.15], ["Piu mosso.", 1.15], ["Schneller.", 1.15], ["Plus vite", 1.15],
             ["Etwas bewegter", 1.15], ["meno lento", 1.15], ["Molto più vivo", 1.3],
+            ["Più tranquillo", 0.9], ["poco più tranquillo", 0.9], ["molto più tranquillo", 0.9], ["più calmo", 0.9], ["Più sostenuto", 0.9],
+            ["più moderato", 0.9], ["ruhiger", 0.9], ["Etwas ruhiger.", 0.9], ["noch ruhiger", 0.9], ["breiter", 0.9], ["etwas breiter", 0.9],
+            ["plus large", 0.9], ["un peu plus calme", 0.9], ["Più animato", 1.1], ["un poco più animato", 1.1], ["più agitato", 1.1],
+            ["Un peu plus animé", 1.1], ["Plus animé encore", 1.1], ["Poco più", 1.15], ["Un poco più.", 1.15], ["un poco meno", 0.85],
         ];
         for (const [text, factor] of cases) {
             expect(InstantaneousTempoExpression.relativeTempoFactor(text), text).to.equal(factor);
         }
-        for (const text of ["meno f", "meno", "un poco meno", "più", "più f", "più cresc.", "Più tranquillo", "più calmo", "Più sostenuto",
-            "Più animato", "poco a poco più mosso", "sempre più allegro", "nach und nach schneller",
+        for (const text of ["meno f", "meno", "poco meno", "un poco meno f", "più", "Più", "più f", "più cresc.", "poco più", "Poco più f",
+            "Poco più energico", "Tranquillo", "molto tranquillo", "etwas breit", "Animato", "un peu animé", "largamente", "Più largamente",
+            "un peu plus largement", "sempre più animato", "poco a poco più tranquillo", "immer ruhiger", "ruhiger werden", "più calmando",
+            "poco a poco più mosso", "sempre più allegro", "nach und nach schneller",
             "schneller", "Langsamer werdend", "schneller und schneller", "Lento",
             "a tempo ma più lento che Tempo I.", "Più mosso (Moderato come primo)", "Più lento, quarter = 84", "più lentamente", "", undefined]) {
             expect(InstantaneousTempoExpression.relativeTempoFactor(text), text).to.equal(undefined);
         }
+        expect(InstantaneousTempoExpression.relativeTempoFactor("meno", true)).to.equal(0.85);
+        expect(InstantaneousTempoExpression.relativeTempoFactor("meno f", true)).to.equal(undefined);
     });
 
     it("changes the tempo in force by a comparing word, and returns from it at \"a tempo\"", async (): Promise<void> => {
@@ -202,8 +210,30 @@ describe("Tempo state", (): void => {
         expect(await play(start, tempoWords("Più moto"), tempoWords("Più mosso"), tempoWords("[Tempo I]"))).to.deep.equal([100, 115, 132.25, 100]);
         expect(await play(start, tempoWords("Più moto"), tempoWords("Più tranquillo"), tempoWords("Più mosso"), tempoWords("In tempo")))
             .to.deep.equal([100, 115, 100, 115, 100]);
-        expect(await play(start, tempoWords("Più lento"), tempoWords("Più tranquillo"), tempoWords("Plus animé"))).to.deep.equal([100, 85, 85, 100]);
-        expect(await play(start, tempoWords("Più lento"), tempoWords("Più animato"))).to.deep.equal([100, 85, 112]); // read as Animato
+        // "Più tranquillo" without a faster tempo to end: a little slower; "Plus animé" ends that and "Più lento"
+        expect(await play(start, tempoWords("Più lento"), tempoWords("Più tranquillo"), tempoWords("Plus animé")))
+            .to.deep.equal([100, 85, 76.5, 100]);
+        expect(await play(start, tempoWords("Più lento"), tempoWords("Più animato"))).to.deep.equal([100, 85, 100]); // no Animato (112)
+        expect(await play(start, tempoWords("Più animato"), tempoWords("più tranquillo"), tempoWords("a tempo"))).to.deep.equal([100, 110, 100, 100]);
+        expect(await play(start, tempoWords("più tranquillo"), tempoWords("più tranquillo"), tempoWords("a tempo"))).to.deep.equal([100, 90, 90, 100]);
+        expect(await play(start, tempoWords("Tranquillo"), tempoWords("ruhiger"), "")).to.deep.equal([100, 100, 90, 90]);
+        // the same words again, or another part's copy a beat later, don't slow down after they ended a faster tempo
+        expect(await play(start, tempoWords("Più mosso"), tempoWords("Più tranquillo"), tempoWords("Più tranquillo"))).to.deep.equal([100, 115, 100, 100]);
+        const calmer: string = tempoWords("più tranquillo") + "<note><rest/><duration>1</duration></note>" + tempoWords("più tranquillo");
+        expect((await play(start, tempoWords("Più mosso"), calmer, "")).slice(-1)).to.deep.equal([100]);
+        // "Tempo I°" ends "più tranquillo" after "a tempo" ended "Più mosso"
+        expect(await play(start, tempoWords("più tranquillo"), tempoWords("Più mosso"), tempoWords("a tempo"), tempoWords("Tempo I°")))
+            .to.deep.equal([100, 90, 103.5, 90, 100]);
+        // a tempo given at the same moment is the tempo
+        expect(await play(start, tempoWords("Più animato") + metronome("quarter", false, 76), "")).to.deep.equal([100, 76, 76]);
+        // "meno" is a tempo above the staff, and belongs to the dynamics below it or next to a dynamic there
+        const placed: (words: string, placement: string) => string = (words, placement) =>
+            `<direction placement="${placement}"><direction-type>${words}</direction-type></direction>`;
+        const meno: string = "<words>meno</words>";
+        const forte: string = "<dynamics><f/></dynamics>";
+        expect(await play(start, placed(meno, "above") + placed(forte, "below"), "")).to.deep.equal([100, 85, 85]);
+        expect(await play(start, placed(meno, "below") + placed(forte, "below"), "")).to.deep.equal([100, 100, 100]);
+        expect(await play(start, placed(meno, "above") + placed(forte, "above"), "")).to.deep.equal([100, 100, 100]);
         expect(await play(start, tempoWords("Lento"), tempoWords("In tempo"), tempoWords("Tempo I°"))).to.deep.equal([100, 48, 48, 48]); // nothing to end
         // no tempo before it: the word is the tempo of the piece, as before
         expect((await play(tempoWords("Più lento"), ""))[0]).to.equal(48);

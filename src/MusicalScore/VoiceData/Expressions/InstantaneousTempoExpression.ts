@@ -382,20 +382,24 @@ export class InstantaneousTempoExpression extends AbstractTempoExpression {
 
     /** How a text that starts with a comparison changes the tempo in force: "più lento", "Meno mosso", "un peu plus lent" and
      *  "Langsamer" to 0.85 of it ("Molto meno": 0.7), "Più mosso", "più vivo" and "Schneller" to 1.15 ("Molto più vivo": 1.3).
-     *  Such a word is no tempo of its own: "più largo" isn't Largo. A lone "Meno" or "Schneller" only with a capital letter: "meno f",
-     *  and "schneller" is also the end of a "nach und nach schneller" written over several measures.
+     *  Words of character change it less, whatever their degree: "più tranquillo", "più sostenuto" and "ruhiger" to 0.9 of it,
+     *  "più animato", "più agitato" and "plus animé" to 1.1 ("largamente" and "più largamente" keep it).
+     *  Such a word is no tempo of its own: "più largo" isn't Largo. A lone "Meno", "Poco più" or "Schneller" only with a capital
+     *  letter: "meno f", "poco più f", and "schneller" is also the end of a "nach und nach schneller" written over several measures.
+     *  In lower case "un poco meno", and "meno" when isTempoPlace (above the staff, where no dynamic is written).
      *  Undefined for other texts, for gradual changes ("poco a poco più mosso", "sempre più", "nach und nach schneller"),
      *  comparisons with something else than the tempo in force ("più lento che la prima volta") and a text that gives the
      *  tempo itself ("Più mosso (Moderato come primo)", "Più lento, quarter = 84"). Same rule as osmd-dart. */
-    public static relativeTempoFactor(inputString: string): number {
-        return InstantaneousTempoExpression.relativeTempoWord(inputString)?.factor;
+    public static relativeTempoFactor(inputString: string, isTempoPlace: boolean = false): number {
+        return InstantaneousTempoExpression.relativeTempoWord(inputString, isTempoPlace)?.factor;
     }
 
     /** relativeTempoFactor() with the comparing words themselves ("più largo" of "più largo sempre"), or, for a text that ends
      *  such a change, what it returns to: the first tempo ("Tempo I°", "1º tempo."), the tempo as after "a tempo" ("In tempo"),
      *  or the tempo before the change when it was a faster one ("calmer": "Più tranquillo") or a slower one ("livelier":
-     *  "Plus animé"), which have no share of their own. Same rule as osmd-dart. */
-    public static relativeTempoWord(inputString: string): RelativeTempoWord {
+     *  "Plus animé"). A comparing word of these two has a factor too, for when there is no such change to end; "Tranquillo" has
+     *  none. Same rule as osmd-dart. */
+    public static relativeTempoWord(inputString: string, isTempoPlace: boolean = false): RelativeTempoWord {
         const original: string = (inputString ?? "").split(/[\r\n]+/)[0].replace(/\s+/g, " ").trim()
             .replace(/^var(?:\.|iation)? ?\w+\.? ?[—–-] ?/i, "").replace(/^\[(.*)\]$/, "$1");
         const isCapital: boolean = /^\p{Lu}/u.test(original);
@@ -418,13 +422,20 @@ export class InstantaneousTempoExpression extends AbstractTempoExpression {
             "|(langsamer|slower)|(schneller|bewegter|lebhafter|faster))(?!\\p{L})(.*)$", "u"));
         const [, degree, comparison, slow, fast, slower, faster, rest]: string[] = match ?? [];
         const isAlone: boolean = comparison ? !slow && !fast : !degree;
-        if (!match || isAlone && (!isCapital || comparison && (comparison !== "meno" || rest.startsWith(" ")))) {
-            const character: RegExpMatchArray = text.match(new RegExp("^" + degrees +
-                "(piu |plus )?(?:(tranquill|calm|sosten|moderat|ruhig|breit)|(animat|agitat|anim[eé]))", "u"));
-            if (!character || !isCapital && !character[2] && !/^(ruhiger|breiter)/.test(text)) {
+        const isWhole: boolean = /^[\s.,:;]*$/.test(rest ?? "");
+        const isPoco: boolean = /^(un )?poco $/.test(degree ?? "");
+        const isTempoAlone: boolean = comparison === "meno" ?
+            isCapital && !rest.startsWith(" ") || isWhole && (degree === "un poco " || !degree && isTempoPlace) :
+            comparison === "piu" ? isCapital && isPoco && isWhole : !comparison && isCapital;
+        if (!match || isAlone && !isTempoAlone) {
+            const character: RegExpMatchArray = text.match(new RegExp("^" + degrees + "(?:(piu |plus )(large(?!\\p{L}))|" +
+                "(piu |plus )?(?:(tranquill|calm|sosten|moderat|ruhig|breit)|(animat|agitat|anim[eé])))(?!\\p{L}*nd)\\p{L}*", "u"));
+            const isComparing: boolean = !!character && (!!character[2] || !!character[4] || /(ruhiger|breiter)$/.test(character[0]));
+            if (!character || !isCapital && !isComparing) {
                 return undefined;
             }
-            return { returnsTo: character[3] ? "calmer" : "livelier" };
+            const returnsTo: "calmer" | "livelier" = character[6] ? "livelier" : "calmer";
+            return isComparing ? { factor: character[6] ? 1.1 : 0.9, returnsTo, word: character[0] } : { returnsTo };
         }
         const isLess: boolean = comparison === "meno" || comparison === "moins";
         const isSlower: boolean = !!slower || (!faster && (isLess ? !slow : !!slow));
@@ -749,7 +760,8 @@ export enum ChangeSubType {
     tempoprimo,
 }
 
-/** What InstantaneousTempoExpression.relativeTempoWord() reads: a share of the tempo in force, or a return to an earlier tempo. */
+/** What InstantaneousTempoExpression.relativeTempoWord() reads: a share of the tempo in force, or a return to an earlier tempo.
+ *  With both, the return comes first and the share is for when there is nothing to return from. */
 export interface RelativeTempoWord {
     factor?: number;
     word?: string;
