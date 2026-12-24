@@ -102,7 +102,7 @@ function headsASecondApart(a, b) {
 }
 
 // VexFlowPatch (OSMD): whether one of two notes is a half note and the other one has filled heads, without a key on one line in
-//   both. Not a whole note with a half note: without a stem of its own, it stays in one column with it, as in print.
+//   both. Not a whole note: see clearOfWholeHeads().
 function openAndFilledHeads(a, b) {
   const isHalf = props => /^(h|2)$/.test(props.note.duration);
   const isFilled = props => !/^(h|2|w|1|1\/2)$/.test(props.note.duration);
@@ -116,6 +116,28 @@ function openAndFilledHeads(a, b) {
 function rhythmsApart(a, b) {
   return (a.note.duration !== b.note.duration || a.note.dots !== b.note.dots) &&
     !a.note.getKeyProps().some(keyA => b.note.getKeyProps().some(keyB => keyA.line === keyB.line));
+}
+
+// VexFlowPatch (OSMD): how far right a stem-up note goes for its stem to clear a whole note head of another voice in the
+//   stem's way, 0 if there is none. In one column, the stem ran through the head: a half D4 between the B3 and the G4 of a
+//   whole note chord read as a half note chord D4-G4 (Schumann, Die beiden Grenadiere, piano m34, m78; the edition has the
+//   stem right after the whole note's head, as here). A whole note only below the stemmed note's keys stays in its column.
+//   Not for a second or a unison, which are staggered by a head's width. Same rule as osmd-dart (vexflow-dart
+//   StaveNote._clearOfWholeHeads()).
+function clearOfWholeHeads(stemmed, whole) {
+  const isWhole = props => /^(w|1)$/.test(props.note.duration);
+  if (isWhole(stemmed) || !isWhole(whole) || stemmed.isrest || whole.isrest || !stemmed.note.hasStem() ||
+    stemmed.stemDirection !== 1 || stemmed.note.voice === whole.note.voice ||
+    stemmed.note.osmdInvisible || whole.note.osmdInvisible || stemmed.note.getStemStyle()?.strokeStyle === "#00000000") {
+    return 0;
+  }
+  const lines = stemmed.note.getKeyProps().map(key => key.line);
+  const wholeLines = whole.note.getKeyProps().map(key => key.line);
+  if (lines.some(line => wholeLines.some(wholeLine => Math.abs(line - wholeLine) < 1))) return 0;
+  const tip = Math.max(...lines) + stemmed.note.getStemLength() / 10;
+  if (!wholeLines.some(line => line > Math.min(...lines) && line - 0.5 < tip)) return 0;
+  const dotRoom = whole.note.dots > 0 ? whole.note.dots * 6 + 2 : 0;
+  return Math.max(0, whole.voice_shift - stemmed.note.getGlyphWidth()) + 3 + dotRoom;
 }
 
 // VexFlowPatch (OSMD): whether a note carries an articulation or an ornament (a fermata, a trill, an accent, ...), drawn
@@ -683,6 +705,10 @@ export class StaveNote extends StemmableNote {
             const dottedUpper = noteU.note.dots > 0 && (noteL.note.dots === 0 || Math.abs(noteU.line % 1) === 0.5) &&
               noteU.stemDirection === 1 && noteL.stemDirection === -1;
             (dottedUpper || crossedStemsCollide(noteL, noteU) ? noteU : noteL).note.setXShift(xShift);
+          } else if (clearOfWholeHeads(noteU, noteL) > 0) {
+            noteU.note.setXShift(clearOfWholeHeads(noteU, noteL));
+          } else if (clearOfWholeHeads(noteL, noteU) > 0) {
+            noteL.note.setXShift(clearOfWholeHeads(noteL, noteU));
           } else if (noteU.note.voice !== noteL.note.voice) {//If we are not in the same voice
             if (beamedMiddleVoice && noteU.line !== noteL.line) {
               // VexFlowPatch (BEAMED_MIDDLE_VOICE): two voices with their stems the same way, the upper one beamed: as

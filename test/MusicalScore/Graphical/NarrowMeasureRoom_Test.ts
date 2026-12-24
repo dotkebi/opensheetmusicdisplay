@@ -99,12 +99,8 @@ describe("Room in narrow measures", () => {
             note("D4", 2, "half", 1, up) + note("B4", 2, "half", 1, up, true) + // B4 in both voices
             "<backup><duration>4</duration></backup>" +
             note("F4", 1, "quarter", 2, down) + note("F4", 1, "quarter", 2, down) +
-            note("B4", 1, "quarter", 2, down) + note("F4", 1, "quarter", 2, down),
-            // a half note between the heads of a whole note chord (Schumann, Die beiden Grenadiere m78)
-            note("D4", 2, "half", 1, up) + note("F4", 2, "half", 1, up) +
-            "<backup><duration>4</duration></backup>" + note("B3", 4, "whole", 2) + note("G4", 4, "whole", 2, "", true)], 900);
-        const notes: (timestamp: number, measure?: number) => any[] = (timestamp, measure = 0) =>
-            osmd.GraphicSheet.MeasureList[measure][0].staffEntries
+            note("B4", 1, "quarter", 2, down) + note("F4", 1, "quarter", 2, down)], 900);
+        const notes: (timestamp: number) => any[] = timestamp => osmd.GraphicSheet.MeasureList[0][0].staffEntries
             .find(entry => entry.relInMeasureTimestamp.RealValue === timestamp).graphicalVoiceEntries
             .map(entry => (entry as VexFlowVoiceEntry).vfStaveNote);
         const [half, quarter] = notes(0);
@@ -112,9 +108,6 @@ describe("Room in narrow measures", () => {
         expect(half.getXShift()).to.be.at.least(quarter.getGlyphWidth());
         for (const shared of notes(0.5)) {
             expect(shared.getXShift(), "a head in both voices").to.equal(0);
-        }
-        for (const inColumn of notes(0, 1)) {
-            expect(inColumn.getXShift(), "a whole note chord").to.equal(0);
         }
     });
 });
