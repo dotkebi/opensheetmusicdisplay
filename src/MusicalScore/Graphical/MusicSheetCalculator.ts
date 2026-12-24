@@ -1674,6 +1674,10 @@ export abstract class MusicSheetCalculator {
             const groups: MultiExpressionEntry[][] = [];
             for (const side of multiExpression.getEntryGroupsByPlacement()) {
                 const entries: MultiExpressionEntry[] = side.filter(notMarginTitle);
+                this.placeEditorialBracketPair(multiExpression, entries, measureIndex, staffIndex);
+                if (entries.length === 0) {
+                    continue;
+                }
                 const byFont: MultiExpressionEntry[][] = MusicSheetCalculator.wordsGroupsByFont(entries);
                 if (byFont.length > 1 && MusicSheetCalculator.isWordsRow(entries)) {
                     this.calculateWordsRow(multiExpression, entries, measureIndex, staffIndex);
@@ -1689,6 +1693,99 @@ export abstract class MusicSheetCalculator {
                 this.calculateMoodAndUnknownExpressionEntries(multiExpression, entries, measureIndex, staffIndex);
             }
         }
+    }
+
+    /** Editorial brackets around one sign: a "[" and a "]" of one time and side enclose the sign there
+     *  (inkInsideEditorialBrackets()) or the dynamic of that time (Haydn, Cello Concerto Hob. VIIb:1, ed. Pulkert: "[>]" I m1
+     *  horns, a rest I m3 oboe, "[3]" II cadenza, "[fz]" III m134). Placed as words, both went beyond the sign, side by side
+     *  ("[ ]"), or as "] [" when the "]" was written first. They are drawn left and right of the sign's ink, centred on it,
+     *  and taken out of entries. Without such a sign they stay words, in the order their default-x gives them. Brackets
+     *  written at a relative-x of their own are a row of words (isWordsRow()). As in osmd-dart. */
+    private placeEditorialBracketPair(multiExpression: MultiExpression, entries: MultiExpressionEntry[], measureIndex: number,
+                                      staffIndex: number): void {
+        const only: (text: string) => MultiExpressionEntry = (text: string): MultiExpressionEntry => {
+            const found: MultiExpressionEntry[] = entries.filter(entry =>
+                entry.expression instanceof UnknownExpression && (entry.label ?? "").trim() === text);
+            return found.length === 1 ? found[0] : undefined;
+        };
+        const open: MultiExpressionEntry = only("[");
+        const close: MultiExpressionEntry = only("]");
+        if (!open || !close) {
+            return;
+        }
+        const at: number = entries.indexOf(open);
+        const closeAt: number = entries.indexOf(close);
+        const openX: number = (open.expression as UnknownExpression).defaultXXml;
+        const closeX: number = (close.expression as UnknownExpression).defaultXXml;
+        const bothX: boolean = openX !== undefined && closeX !== undefined;
+        if (Math.abs(at - closeAt) !== 1 || MusicSheetCalculator.wordsRelativeX(open) !== 0 ||
+            MusicSheetCalculator.wordsRelativeX(close) !== 0 || bothX && openX >= closeX) {
+            return;
+        }
+        const measure: GraphicalMeasure = this.graphicalMusicSheet.MeasureList[measureIndex][staffIndex];
+        const staffLine: StaffLine = measure?.ParentStaffLine;
+        const placement: PlacementEnum = MultiExpression.getPlacementOfEntry(open);
+        const above: boolean = placement === PlacementEnum.Above;
+        if (!staffLine || !above && placement !== PlacementEnum.Below) {
+            return;
+        }
+        const defaultY: number = (open.expression as UnknownExpression).wordsDefaultY;
+        let ink: { left: number, right: number, top: number, bottom: number } = this.inkInsideEditorialBrackets(
+            measure, multiExpression.Timestamp, above, above && defaultY < 0 && defaultY >= -40);
+        if (!ink) {
+            const dynamic: GraphicalInstantaneousDynamicExpression = this.sameTimeDynamic(staffLine, multiExpression, placement);
+            if (dynamic?.Label) {
+                const box: BoundingBox = dynamic.PositionAndShape;
+                const reach: { left: number, right: number } = MusicSheetCalculator.dynamicGlyphReach(dynamic.Label.Label.text);
+                ink = {
+                    left: box.RelativePosition.x + box.BorderLeft - reach.left,
+                    right: box.RelativePosition.x + box.BorderRight + reach.right,
+                    top: box.RelativePosition.y + box.BorderTop,
+                    bottom: box.RelativePosition.y + box.BorderBottom,
+                };
+            }
+        }
+        // (a rest and nothing else: "[rest]" I m100 basses, written below)
+        ink ??= this.inkInsideEditorialBrackets(measure, multiExpression.Timestamp, above, true);
+        if (!ink) {
+            if (bothX && closeAt < at) {
+                entries[closeAt] = open;
+                entries[at] = close;
+            }
+            return;
+        }
+        entries.splice(Math.min(at, closeAt), 2);
+        const gap: number = 0.25;
+        for (const entry of [open, close]) {
+            const opens: boolean = entry === open;
+            const text: string = entry.label.trim();
+            const [fontStyle, fontHeight] = this.wordsLabelStyle(text, [entry]);
+            // (below, the label would hang from its position)
+            const label: GraphicalLabel = this.createExpressionLabel(staffLine, text, fontStyle, PlacementEnum.Above, fontHeight,
+                                                                     opens ? TextAlignmentEnum.RightCenter : TextAlignmentEnum.LeftCenter);
+            label.SVGClass = "osmd-words";
+            // centred on the sign, but around a small one (a staccato dot) not much nearer to the note than it: else over the
+            //   notehead
+            const centre: number = (ink.top + ink.bottom) / 2;
+            const reach: number = 0.42 * fontHeight - gap;
+            label.PositionAndShape.RelativePosition = new PointF2D(opens ? ink.left - gap : ink.right + gap,
+                (above ? Math.min(centre, ink.bottom - reach) : Math.max(centre, ink.top + reach)) -
+                0.16 * fontHeight); // (a bracket's ink is lower than the middle of its label)
+            if (this.rules.ExpressionsUseXMLColor && entry.expression.ColorXML) {
+                label.ColorXML = entry.expression.ColorXML;
+            }
+            const expression: GraphicalUnknownExpression = new GraphicalUnknownExpression(
+                staffLine, label, placement, measure.parentSourceMeasure, multiExpression);
+            expression.besideDynamic = true; // (stays at its sign)
+            expression.updateSkyBottomLine();
+        }
+    }
+
+    /** The ink (units, from the staff line's left and top line) of the sign that editorial brackets at timestamp above (or
+     *  below) the staff enclose, see placeEditorialBracketPair(); undefined if there is none. */
+    protected inkInsideEditorialBrackets(measure: GraphicalMeasure, timestamp: Fraction, above: boolean, withinStaff: boolean):
+        { left: number, right: number, top: number, bottom: number } {
+        return undefined;
     }
 
     /** The words of one time, by font (wordsGroupsByFont()), in the order they are placed in, each beyond the ones before: bold

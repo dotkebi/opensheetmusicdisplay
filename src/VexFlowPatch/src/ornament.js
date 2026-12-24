@@ -387,6 +387,8 @@ export class Ornament extends Modifier {
         ink.left = Math.min(ink.left, stackedLeft);
         ink.right = Math.max(ink.right, stackedRight);
       }
+      // (without the raise over a slur as drawn, see getRenderXY())
+      const slurShift = this.appliedSlurClearanceYShift ?? this.slurClearanceYShift;
       if (!this.delayed) {
         for (const articulation of this.note.getModifiers()) {
           if (articulation.getCategory() !== 'stackedarticulations' || articulation.getPosition() !== this.position) {
@@ -396,6 +398,13 @@ export class Ornament extends Modifier {
           const edge = above ? ink.top - Ornament.STACKED_ARTICULATION_GAP * spacing
             : ink.bottom + Ornament.STACKED_ARTICULATION_GAP * spacing;
           const box = articulation.drawAt(ctx, glyphX, edge);
+          // (VexFlowPatch: its ink alone, like the ornament's layoutInk below)
+          articulation.stackedInk = {
+            left: box.left - stave.getX(),
+            right: box.right - stave.getX(),
+            top: box.top - slurShift - stave.getYForLine(0),
+            bottom: box.bottom - slurShift - stave.getYForLine(0),
+          };
           ink = {
             left: Math.min(ink.left, box.left),
             right: Math.max(ink.right, box.right),
@@ -404,8 +413,6 @@ export class Ornament extends Modifier {
           };
         }
       }
-      // (without the raise over a slur as drawn, see getRenderXY())
-      const slurShift = this.appliedSlurClearanceYShift ?? this.slurClearanceYShift;
       this.layoutInk = {
         left: ink.left - stave.getX(),
         right: ink.right - stave.getX(),

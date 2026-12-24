@@ -501,6 +501,11 @@ export class InstrumentReader {
 
             //log.info("New note found!", noteDivisions, noteDuration.toString(), restNote);
 
+            // A <notations> can have several <ornaments>, all are read: only the first was, so a trill whose <wavy-line> is
+            //   in an <ornaments> of its own had no line (Haydn, Cello Concerto No. 1 III m36). As osmd_dart.
+            for (const notations of xmlNode.elements("notations")) {
+              notations.joinChildElements("ornaments");
+            }
             const notationsNode: IXmlElement = xmlNode.combinedElement("notations"); // select all notation nodes
 
             const isGraceNote: boolean = xmlNode.element("grace") !== undefined || noteDivisions === 0 || isChord && lastNoteWasGrace;
@@ -1316,6 +1321,9 @@ export class InstrumentReader {
       first = this.currentMeasure;
     }
     const clefInstruction: ClefInstruction = new ClefInstruction(ClefEnum.G, 0, 2);
+    // a staff without lines and without a <clef> is no staff to read: the default clef only positions its notes, it is not drawn
+    const staff: Staff = this.instrument.Staves[staffIndex - this.musicSheet.getGlobalStaffIndexOfFirstStaff(this.instrument)];
+    clefInstruction.PrintObject = staff.StafflineCount !== 0;
     let firstStaffEntry: SourceStaffEntry;
     if (!first.FirstInstructionsStaffEntries[staffIndex]) {
       firstStaffEntry = new SourceStaffEntry(undefined, undefined);

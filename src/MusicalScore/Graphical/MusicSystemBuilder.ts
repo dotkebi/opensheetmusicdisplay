@@ -912,9 +912,11 @@ export class MusicSystemBuilder {
         let clefAdded: boolean = false;
         let keyAdded: boolean = false;
         let rhythmAdded: boolean = false;
-        if (currentClef && (currentClef.PrintObject || isSystemStartMeasure)) {
+        if (currentClef && (currentClef.PrintObject || isSystemStartMeasure && measure.ParentStaff.StafflineCount !== 0)) {
             // a hidden clef (<clef print-object="no">) positions the notes but is not drawn at its change;
-            // at the start of a system the active clef is drawn as always
+            // at the start of a system the active clef is drawn as always, but not on a staff without lines
+            // (<staff-lines>0): text or signs printed without a staff, e.g. a footnote's "c) Orig." and its two fermatas
+            // (Haydn, Cello Concerto No. 1, ed. Pulkert)
             measure.addClefAtBegin(currentClef);
             clefAdded = true;
         } else {
