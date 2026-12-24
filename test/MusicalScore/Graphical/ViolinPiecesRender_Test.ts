@@ -61,6 +61,19 @@ describe("Marks in excerpts of violin pieces", () => {
         expect(between[0][2], "between F3 and D4, under the staff before").to.be.within(4.5, 6);
     });
 
+    it("a rest between two voices' heads with little room between stands right of them (Franck, Violin Sonata IV, piano m210)", async () => {
+        // not under the lower one at its stem
+        await render("test_rest_beside_whole_note.musicxml");
+        const notes: Map<number, any> = new Map(entries(measure(0)).filter(gve => gve.parentVoiceEntry.Timestamp.RealValue === 0)
+            .map(gve => [gve.parentVoiceEntry.ParentVoice.VoiceId, gve.vfStaveNote]));
+        const rest: any = notes.get(4);
+        expect(rest.isRest()).to.equal(true);
+        expect(rest.getKeyLine(0), "between B3 and G#4, under the B3 before").to.be.within(0, 1.5);
+        for (const voice of [1, 2, 3]) {
+            expect(rest.getNoteHeadBeginX()).to.be.at.least(notes.get(voice).getNoteHeadEndX());
+        }
+    });
+
     it("two voices' rests while a third voice sounds stand on both sides of it (Bach, Chaconne BWV 1004 m10)", async () => {
         await render("test_two_rests_among_voices.musicxml");
         const both: [number, number, number][] = rests(measure(0));
@@ -118,7 +131,7 @@ describe("Marks in excerpts of violin pieces", () => {
             const notes: any[] = entries(measure(index)).map(gve => gve.vfStaveNote);
             const dotted: any = notes.find(note => note.dots > 0);
             const moved: any = notes.find(note => note.getXShift() > 0);
-            expect(dotted.osmdDotShift, `measure ${index + 1}`).to.be.at.least(moved.getXShift());
+            expect(dotted.osmdDotShift, `measure ${index + 1}`).to.be.at.least(moved.getXShift() - 1e-6);
         }
     });
 

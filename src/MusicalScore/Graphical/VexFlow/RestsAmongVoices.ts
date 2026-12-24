@@ -39,7 +39,8 @@ export function undoRestsAmongVoices(staffEntries: GraphicalStaffEntry[]): void 
  *    each other and read as one. With no other voice sounding they stay one rest for both voices (osmdSeparateRests()).
  * 2. The rest of a voice between an upper voice's note (stem up) and a lower voice's note (stem down) stands between their
  *    heads; right of them where there is too little room between (Franck, Violin Sonata IV piano m18, m202). It went over the
- *    upper voice.
+ *    upper voice. With still less room between, it goes there where it is clear of the heads and none has a flag (IV
+ *    piano m210: between a whole G#4 and a dotted half B3, not under the B3 against its stem).
  * 3. A rest over or under another voice's head that touches that note's lone stem goes beside the stem, still at the head
  *    (Franck, Violin Sonata IV piano m206, m207, m210).
  * Not a rest the MusicXML puts on a line (display-step). undoRestsAmongVoices() takes back what it did, so drawing again
@@ -198,7 +199,7 @@ export function placeRestsAmongVoices(staffEntries: GraphicalStaffEntry[], stave
             const room: number = gap.high - gap.low;
             if (line !== undefined && above.length > 0 && below.length > 0 && above.length + below.length === notes.length &&
                 above.every(gve => !noteOf(gve).hasStem() || isUp(gve)) && below.every(gve => !noteOf(gve).hasStem() || !isUp(gve)) &&
-                room >= height - 1.25) {
+                (room >= height - 1.25 || room >= 1 && !notes.some(gve => noteOf(gve).hasFlag()))) {
                 const middle: number = (gap.high + gap.low + rest.glyph.line_below - rest.glyph.line_above) / 2;
                 if (room >= height) {
                     moveTo(rest, middle);
@@ -209,7 +210,8 @@ export function placeRestsAmongVoices(staffEntries: GraphicalStaffEntry[], stave
                     const box: { left: number, right: number } = boxOf(rest);
                     // (with little room up to the next note up to 3 px on the heads, as printed: Franck, Violin Sonata II piano m126)
                     const free: number = nextX - 1 - (box.right - box.left);
-                    const left: number = Math.min(right + 2, Math.max(right - 3, free));
+                    const touching: number = room >= height - 1.25 ? 3 : 0;
+                    const left: number = Math.min(right + 2, Math.max(right - touching, free));
                     const shift: number = Math.max(0, left - box.left);
                     if (box.right + shift + 1 <= nextX) {
                         moveTo(rest, middle, shift);
