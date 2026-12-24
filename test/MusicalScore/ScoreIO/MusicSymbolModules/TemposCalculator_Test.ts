@@ -114,4 +114,41 @@ describe("Tempo state", (): void => {
             await measureBpms(twoMeasures(4, 4, metronome("quarter", false, 96), ""));
         expect(quarter.bpms).to.deep.equal([96, 96]);
     });
+
+    function words(text: string, sound: string = ""): string {
+        return `<direction placement="above"><direction-type><words font-style="italic">${text}</words></direction-type>${sound}</direction>`;
+    }
+
+    // same cases as osmd-dart test/punctuated_tempo_words_test.dart
+    it("plays tempo words with punctuation after them, and still draws them as plain words", async (): Promise<void> => {
+        const cases: [string, string, number[]][] = [
+            [words("Lento."), "", [48, 48]],
+            [metronome("quarter", false, 120), words("Allegro,"), [120, 130]],
+            [words("Presto.") + words("Presto."), words("a tempo."), [184, 184]],
+            [metronome("quarter", false, 96) + words("Presto."), "", [96, 96]], // the metronome mark gives the tempo
+            [words("Lento.", "<sound tempo=\"40\"/>"), "", [40, 40]],
+            [metronome("quarter", false, 120), words("animato."), [120, 120]], // lower case: within a phrase
+            [metronome("quarter", false, 120), words("Tranquillo."), [120, 120]], // no tempo of its own
+        ];
+        for (const [first, second, expected] of cases) {
+            const { bpms, osmd } = await measureBpms(twoMeasures(4, 4, first, second));
+            expect(bpms, first + second).to.deep.equal(expected);
+            const drawnAsTempo: string[] = osmd.Sheet.SourceMeasures.flatMap(measure => measure.TempoExpressions)
+                .flatMap(expression => expression.EntriesList).map(entry => entry.label).filter(label => /^(?!Tranq).*[.,]$/.test(label));
+            // (words with a <sound tempo> are tempo words, as before)
+            expect(drawnAsTempo).to.deep.equal(first.includes("<sound") ? ["Lento."] : []);
+        }
+        const threeTempos: string = twoMeasures(4, 4, metronome("quarter", false, 120), words("Lento."))
+            .replace("</part>", `<measure number="3">${words("Tempo I.")}<note><rest measure="yes"/><duration>4</duration></note></measure></part>`);
+        expect((await measureBpms(threeTempos)).bpms).to.deep.equal([120, 48, 120]);
+    });
+
+    it("keeps the tempo at \"vite\" after the start of a measure (Zigeunerweisen m23)", async (): Promise<void> => {
+        const xml: (text: string) => string = text => twoMeasures(4, 4, metronome("quarter", false, 48), "").replace("</note></measure><measure",
+            `</note>${words(text)}<note><rest/><duration>1</duration><type>quarter</type></note></measure><measure`);
+        expect((await measureBpms(xml("vite"))).bpms).to.deep.equal([48, 48, 48]);
+        expect((await measureBpms(xml("(pas trop vite)"))).bpms).to.deep.equal([48, 48, 48]);
+        expect((await measureBpms(xml("Vite"))).bpms[1]).to.be.greaterThan(48);
+        expect((await measureBpms(twoMeasures(4, 4, metronome("quarter", false, 48), words("vite")))).bpms[1]).to.be.greaterThan(48);
+    });
 });

@@ -359,6 +359,31 @@ export class InstantaneousTempoExpression extends AbstractTempoExpression {
         return false;
     }
 
+    /** The tempo word a text consists of when only the punctuation after it keeps isInputStringInstantaneousTempo() from
+     *  reading it: "Lento." and "a tempo," give "Lento" and "a tempo". Undefined otherwise. Such a text is drawn as plain
+     *  words (tempo words are bold and go above the system), but playback follows it, see TemposCalculator.
+     *  Not a main tempo word in lower case ("animato." within a phrase). Same rule as osmd-dart. */
+    public static punctuatedTempoWord(inputString: string): string {
+        const text: string = (inputString ?? "").split(/[\r\n]+/)[0].trim();
+        const word: string = text.replace(/[\s.,:;]+$/, "");
+        if (!word || word === text || InstantaneousTempoExpression.isInputStringInstantaneousTempo(text) ||
+            !InstantaneousTempoExpression.isInputStringInstantaneousTempo(word)) {
+            return undefined;
+        }
+        const isChangeWord: boolean = InstantaneousTempoExpression.isStringInStringList(
+            InstantaneousTempoExpression.listInstantaneousTempoChangesGeneral, word);
+        return isChangeWord || word[0] !== word[0].toLowerCase() ? word : undefined;
+    }
+
+    /** Whether the words give no tempo for what follows but say how to play the few notes they stand at: the French adverb
+     *  "vite" in lower case after the start of a measure, e.g. under the small notes of a cadenza (Sarasate, Zigeunerweisen
+     *  m23) or in "(pas trop vite)". They keep the tempo in force. "Vite" and a "vite" at the start of a measure set it.
+     *  Same rule as osmd-dart. */
+    public isPassingTempoWord(): boolean {
+        return this.TempoType === TempoType.inst && /(^|[^\p{L}])vite([^\p{L}]|$)/u.test(this.label ?? "") &&
+            this.ParentMultiTempoExpression?.Timestamp?.RealValue > 0;
+    }
+
     public static isInputStringInstantaneousTempo(inputString: string): boolean {
         if (!inputString) { return false; }
         return (

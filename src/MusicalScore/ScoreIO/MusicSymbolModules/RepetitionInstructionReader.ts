@@ -46,6 +46,7 @@ export class RepetitionInstructionReader {
       let style: string = "";
       const endingIndices: number[] = [];
       let endingText: string = undefined;
+      let hiddenEnding: boolean = false;
 
       // read barline style
       const styleNode: IXmlElement = barlineNode.element("bar-style");
@@ -74,11 +75,10 @@ export class RepetitionInstructionReader {
           }
         } else if ( "ending" === childNode.name && childNode.hasAttributes &&
                     childNode.attribute("type") !== undefined && childNode.attribute("number")) {
-          if (childNode.attribute("print-object")?.value === "no") {
-            continue;
-            // Finale only puts print-object="no" at the (duplicated) <ending> node at thestart of measure barline,
-            //   making this uneffective. Unclear whether the intention is to render the volta or not. (See #1367)
-          }
+          // An ending whose bracket the score doesn't print is played, not drawn (RepetitionInstruction.Implicit).
+          //   Finale only puts print-object="no" at the (duplicated) <ending> node at the start of measure barline: such a start
+          //   without a hidden end is no ending, see dropHiddenEndingStart(). (See #1367)
+          hiddenEnding = childNode.attribute("print-object")?.value === "no";
           type = childNode.attribute("type").value;
           // The number attribute says on which passes the ending is played, e.g. "1, 3": on the first, and on the third,
           //   after a D.S. or D.C. MusicXML spec: "The element text is used when the text displayed in the ending is different
@@ -102,12 +102,20 @@ export class RepetitionInstructionReader {
         pieceEndingDetected = true;
       }
       if (hasRepeat || endingIndices.length > 0) {
+        const addEnding: (alignment: AlignmentType) => void = (alignment: AlignmentType): void => {
+          const newInstruction: RepetitionInstruction = new RepetitionInstruction(
+            this.currentMeasureIndex, RepetitionInstructionEnum.Ending, alignment, undefined, endingIndices);
+          newInstruction.Implicit = hiddenEnding;
+          if (alignment === AlignmentType.Begin) {
+            newInstruction.Words = endingText;
+          } else if (!hiddenEnding) {
+            this.dropHiddenEndingStart(endingIndices);
+          }
+          this.addInstruction(this.repetitionInstructions, newInstruction);
+        };
         if (location === "left") {
           if (type === "start") {
-            const newInstruction: RepetitionInstruction = new RepetitionInstruction(this.currentMeasureIndex, RepetitionInstructionEnum.Ending,
-                                                                                    AlignmentType.Begin, undefined, endingIndices);
-            newInstruction.Words = endingText;
-            this.addInstruction(this.repetitionInstructions, newInstruction);
+            addEnding(AlignmentType.Begin);
           }
           if (direction === "forward") {
             // start new Repetition
@@ -116,14 +124,9 @@ export class RepetitionInstructionReader {
           }
         } else { // location right
           if (type === "stop") {
-            const newInstruction: RepetitionInstruction = new RepetitionInstruction(this.currentMeasureIndex, RepetitionInstructionEnum.Ending,
-                                                                                    AlignmentType.End, undefined, endingIndices);
-            this.addInstruction(this.repetitionInstructions, newInstruction);
+            addEnding(AlignmentType.End);
           } else if (type === "discontinue") {
-            const newInstruction: RepetitionInstruction = new RepetitionInstruction(
-              this.currentMeasureIndex, RepetitionInstructionEnum.Ending,
-              AlignmentType.Discontinue, undefined, endingIndices);
-            this.addInstruction(this.repetitionInstructions, newInstruction);
+            addEnding(AlignmentType.Discontinue);
           }
           if (direction === "backward") {
             const newInstruction: RepetitionInstruction = new RepetitionInstruction(this.currentMeasureIndex, RepetitionInstructionEnum.BackJumpLine);
@@ -134,6 +137,20 @@ export class RepetitionInstructionReader {
       }
     }
     return pieceEndingDetected;
+  }
+
+  /** Drops the last start of the ending if it is hidden: its end isn't, so the hidden start doesn't tell the ending's bracket is
+   *  left out in print, and it isn't known what the start means (Finale, #1367). */
+  private dropHiddenEndingStart(endingIndices: number[]): void {
+    for (let i: number = this.repetitionInstructions.length - 1; i >= 0; i--) {
+      const start: RepetitionInstruction = this.repetitionInstructions[i];
+      if (start.type === RepetitionInstructionEnum.Ending && start.alignment === AlignmentType.Begin) {
+        if (start.Implicit && start.endingIndices.join() === endingIndices.join()) {
+          this.repetitionInstructions.splice(i, 1);
+        }
+        return;
+      }
+    }
   }
 
   /**

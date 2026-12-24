@@ -5,6 +5,7 @@ import { MusicSheet } from "../../MusicSheet";
 import { PlacementEnum } from "../../VoiceData/Expressions/AbstractExpression";
 import { ContinuousTempoExpression } from "../../VoiceData/Expressions/ContinuousExpressions/ContinuousTempoExpression";
 import { ChangeSubType, InstantaneousTempoExpression, InstTempo, TempoType } from "../../VoiceData/Expressions/InstantaneousTempoExpression";
+import { MultiExpression } from "../../VoiceData/Expressions/MultiExpression";
 import { MultiTempoExpression } from "../../VoiceData/Expressions/MultiTempoExpression";
 import { SourceMeasure } from "../../VoiceData/SourceMeasure";
 
@@ -29,6 +30,7 @@ export class TemposCalculator implements IAfterSheetReadingModule {
      */
     private static processTempoExpressions(musicSheet: MusicSheet | null): void {
         const AllExp: MultiTempoExpression[] = [];
+        const returnWords: Map<MultiTempoExpression, ChangeSubType> = TemposCalculator.addPunctuatedTempoWords(musicSheet);
         for (
             let sourceMeasureIndex: number = 0, sourceMeasures: SourceMeasure[] = musicSheet.SourceMeasures;
             sourceMeasureIndex < sourceMeasures.length; sourceMeasureIndex++
@@ -66,6 +68,22 @@ export class TemposCalculator implements IAfterSheetReadingModule {
             const isAtStart: boolean = mte.AbsolutePlaybackTimestamp.Equals(mteSource[0].AbsolutePlaybackTimestamp);
             if (mteIndex > 0 && !mte.AbsolutePlaybackTimestamp.Equals(mteSource[mteIndex - 1].AbsolutePlaybackTimestamp)) {
                 tempoBeforeTimestamp = previousTempo;
+            }
+            switch (returnWords.get(mte)) {
+                case ChangeSubType.atempo:
+                    mte.PlaybackTempoInBpm = aTempo;
+                    break;
+                case ChangeSubType.doppioMovimento:
+                    mte.PlaybackTempoInBpm = previousTempo * 2;
+                    break;
+                case ChangeSubType.tempoprimo:
+                    mte.PlaybackTempoInBpm = primoTempo;
+                    break;
+                default:
+                    break;
+            }
+            if (mte.InstantaneousTempo?.isPassingTempoWord() && !(mte.PlaybackTempoInBpm > 0)) {
+                mte.InstantaneousTempo.TempoInBpm = previousTempo;
             }
             if (previousMte === null || mte.AbsoluteTimestamp !== previousMte.AbsoluteTimestamp) {
                 // Here we make sure that all Inst tempos have a non-zero BPM.
@@ -228,6 +246,42 @@ export class TemposCalculator implements IAfterSheetReadingModule {
             musicSheet.DefaultStartTempoInBpm = primoTempo;
         }
     }
+    /** Lets playback follow the tempo words that are read as plain words because of the punctuation after them ("Lento.",
+     *  "Tempo I.", see InstantaneousTempoExpression.punctuatedTempoWord()): each gets a MultiTempoExpression without
+     *  entries, like a sound tempo without a printed one, so that nothing of the drawing changes. Not where the score gives
+     *  a tempo at that moment. Returns those that return to an earlier tempo, whose BPM is known in time order only.
+     */
+    private static addPunctuatedTempoWords(musicSheet: MusicSheet): Map<MultiTempoExpression, ChangeSubType> {
+        const returnWords: Map<MultiTempoExpression, ChangeSubType> = new Map();
+        for (const measure of musicSheet.SourceMeasures) {
+            for (const multiExpression of [].concat(...measure.StaffLinkedExpressions) as MultiExpression[]) {
+                for (const unknown of multiExpression.UnknownList) {
+                    const word: string = InstantaneousTempoExpression.punctuatedTempoWord(unknown.Label);
+                    if (!word) {
+                        continue;
+                    }
+                    const timestamp: Fraction = multiExpression.Timestamp;
+                    if (measure.TempoExpressions.some(other => other.Timestamp.Equals(timestamp) && (other.PlaybackTempoInBpm > 0 ||
+                        returnWords.has(other) || (other.InstantaneousTempo && other.InstantaneousTempo.TempoType !== TempoType.addon)))) {
+                        continue;
+                    }
+                    const tempo: MultiTempoExpression = new MultiTempoExpression(measure, timestamp.clone());
+                    const instantaneousTempo: InstantaneousTempoExpression =
+                        new InstantaneousTempoExpression(word, PlacementEnum.Above, 1, 0, tempo);
+                    if (instantaneousTempo.TempoType === TempoType.inst) {
+                        tempo.PlaybackTempoInBpm = instantaneousTempo.TempoInBpm;
+                    } else if (instantaneousTempo.ChangeSubType !== ChangeSubType.none) {
+                        returnWords.set(tempo, instantaneousTempo.ChangeSubType);
+                    } else {
+                        continue; // e.g. "rubato." has no tempo
+                    }
+                    measure.TempoExpressions.push(tempo);
+                }
+            }
+        }
+        return returnWords;
+    }
+
     /** Whether the expression changes the tempo in force for a while, so that "a tempo" returns to the tempo before it:
      *  a continuous tempo (e.g. poco riten.) or a relative instantaneous one (e.g. rit., poco rit., piu lento).
      */

@@ -9056,14 +9056,15 @@ export abstract class MusicSheetCalculator {
             let beginEndingIndices: number[] = undefined;
 
             for (const instruction of sourceMeasure.FirstRepetitionInstructions) {
-                if (instruction.type === RepetitionInstructionEnum.Ending && instruction.alignment === AlignmentType.Begin) {
+                if (instruction.type === RepetitionInstructionEnum.Ending && instruction.alignment === AlignmentType.Begin &&
+                    !instruction.Implicit) {
                     hasBeginEnding = true;
                     beginEndingIndices = instruction.endingIndices;
                 }
             }
 
             for (const instruction of sourceMeasure.LastRepetitionInstructions) {
-                if (instruction.type === RepetitionInstructionEnum.Ending &&
+                if (instruction.type === RepetitionInstructionEnum.Ending && !instruction.Implicit &&
                     (instruction.alignment === AlignmentType.End || instruction.alignment === AlignmentType.Discontinue)) {
                     hasEndEnding = true;
                 }
