@@ -3766,6 +3766,17 @@ export class VexFlowMeasure extends GraphicalMeasure {
                         (graceSlurPlacement === PlacementEnum.Above || graceSlurPlacement === PlacementEnum.Below)) {
                         (graceNoteGroup as any).slur_direction = graceSlurPlacement === PlacementEnum.Below ?
                             VF.StaveNote.STEM_UP : VF.StaveNote.STEM_DOWN; // a VexFlow tie for stem up curves below the notes
+                        // a second slur to the main note, placed on the other side
+                        const otherPlacement: PlacementEnum = graceSlurPlacement === PlacementEnum.Below ?
+                            PlacementEnum.Above : PlacementEnum.Below;
+                        const graceIndex: number = gracesOfMainNote.findIndex(
+                            (graceGve: GraphicalVoiceEntry) => graceGve.parentVoiceEntry.hasGraceGroupSlur(otherPlacement));
+                        if (graceIndex >= 0) {
+                            (graceNoteGroup as any).second_slur_options = {
+                                direction: otherPlacement === PlacementEnum.Below ? VF.StaveNote.STEM_UP : VF.StaveNote.STEM_DOWN,
+                                grace_index: graceIndex,
+                            };
+                        }
                     }
                     let xMargin: number = this.rules.GraceNoteGroupXMargin;
                     if (graceNotes.length > 1) {

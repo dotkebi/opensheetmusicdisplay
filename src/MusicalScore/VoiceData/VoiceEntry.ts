@@ -10,6 +10,7 @@ import { Dictionary } from "typescript-collections";
 import {Arpeggio} from "./Arpeggio";
 import { Articulation } from "./Articulation";
 import { PlacementEnum } from "./Expressions/AbstractExpression";
+import { Slur } from "./Expressions/ContinuousExpressions/Slur";
 
 /**
  * A [[VoiceEntry]] contains the notes in a voice at a timestamp.
@@ -154,6 +155,12 @@ export class VoiceEntry {
             }
         }
         return !resolved;
+    }
+    /** Whether a slur the XML gives this placement runs from this grace note to its group's main note (see Slur.isGraceGroupSlur).
+     *  As osmd_dart VoiceEntry.hasGraceGroupSlur. */
+    public hasGraceGroupSlur(placement: PlacementEnum): boolean {
+        return this.notes.some((note: Note) => note.NoteSlurs.some((slur: Slur) =>
+            slur.StartNote === note && slur.PlacementXml === placement && slur.isGraceGroupSlur()));
     }
     public get GraceSlurPlacement(): PlacementEnum {
         return this.graceSlurPlacement;
