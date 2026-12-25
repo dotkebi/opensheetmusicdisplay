@@ -125,6 +125,21 @@ function rhythmsApart(a, b) {
     !a.note.getKeyProps().some(keyA => b.note.getKeyProps().some(keyB => keyA.line === keyB.line));
 }
 
+// VexFlowPatch (OSMD): whether the beam of a stem-down note comes to lie on a lower head of a stem-up chord that shares the
+//   note's head: a default stem down from the shared head ends there. With both on the beat, the 16ths' beams from B flat 4 lay
+//   on the B flat 3 of the octave B flat 3-B flat 4, stem up (Brahms, Sonata Op.120 No.2 III piano m8; the edition has the
+//   beamed note right of the octave, as here). Same rule as osmd-dart (vexflow-dart StaveNote._beamOnSharedChord()).
+function beamOnSharedChord(down, up) {
+  if (down.isrest || up.isrest || down.stemDirection !== -1 || up.stemDirection !== 1 || !down.note.beam ||
+    down.note.voice === up.note.voice || !up.note.hasStem() || down.note.osmdInvisible || up.note.osmdInvisible) {
+    return false;
+  }
+  const lines = down.note.getKeyProps().map(key => key.line);
+  const upLines = up.note.getKeyProps().map(key => key.line);
+  const lowest = Math.min(...lines);
+  return upLines.some(line => lines.includes(line)) && upLines.some(line => lowest - line >= 2 && lowest - line <= 4.5);
+}
+
 // VexFlowPatch (OSMD): how far right a stem-up note goes for its stem to clear a whole note head of another voice in the
 //   stem's way, 0 if there is none. In one column, the stem ran through the head: a half D4 between the B3 and the G4 of a
 //   whole note chord read as a half note chord D4-G4 (Schumann, Die beiden Grenadiere, piano m34, m78; the edition has the
@@ -761,7 +776,11 @@ export class StaveNote extends StemmableNote {
           const gap = Math.max(noteU.line - topLine(noteL), noteL.line - topLine(noteU));
           // Stagger (x-shift) only if the two notes share a line but can't overlap as a
           // unison - i.e. their notehead shapes or dots differ (see mergeableUnison).
-          if (lineDiff === 0 && !mergeableUnison(noteU, noteL, stagger_same_whole_notes)) {
+          const sharing = beamOnSharedChord(noteL, noteU) ? noteU : beamOnSharedChord(noteU, noteL) ? noteL : undefined;
+          if (sharing) {
+            const dotRoom = sharing.note.dots > 0 ? sharing.note.dots * 6 + 2 : 0;
+            (sharing === noteU ? noteL : noteU).note.setXShift(voiceXShift + 2 + dotRoom);
+          } else if (lineDiff === 0 && !mergeableUnison(noteU, noteL, stagger_same_whole_notes)) {
             // VexFlowPatch: of two whole notes, the one with the articulations and ornaments stays left
             //   (unisonWholeNoteToMoveRight()). Otherwise the lower voice's note moves right, as before.
             //   A dotted upper note, stem up, in unison with a plain stem-down note of another head (a dotted half on a
@@ -819,6 +838,13 @@ export class StaveNote extends StemmableNote {
               // VexFlowPatch (BEAMED_MIDDLE_VOICE): two voices with their stems the same way, the upper one beamed: as
               //   VexFlow 5 (osmd-dart), the upper voice moves right, with its own stem and beam.
               noteU.note.setXShift(voiceXShift + 2);
+            } else if (noteU.stemDirection === noteL.stemDirection && gap <= 0 && !noteU.note.osmdInvisible &&
+              !noteL.note.osmdInvisible && noteU.note.hasStem() && noteL.note.hasStem() && openAndFilledHeads(noteU, noteL)) {
+              // VexFlowPatch: a quarter among the keys of a half note chord of another voice, their stems the same way: on one
+              //   stem its head read as a quarter of that chord (Joachim, Hebrew Melodies III, piano m140: B flat 4 in D4+D5).
+              //   The filled heads go to the right of the open ones, each voice with its own stem, as engraved there. Same as
+              //   osmd-dart (vexflow-dart StaveNote.format).
+              (/^(h|2)$/.test(noteU.note.duration) ? noteL : noteU).note.setXShift(voiceXShift + 2);
             } else if (noteU.stemDirection === noteL.stemDirection) {
               if (noteU.line > noteL.line) {
                 //noteU is above noteL
@@ -885,7 +911,16 @@ export class StaveNote extends StemmableNote {
     //   vexflow-dart (StaveNote._formatCollisions).
     const sharedStemLine = !noteM.isrest && !noteL.isrest && noteM.note.hasStem() && noteL.note.hasStem() &&
       noteM.stemDirection === -1 && noteL.stemDirection === -1 && (noteM.note.duration === "h") !== (noteL.note.duration === "h");
-    if (noteM !== null && noteM.minLine < noteL.maxLine + 0.5 && !sharedStemLine) {
+    // VexFlowPatch: nor a beamed one: its beam sets its stem, and from the shortened stem it ran through the lower note's head
+    //   (Brahms, Sonata Op.120 No.2 III piano m56: the beam of C flat 3-B flat 2 on E flat 2), as BEAMED_MIDDLE_VOICE above.
+    const beamedMiddle = !noteM.isrest && !noteL.isrest && noteM.note.beam && noteM.note.voice !== noteL.note.voice &&
+      noteM.stemDirection === -1 && noteL.stemDirection === -1;
+    //   Its beam, a default stem down, lies on the lower note's head: the middle note goes right of the column also when it is
+    //   in unison with the upper one (Bruch, Romanze Op.85, piano m14: the beam from A4 on A3; the edition has the beamed A4
+    //   right of the quarter's). Same as osmd-dart (vexflow-dart StaveNote._formatCollisions).
+    const beamOnLower = beamedMiddle && noteM.line - topLine(noteL) >= 2 && noteM.line - topLine(noteL) <= 4.5;
+    const unisonWithUpper = !noteU.isrest && !noteM.isrest && mergeableUnison(noteU, noteM, stagger_same_whole_notes);
+    if (noteM !== null && noteM.minLine < noteL.maxLine + 0.5 && !sharedStemLine && !(beamedMiddle && (beamOnLower || !unisonWithUpper))) {
       if (!noteM.isrest) {
         stemDelta = Math.abs(noteM.line - (noteL.maxLine + 0.5));
         stemDelta = Math.max(stemDelta, noteM.stemMin);
@@ -957,7 +992,7 @@ export class StaveNote extends StemmableNote {
     // middle voice isn't a unison with either neighbour. The extra single-notehead guard
     // keeps this conservative for chords (the two-voice path has no such guard).
     const middleIsSingleNotehead = noteM.note.getKeyProps().length === 1;
-    const isUnisonWithNeighbour = middleIsSingleNotehead && (
+    const isUnisonWithNeighbour = middleIsSingleNotehead && !beamOnLower && (
       (intersectsUpper && noteU.note.getKeyProps().length === 1
         && mergeableUnison(noteU, noteM, stagger_same_whole_notes)) ||
       (intersectsLower && noteL.note.getKeyProps().length === 1

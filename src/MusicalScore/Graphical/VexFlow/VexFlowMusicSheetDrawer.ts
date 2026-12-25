@@ -744,6 +744,21 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
         if (known !== undefined) {
             return known;
         }
+        // Words qualifying a dynamic and the dynamic go by the first of them: the second one, measured with the first where it
+        //   moved to, was clear there and stayed, the f of "poco f" on its o (Brahms, Sonata Op.120 No.2 II piano m1, m141).
+        //   Same as osmd-dart.
+        const together: GraphicalInstantaneousDynamicExpression | undefined =
+            VexFlowMusicSheetDrawer.qualifiedDynamicOf(expression, label);
+        const first: GraphicalLabel | undefined = together === expression ? together?.QualifyingWords : together?.Label;
+        const firstDy: number | undefined = first && this.crossStaffExpressionOffsets.get(first);
+        if (firstDy !== undefined) {
+            const firstDx: number | undefined = this.crossStaffExpressionShifts.get(first);
+            if (firstDx !== undefined) {
+                this.crossStaffExpressionShifts.set(label, firstDx);
+            }
+            this.crossStaffExpressionOffsets.set(label, firstDy);
+            return firstDy;
+        }
         let dy: number = 0;
         if (this.rules.CrossStaffTextClearance && VexFlowMusicSheetDrawer.clearableLabelOf(expression) === label) {
             const staffLine: StaffLine = expression.ParentStaffLine;

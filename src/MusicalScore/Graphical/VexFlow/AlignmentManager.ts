@@ -61,7 +61,8 @@ export class AlignmentManager {
                 const gap: number = this.getHorizontalGap(currentExpression.PositionAndShape, nextExpression.PositionAndShape);
                 if ((gap < this.rules.DynamicExpressionMaxDistance || this.chainedWedges(currentExpression, nextExpression)) &&
                     !this.textsOverlap(currentExpression, nextExpression) &&
-                    !this.textInsideWedge(currentExpression, nextExpression)) {
+                    !this.textInsideWedge(currentExpression, nextExpression) &&
+                    !this.wedgeInsideWedge(currentExpression, nextExpression)) {
                     // Prevent last found expression to be added twice. e.g. p<f as three close expressions
                     if (tmpList.indexOf(currentExpression) === -1) {
                         tmpList.push(currentExpression);
@@ -233,6 +234,26 @@ export class AlignmentManager {
             return true;
         }
         return GraphicalContinuousDynamicExpression.textStartsInsideWedge(text.ContinuousDynamic, wedgeDynamic);
+    }
+
+    /** Whether one of two wedges starts and stops inside the other: the print has them on two rows (Bruch, Romance Op. 85, viola
+     *  m89-90: a "<>" over the barline above a diminuendo through both measures). Aligned into one row, the long one was squeezed
+     *  to end before the short one, "> < >". Each keeps the row it was placed in. Same as osmd-dart. */
+    private wedgeInsideWedge(a: AbstractGraphicalExpression, b: AbstractGraphicalExpression): boolean {
+        if (!this.isWedge(a) || !this.isWedge(b)) {
+            return false;
+        }
+        const times: number[][] = [a, b].map(e => {
+            const wedge: ContinuousDynamicExpression = (e as GraphicalContinuousDynamicExpression).ContinuousDynamic;
+            return [wedge.StartMultiExpression?.AbsoluteTimestamp?.RealValue, this.wedgeStop(wedge)];
+        });
+        if (times.some(([start, stop]) => start === undefined || stop === undefined)) {
+            return false;
+        }
+        // (a stop written at the next measure's start is read at the previous measure's last note: it can be the wedge's start)
+        const inside: (inner: number[], outer: number[]) => boolean = (inner, outer) =>
+            inner[0] > outer[0] + 1e-9 && inner[1] < outer[1] - 1e-9;
+        return inside(times[0], times[1]) || inside(times[1], times[0]);
     }
 
     /** Negative if a starts before b, positive if after, 0 if at the same time or a time is unknown (only dynamics have one here).
