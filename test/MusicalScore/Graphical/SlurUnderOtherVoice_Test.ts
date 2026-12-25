@@ -12,11 +12,12 @@ import { TestUtils } from "../../Util/TestUtils";
  * Same as osmd-dart test/slur_under_other_voice_test.dart.
  */
 describe("Slur above that goes on in a lower voice", () => {
-    async function slurs(width: string, newSystemAt: number = 0): Promise<Map<number, GraphicalSlur[]>> {
+    async function slurs(width: string, newSystemAt: number = 0,
+                         score: string = "test_slur_under_other_voice.musicxml"): Promise<Map<number, GraphicalSlur[]>> {
         const div: HTMLElement = TestUtils.getDivElement(document);
         div.style.width = width;
         const osmd: OpenSheetMusicDisplay = new OpenSheetMusicDisplay(div, { autoResize: false, backend: "svg" });
-        await osmd.load(TestUtils.getScore("test_slur_under_other_voice.musicxml"));
+        await osmd.load(TestUtils.getScore(score));
         if (newSystemAt) {
             osmd.EngravingRules.NewSystemAtXMLNewSystemAttribute = true;
             osmd.Sheet.SourceMeasures[newSystemAt - 1].printNewSystemXml = true;
@@ -68,5 +69,26 @@ describe("Slur above that goes on in a lower voice", () => {
             expect(all.get(measure)[0].IsUnderOtherVoice, `measure ${measure}`).to.equal(false);
             expect(highest(all.get(measure)[0]), `measure ${measure}`).to.be.lessThan(-0.5);
         }
+    });
+
+    // Joachim, Hebräische Melodien Op.9 III, piano m163-164: the bass octaves' slur under an upper voice that goes on in the right
+    //   hand's staff rose through the upper voice's stem, over the staff
+    it("goes under a voice that leaves the staff, where there is space", async () => {
+        const all: Map<number, GraphicalSlur[]> = await slurs("2400px", 0, "test_slur_under_leaving_voice.musicxml");
+        const [slur] = all.get(1);
+        expect(slur.IsUnderOtherVoice).to.equal(true);
+        // under the E3 (its notehead's bottom at 2), highest to the right of it, and over the G2 (its top at 3.5)
+        expect(highest(slur)).to.be.greaterThan(1.8);
+        expect(Math.max(slur.bezierStartPt.y, slur.bezierEndPt.y)).to.be.lessThan(3.5);
+        // with less space, or an upper voice that stays, as before
+        for (const measure of [3, 5]) {
+            expect(all.get(measure)[0].IsUnderOtherVoice, `measure ${measure}`).to.equal(false);
+        }
+    });
+
+    it("goes under a voice that leaves the staff also in the piece before a system break", async () => {
+        const pieces: GraphicalSlur[] = (await slurs("1000px", 2, "test_slur_under_leaving_voice.musicxml")).get(1);
+        expect(pieces.map(piece => piece.IsUnderOtherVoice)).to.deep.equal([true, false]);
+        expect(highest(pieces[0])).to.be.greaterThan(1.8);
     });
 });
