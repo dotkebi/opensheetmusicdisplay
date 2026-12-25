@@ -3926,6 +3926,10 @@ export abstract class MusicSheetCalculator {
         }
         if (!this.leadSheet) {
             await step(() => this.calculateOrnaments());
+            // the wavy lines before the octave shifts, as in calculateMusicSystems()
+            if (this.rules.RenderWavyLines) {
+                await step(() => this.calculateWavyLines());
+            }
         }
         await step(() => this.calculateChordSymbols(), 0.91);
         this.saveSkyBottomLinesBeforeExpressions();
@@ -3937,9 +3941,6 @@ export abstract class MusicSheetCalculator {
             await step(() => this.calculateOctaveShifts());
             if (this.rules.RenderPedals) {
                 await step(() => this.calculatePedals());
-            }
-            if (this.rules.RenderWavyLines) {
-                await step(() => this.calculateWavyLines());
             }
             await step(() => this.calculateWordRepetitionInstructions());
         }
@@ -8486,6 +8487,12 @@ export abstract class MusicSheetCalculator {
                     nextLyricEntry.GraphicalLabel.PositionAndShape.BorderMarginLeft;
                 y = nextLyricEntry.VerseLineY;
                 this.calculateDashes(nextStaffLine, secondStartX, secondEndX, y);
+                // the dashes in front of the staff line's first syllable: the lyric rows are reserved in the bottom line only from
+                //   there on (as an extend line continued from the system before, see calculateLyricExtend())
+                if (secondEndX > secondStartX) {
+                    nextStaffLine.SkyBottomLineCalculator.updateBottomLineInRange(secondStartX, secondEndX,
+                        y - nextLyricEntry.GraphicalLabel.Label.fontHeight / 4);
+                }
             }
         }
     }
@@ -8791,11 +8798,9 @@ export abstract class MusicSheetCalculator {
                 const middleY: number = rowY ?? this.lyricExtendYWithoutSyllables(middleStaffLine, middleStartX, middleEndX,
                     verseNumber, startY - lyricEntry.VerseLineY);
                 this.calculateSingleLyricWordWithUnderscore(middleStaffLine, middleStartX, middleEndX, middleY);
-                // without syllables of the verse in the staff line, its lyric row is reserved in the bottom line (as below)
-                if (rowY === undefined) {
-                    middleStaffLine.SkyBottomLineCalculator.updateBottomLineInRange(middleStartX, middleEndX,
-                        middleY + this.rules.LyricUnderscoreLineWidth / 2);
-                }
+                // the line is reserved in the bottom line (as below)
+                middleStaffLine.SkyBottomLineCalculator.updateBottomLineInRange(middleStartX, middleEndX,
+                    middleY + this.rules.LyricUnderscoreLineWidth / 2);
             }
             // second Underscore in the endStaffLine until endStaffEntry, also when the melisma ends on the first note
             //   of the new system: the line continues under it (Schumann, Myrthen 11 m25-26: "er." over a system break).
@@ -8815,14 +8820,14 @@ export abstract class MusicSheetCalculator {
                     const rowY: number = this.lyricExtendYInStaffLine(endStaffLine, verseNumber, voice);
                     const secondY: number = rowY ?? startY;
                     this.calculateSingleLyricWordWithUnderscore(endStaffLine, secondStartX, secondEndX, secondY);
-                    // Without the verse's syllables in the end staff line (e.g. on the last system's last note) the line is at
-                    //   a row of lyrics the staff line doesn't have: reserve it in the bottom line, or the system's border (and the
-                    //   page's height) ended above it and the line was cut off (Medium High MH05-P2-1, Caldara, Sebben, crudele
-                    //   m83 in the app at 834 px: "love." over the last system break).
-                    if (rowY === undefined) {
-                        endStaffLine.SkyBottomLineCalculator.updateBottomLineInRange(secondStartX, secondEndX,
-                            secondY + this.rules.LyricUnderscoreLineWidth / 2);
-                    }
+                    // The line is reserved in the bottom line. Without the verse's syllables in the end staff line (e.g. on the
+                    //   last system's last note) the system's border (and the page's height) ended above it and the line was cut
+                    //   off (Medium High MH05-P2-1, Caldara, Sebben, crudele m83 in the app at 834 px: "love." over the last
+                    //   system break). With syllables, their rows are reserved only from the first one on
+                    //   (calculateSingleStaffLineLyricsPosition()): a line before it ran into what the next staff has there
+                    //   (Herbert, Art Is Calling for Me m62: the piano's triplet arcs).
+                    endStaffLine.SkyBottomLineCalculator.updateBottomLineInRange(secondStartX, secondEndX,
+                        secondY + this.rules.LyricUnderscoreLineWidth / 2);
                 }
             }
         }

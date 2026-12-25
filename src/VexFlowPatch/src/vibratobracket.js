@@ -10,6 +10,7 @@ import { Vex } from './vex';
 import { Element } from './element';
 import { Vibrato } from './vibrato';
 import { Modifier } from './modifier';
+import { GraceNoteGroup } from './gracenotegroup';
 
 // To enable logging for this class. Set `Vex.Flow.VibratoBracket.DEBUG` to `true`.
 function L(...args) { if (VibratoBracket.DEBUG) Vex.L('Vex.Flow.VibratoBracket', args); }
@@ -32,6 +33,9 @@ export class VibratoBracket extends Element {
     this.toEndOfStopStave = bracket_data.toEndOfStopStave;
     //VexFlowPatch: option to render up to this note, e.g. the note after the stop note, to cover the stop note's whole duration
     this.stopBeforeNote = bracket_data.stopBeforeNote;
+    //VexFlowPatch: option to go on over the grace notes in front of stopBeforeNote, up to the note itself and its accidentals:
+    //  there is no room in front of the grace notes (OSMD VexFlowVibratoBracket.overNextGraceNotes)
+    this.overGraceNotes = bracket_data.overGraceNotes;
     //VexFlowPatch: option to end in front of the stop note itself, before its modifiers and its own trill mark's ink: the
     //  stop note starts a trill of its own (Weber Op.74 III m236·237, Schubert Ganymed piano m57)
     this.stopBeforeEndNote = bracket_data.stopBeforeEndNote;
@@ -64,6 +68,23 @@ export class VibratoBracket extends Element {
     return x;
   }
 
+  // VexFlowPatch: where a bracket ends in front of the next note (stopBeforeNote), in pixels: left of its modifiers
+  //   (accidentals, grace notes), or only of those that are not grace notes (over_grace_notes)
+  static stopBeforeNextNoteX(note, over_grace_notes) {
+    const metrics = note.getMetrics();
+    let modifiers_left = metrics.modLeftPx;
+    if (over_grace_notes) {
+      let grace_width = 0;
+      for (const modifier of note.modifiers) {
+        if (modifier.getCategory() === GraceNoteGroup.CATEGORY && modifier.getPosition() !== Modifier.Position.RIGHT) {
+          grace_width = Math.max(grace_width, modifier.getWidth());
+        }
+      }
+      modifiers_left = Math.max(0, modifiers_left - grace_width);
+    }
+    return note.getAbsoluteX() - modifiers_left - metrics.extraLeftPx - 5;
+  }
+
   // VexFlowPatch: the ink of a note's trill mark as the layout drew it (ornament.js layoutInk, relative to the stave's
   //   left edge and top line), in absolute pixels, or undefined
   static trillMarkInkPx(note) {
@@ -89,13 +110,8 @@ export class VibratoBracket extends Element {
   setLine(line) { this.line = line; return this; }
   setHarsh(harsh) { this.render_options.harsh = harsh; return this; }
 
-  // Draw the vibrato bracket on the rendering context
-  draw() {
-    const ctx = this.context;
-    this.setRendered();
-    const stave = (this.start) ? this.start.getStave() : this.stop.getStave();
-    const y = this.belowLine !== undefined ? stave.getYForLine(this.belowLine) : stave.getYForTopText(this.line);
-
+  // VexFlowPatch: where the bracket is drawn from and to, in pixels (from draw(); OSMD's layout reads it as well)
+  getSpan() {
     // If start note is not set then vibrato will be drawn
     // from the beginning of the stave
     let start_x = 0;
@@ -124,8 +140,7 @@ export class VibratoBracket extends Element {
         stop_x = this.stop.getStave().getTieEndX() - 10;
       } else if (this.stopBeforeNote) {
         // VexFlowPatch: Render up to the stopBeforeNote, in front of its modifiers (e.g. accidentals, grace notes)
-        const metrics = this.stopBeforeNote.getMetrics();
-        stop_x = this.stopBeforeNote.getAbsoluteX() - metrics.modLeftPx - metrics.extraLeftPx - 5;
+        stop_x = VibratoBracket.stopBeforeNextNoteX(this.stopBeforeNote, this.overGraceNotes);
       } else {
         // VexFlowPatch: Render to the end of the stop note, instead of before it
         //   getWidth() also counts what is left of the note: modifiers like accidentals, grace notes and the left half of a fermata,
@@ -136,7 +151,17 @@ export class VibratoBracket extends Element {
     } else {
       stop_x = this.start.getStave().getTieEndX() - 10;
     }
+    return { start_x, stop_x };
+  }
 
+  // Draw the vibrato bracket on the rendering context
+  draw() {
+    const ctx = this.context;
+    this.setRendered();
+    const stave = (this.start) ? this.start.getStave() : this.stop.getStave();
+    const y = this.belowLine !== undefined ? stave.getYForLine(this.belowLine) : stave.getYForTopText(this.line);
+
+    const { start_x, stop_x } = this.getSpan();
     this.render_options.vibrato_width = stop_x - start_x;
     // VexFlowPatch: no line narrower than one wave: a piece between a trill mark and the next trill's showed as a speck over
     //   the marks (Saint-Saëns Op.61 m59, 81sabo bundle B5 11-07)
