@@ -245,3 +245,63 @@ export function placeRestsAmongVoices(staffEntries: GraphicalStaffEntry[], stave
         }
     }
 }
+
+/**
+ * A rest the MusicXML puts on a line (display-step), over or under another voice's note, goes on by half lines (at most two
+ * lines) until it is clear of the articulations on that side of the note: the line is written for a rest beside the head
+ * alone (Rachmaninoff, Cello Sonata Op.19 IV piano m202, m203, left hand: the quarter rests at D2 and C2 under the accents
+ * of the half-note chords; the print has accent and rest one under the other). What the last call did is taken back first.
+ * Same as osmd-dart (clearPositionedRestsOfArticulations()).
+ */
+export function clearPositionedRestsOfArticulations(staffEntries: GraphicalStaffEntry[], stave: any): void {
+    for (const staffEntry of staffEntries) {
+        const notes: any[] = staffEntry.graphicalVoiceEntries.filter(gve => !gve.parentVoiceEntry.IsGrace && gve.notes.length > 0 &&
+            gve.notes.some(note => note.sourceNote.PrintObject)).map(gve => (gve as VexFlowVoiceEntry).vfStaveNote as any)
+            .filter(note => note?.getKeyProps && note.getStave() === stave);
+        for (const rest of notes) {
+            if (!rest.isRest() || !rest.osmdExplicitRest || rest.isCenterAligned() || !rest.glyph.line_above) {
+                continue;
+            }
+            if (rest.osmdArticulationMove) {
+                rest.setKeyLine(0, rest.getKeyLine(0) - rest.osmdArticulationMove);
+                rest.osmdArticulationMove = undefined;
+            }
+            const start: number = rest.getKeyLine(0);
+            let line: number = start;
+            for (const note of notes) {
+                if (note.isRest()) {
+                    continue;
+                }
+                const heads: number[] = note.getKeyProps().map((key: any) => key.line);
+                const side: number = start > Math.max(...heads) ? 1 : start < Math.min(...heads) ? -1 : 0;
+                if (side === 0) {
+                    continue;
+                }
+                note.setStave(stave); // (its ys follow the stave only when its voice draws it)
+                for (const sign of note.getModifiers()) {
+                    if (sign.getCategory() !== "articulations" ||
+                        sign.getPosition() !== (side === 1 ? VF.Modifier.Position.ABOVE : VF.Modifier.Position.BELOW)) {
+                        continue;
+                    }
+                    const ink: { top: number, bottom: number } = sign.inkYExtent();
+                    const middle: number = (note.getNoteHeadBeginX() + note.getNoteHeadEndX()) / 2;
+                    const half: number = sign.getWidth() / 2;
+                    if (!ink || middle + half <= rest.getNoteHeadBeginX() || middle - half >= rest.getNoteHeadEndX()) {
+                        continue;
+                    }
+                    const space: number = stave.getSpacingBetweenLines();
+                    const lineOf: (y: number) => number = y => 5 - (y - stave.getYForLine(0)) / space;
+                    const [low, high]: number[] = [lineOf(ink.bottom), lineOf(ink.top)];
+                    while (Math.abs(line - start) < 2 &&
+                        line - rest.glyph.line_below < high + Margin && line + rest.glyph.line_above > low - Margin) {
+                        line += 0.5 * side;
+                    }
+                }
+            }
+            if (line !== start) {
+                rest.setKeyLine(0, line);
+                rest.osmdArticulationMove = line - start;
+            }
+        }
+    }
+}
