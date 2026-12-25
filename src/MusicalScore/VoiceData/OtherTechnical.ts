@@ -26,7 +26,7 @@ export class OtherTechnical {
     /** Text content of the element, "" if there is none. */
     public Text: string;
     public Placement: PlacementEnum;
-    /** For a thumb position or harmonic sign: how many of its note's fingerings are above it (its place among them from the top
+    /** For a thumb position, harmonic or bow sign: how many of its note's fingerings are above it (its place among them from the top
      *  down, as in the XML; the signs themselves are in that order in Note.OtherTechnicals). Undefined: not known, the sign is
      *  outside them. */
     public FingeringsAbove: number;
@@ -37,6 +37,16 @@ export class OtherTechnical {
      *  is kept as this other-technical too, for its place among them (VexFlowHarmonicGlyph). It stays an articulation of the
      *  voice entry. */
     public static readonly Harmonic: string = "stringsHarmonic";
+
+    /** The SMuFL names of the bow signs: a visible <down-bow/> or <up-bow/> is kept as this other-technical too, for its place
+     *  among the fingerings, thumb and harmonic signs (VexFlowBowGlyph). It stays an articulation of the voice entry. */
+    public static readonly DownBow: string = "stringsDownBow";
+    public static readonly UpBow: string = "stringsUpBow";
+
+    /** Whether this is a bow sign. */
+    public get IsBow(): boolean {
+        return this.Smufl === OtherTechnical.DownBow || this.Smufl === OtherTechnical.UpBow;
+    }
 
     /** Whether this is the harmonic sign. */
     public get IsHarmonic(): boolean {
@@ -50,7 +60,7 @@ export class OtherTechnical {
 
     /** Whether this is drawn as its text: it has one, and isn't one of the signs drawn as a glyph or bracket. */
     public get IsText(): boolean {
-        return this.Text !== "" && !this.IsThumbPosition && !(this.IsHarmonic && this.FingeringsAbove !== undefined) &&
+        return this.Text !== "" && !this.IsThumbPosition && !((this.IsHarmonic || this.IsBow) && this.FingeringsAbove !== undefined) &&
             this.KeyboardHand === undefined;
     }
 

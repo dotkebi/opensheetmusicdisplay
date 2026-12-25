@@ -1,6 +1,7 @@
 import { OtherTechnical } from "../VoiceData/OtherTechnical";
 import { CrossStaffBeam } from "./VexFlow/CrossStaffBeam";
 import { CrossStaffChord } from "./VexFlow/CrossStaffChord";
+import { FingeringSignGlyph, VexFlowBowGlyph } from "./VexFlow/VexFlowBowGlyph";
 import { VexFlowHarmonicGlyph } from "./VexFlow/VexFlowHarmonicGlyph";
 import { VexFlowThumbPositionGlyph } from "./VexFlow/VexFlowThumbPositionGlyph";
 import { CrossStaffExpressionClearance } from "./VexFlow/CrossStaffExpressionClearance";
@@ -7982,7 +7983,7 @@ export abstract class MusicSheetCalculator {
                         const fingerings: TechnicalInstruction[] = [];
                         const signs: TechnicalInstruction[] = [];
                         const technicalTexts: TechnicalInstruction[] = [];
-                        // how many of its note's fingerings are above a thumb or harmonic sign
+                        // how many of its note's fingerings are above a thumb, harmonic or bow sign
                         const fingeringsAbove: Map<TechnicalInstruction, number> = new Map<TechnicalInstruction, number>();
                         // the x of each fingering (relative to the staff line, like staffEntryPositionX): the centre of the column of note
                         //   heads its note is drawn in (GraphicalVoiceEntry.noteHeadsCenterX), not the staff entry's x, which is the middle of
@@ -8012,20 +8013,30 @@ export abstract class MusicSheetCalculator {
                             // the thumb position signs of the voice entry's notes, in its column, outside its fingerings (placed
                             //   after them): one on each side the XML places them on (a double stop's lower note has its thumb
                             //   below: it was drawn above, or not at all next to the upper note's), on the rules' side without a
-                            //   placement. Likewise the harmonic signs outside a fingering or thumb sign (VexFlowHarmonicGlyph).
+                            //   placement. Likewise the harmonic and bow signs outside a fingering or thumb sign
+                            //   (VexFlowHarmonicGlyph.outsideFingerings()).
                             //   As osmd_dart.
                             const signSides: Set<string> = new Set<string>();
-                            const harmonicLabels: OtherTechnical[] =
+                            const labelSigns: OtherTechnical[] =
                                 VexFlowHarmonicGlyph.outsideFingerings(voiceEntry.parentVoiceEntry, measure, this.rules);
-                            for (const note of voiceEntry.notes) {
+                            const signNotes: GraphicalNote[] = voiceEntry.notes.slice();
+                            if (labelSigns.some((sign: OtherTechnical) => sign.IsBow)) {
+                                // in the XML's order (the graphical notes are sorted by pitch): a bow at the chord's first note is
+                                //   outside the signs of the others
+                                const sourceNotes: Note[] = voiceEntry.parentVoiceEntry.Notes;
+                                signNotes.sort((a: GraphicalNote, b: GraphicalNote) =>
+                                    sourceNotes.indexOf(a.sourceNote) - sourceNotes.indexOf(b.sourceNote));
+                            }
+                            for (const note of signNotes) {
                                 for (const technical of note.sourceNote.OtherTechnicals) {
-                                    if (!technical.IsThumbPosition && !harmonicLabels.includes(technical)) {
+                                    if (!technical.IsThumbPosition && !labelSigns.includes(technical)) {
                                         continue;
                                     }
                                     const sign: TechnicalInstruction = new TechnicalInstruction();
                                     sign.type = TechnicalInstructionType.Fingering;
-                                    sign.value = technical.IsThumbPosition ? VexFlowThumbPositionGlyph.LabelText : VexFlowHarmonicGlyph.LabelText;
-                                    sign.placement = technical.Placement === PlacementEnum.Above || technical.Placement === PlacementEnum.Below ?
+                                    sign.value = VexFlowBowGlyph.labelTextOf(technical);
+                                    sign.placement = technical.IsBow ? VexFlowHarmonicGlyph.sideOf(technical) :
+                                        technical.Placement === PlacementEnum.Above || technical.Placement === PlacementEnum.Below ?
                                         technical.Placement : this.getFingeringPlacement(measure, sign);
                                     const key: string = sign.value + sign.placement;
                                     if (signSides.has(key)) {
@@ -8069,7 +8080,7 @@ export abstract class MusicSheetCalculator {
                         const placements: PlacementEnum[] = fingerings.map((fingering: TechnicalInstruction) =>
                             this.getFingeringPlacement(measure, fingering));
                         const sides: Set<PlacementEnum> = new Set(placements);
-                        // the signs and texts outside the fingerings of their side: the thumb and harmonic signs, then the texts
+                        // the signs and texts outside the fingerings of their side: the thumb, harmonic and bow signs, then the texts
                         const outside: TechnicalInstruction[] = [...signs, ...technicalTexts];
                         for (const mark of outside) {
                             sides.add(mark.placement); // also without fingerings on that side
@@ -8112,8 +8123,8 @@ export abstract class MusicSheetCalculator {
      * the notes outward on the sky or bottom line, and adds them to the staff entry's FingeringEntries.
      * @param fingerings the fingerings on that side, in XML order
      * @param positionsX the x of each fingering, relative to the staff line (see calculateFingerings())
-     * @param outside the thumb position and harmonic signs and other-technical texts on that side, placed after (outside) the
-     *   fingerings, but a sign at its place among those of its note
+     * @param outside the thumb position, harmonic and bow signs and other-technical texts on that side, placed after (outside) the
+     *   fingerings, but a sign at its place among those of its note (a bow outside those of its chord)
      * @param fingeringsAbove how many of its note's fingerings are above a sign
      */
     private placeFingerings(fingerings: TechnicalInstruction[], placement: PlacementEnum, positionsX: Map<TechnicalInstruction, number>,
@@ -8179,8 +8190,10 @@ export abstract class MusicSheetCalculator {
                     instruction.sourceNote === mark.sourceNote);
             const furtherOut: TechnicalInstruction[] = own.filter((fingering: TechnicalInstruction) =>
                 allOfNote.indexOf(fingering) < above === (placement === PlacementEnum.Above));
+            const isBow: boolean = mark.value === VexFlowBowGlyph.DownBow.LabelText || mark.value === VexFlowBowGlyph.UpBow.LabelText;
             const last: number = Math.max(...fingerings.map((other: TechnicalInstruction, index: number) =>
-                other.sourceNote === mark.sourceNote ? index : -1));
+                other.sourceNote === mark.sourceNote ||
+                isBow && other.sourceNote.ParentVoiceEntry === mark.sourceNote.ParentVoiceEntry ? index : -1));
             fingerings.splice(furtherOut.length > 0 ?
                 Math.min(...furtherOut.map((fingering: TechnicalInstruction) => fingerings.indexOf(fingering))) : last + 1, 0, mark);
         }
@@ -8224,13 +8237,13 @@ export abstract class MusicSheetCalculator {
                 gLabel.PositionAndShape.BorderTop -= arcRoom;
                 gLabel.PositionAndShape.BorderMarginTop -= arcRoom;
             }
-            const isThumb: boolean = fingering.value === VexFlowThumbPositionGlyph.LabelText;
-            const isSign: boolean = isThumb || fingering.value === VexFlowHarmonicGlyph.LabelText;
+            const sign: FingeringSignGlyph = VexFlowBowGlyph.signOfLabel(fingering.value);
+            const isSign: boolean = sign !== undefined;
             if (isSign) {
                 // the sign's box, not the text's (it is drawn as a glyph)
                 const box: BoundingBox = gLabel.PositionAndShape;
-                const halfWidth: number = (isThumb ? VexFlowThumbPositionGlyph.Width : VexFlowHarmonicGlyph.Width) / 2;
-                const height: number = isThumb ? VexFlowThumbPositionGlyph.Height : VexFlowHarmonicGlyph.Height;
+                const halfWidth: number = sign.Width / 2;
+                const height: number = sign.Height;
                 const above: boolean = placement === PlacementEnum.Above;
                 box.BorderLeft = box.BorderMarginLeft = -halfWidth;
                 box.BorderRight = box.BorderMarginRight = halfWidth;

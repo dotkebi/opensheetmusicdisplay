@@ -1492,8 +1492,8 @@ export class VexFlowConverter {
         const beamNotes: Note[] = gNote.sourceNote.ParentVoiceEntry.Notes[0].NoteBeam?.Notes ?? [gNote.sourceNote];
         const otherVoiceSounding: boolean = articulations.length > 0 &&
             beamNotes.some((note: Note) => VexFlowConverter.otherVoiceSoundsDuring(note.ParentVoiceEntry));
-        // the harmonic signs drawn as labels among the fingerings
-        const harmonicLabels: OtherTechnical[] = VexFlowHarmonicGlyph.outsideFingerings(
+        // the harmonic and bow signs drawn as labels among the fingerings
+        const labelSigns: OtherTechnical[] = VexFlowHarmonicGlyph.outsideFingerings(
             gNote.sourceNote.ParentVoiceEntry, gNote.parentVoiceEntry.parentStaffEntry.parentMeasure, rules);
         // the first bowing on each side: further ones stand beside it (VexFlowPatch articulation.js, drawRow())
         const firstBowings: Map<number, { vfArt: VF.Articulation, placed: boolean }> =
@@ -1502,8 +1502,7 @@ export class VexFlowConverter {
             if (articulation.printObject === false) {
                 continue; // of a <notations print-object="no">: played only
             }
-            if (articulation.articulationEnum === ArticulationEnum.naturalharmonic &&
-                harmonicLabels.some((sign: OtherTechnical) => sign.Placement === articulation.placement)) {
+            if (VexFlowHarmonicGlyph.isDrawnAsLabel(articulation, labelSigns)) {
                 continue;
             }
             let vfArtPosition: number = VF.Modifier.Position.ABOVE;

@@ -17,6 +17,7 @@ import { BoundingBox } from "./BoundingBox";
 import { Fraction } from "../../Common/DataObjects/Fraction";
 import { ArticulationEnum, StemDirectionType, VoiceEntry } from "../VoiceData/VoiceEntry";
 import { VexFlowGraphicalNote, VexFlowMeasure, VexFlowVoiceEntry } from "./VexFlow";
+import { VexFlowBowGlyph } from "./VexFlow/VexFlowBowGlyph";
 import { VexFlowConverter } from "./VexFlow/VexFlowConverter";
 import { CrossStaffCurve } from "./VexFlow/CrossStaffCurve";
 import { GraphicalLabel } from "./GraphicalLabel";
@@ -2747,6 +2748,19 @@ export class GraphicalSlur extends GraphicalCurve {
             distance = Math.max(distance, mark.far);
             this.articulationCorners.push(new PointF2D(mark.left, mark.far * outward), new PointF2D(mark.right, mark.far * outward));
             passed++;
+        }
+        // (fork: past a bow drawn outside the fingerings of its note as well, see VexFlowBowGlyph: a bow stays between the note and the
+        //   slur, and with it the fingerings under it. The slur started beside them, under the bow: Popper, High School of Cello
+        //   Playing Op. 73 No. 23 m73. As osmd-dart's GraphicalSlur._yOverArticulation())
+        if (passed === marks.length && !note.sourceNote.IsGraceNote) {
+            for (const {PositionAndShape: box, Label: label} of note.parentVoiceEntry.parentStaffEntry.FingeringEntries ?? []) {
+                const far: number = this.getOutwardExtent(box)[1];
+                if (VexFlowBowGlyph.isBowLabel(label.text) && far > distance) {
+                    distance = far;
+                    this.articulationCorners.push(new PointF2D(box.RelativePosition.x + box.BorderLeft, far * outward),
+                                                  new PointF2D(box.RelativePosition.x + box.BorderRight, far * outward));
+                }
+            }
         }
         // (fork: past the number of the note's tuplet over the marks it went past as well, as the sky line raise over the marks
         //   did before 2.2.1: the 3 over the up-bow of Prokofiev Op.19 I violin m58 G3, where the slur from the G3 starts, stays

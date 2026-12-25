@@ -1,6 +1,5 @@
 import Vex, { IRenderContext } from "vexflow";
-import { VexFlowHarmonicGlyph } from "./VexFlowHarmonicGlyph";
-import { VexFlowThumbPositionGlyph } from "./VexFlowThumbPositionGlyph";
+import { FingeringSignGlyph, VexFlowBowGlyph } from "./VexFlowBowGlyph";
 import { TextAlignmentEnum } from "../../../Common/Enums/TextAlignment";
 import { DashedCurve } from "./DashedCurve";
 import VF = Vex.Flow;
@@ -1764,9 +1763,9 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
         }
     }
 
-    /** The thumb position or harmonic sign placed as a fingering label (VexFlowThumbPositionGlyph, VexFlowHarmonicGlyph), drawn as
-     *  its glyph at the label's place. */
-    private drawFingeringSign(label: GraphicalLabel, sign: typeof VexFlowThumbPositionGlyph | typeof VexFlowHarmonicGlyph): void {
+    /** The thumb position, harmonic or bow sign placed as a fingering label (VexFlowBowGlyph.signOfLabel()), drawn as its glyph at
+     *  the label's place. */
+    private drawFingeringSign(label: GraphicalLabel, sign: FingeringSignGlyph): void {
         const position: PointF2D = this.applyScreenTransformation(label.PositionAndShape.AbsolutePosition);
         // the label's anchor: the middle of its bottom above the notes (CenterBottom), of its top below them (CenterTop)
         const bottom: number = label.Label.textAlignment === TextAlignmentEnum.CenterTop ?
@@ -1777,8 +1776,7 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
     private drawStaffEntry(staffEntry: GraphicalStaffEntry): void {
         if (staffEntry.FingeringEntries.length > 0) {
             for (const fingeringEntry of staffEntry.FingeringEntries) {
-                const sign: typeof VexFlowThumbPositionGlyph | typeof VexFlowHarmonicGlyph =
-                    [VexFlowThumbPositionGlyph, VexFlowHarmonicGlyph].find(glyph => glyph.LabelText === fingeringEntry.Label.text);
+                const sign: FingeringSignGlyph = VexFlowBowGlyph.signOfLabel(fingeringEntry.Label.text);
                 if (sign) {
                     this.drawFingeringSign(fingeringEntry, sign);
                     continue;
