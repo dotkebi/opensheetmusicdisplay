@@ -193,7 +193,10 @@ export class TemposCalculator implements IAfterSheetReadingModule {
                 // "a tempo" returns to the tempo before the latest temporary change: before its timestamp, so also before
                 //   a metronome mark given with it (e.g. piu mosso with a BPM). At the start, a temporary-looking word gives
                 //   the tempo of the piece (e.g. Poco allegretto). "a tempo" itself keeps the tempo to return to.
-                if (relativeWord?.factor) {
+                if (relativeWord?.factor && /^tranquillo/.test(relativeWord.word)) {
+                    // "Tranquillo." alone is a section, no temporary change: "a tempo" returns to it only after a rit. in it, and
+                    //   otherwise to what it did before (Nielsen, Flute Concerto II m187-231: the tempo of the march).
+                } else if (relativeWord?.factor) {
                     aTempo = relative.before;
                 } else if (rubatos.has(mte)) {
                     // It keeps the tempo in force and the one to return to: "più largo", "rubato", "a tempo" returns to

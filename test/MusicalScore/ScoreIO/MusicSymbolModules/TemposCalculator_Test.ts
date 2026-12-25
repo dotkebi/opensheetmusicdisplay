@@ -129,7 +129,7 @@ describe("Tempo state", (): void => {
             [metronome("quarter", false, 96) + tempoWords("Presto."), "", [96, 96]], // the metronome mark gives the tempo
             [tempoWords("Lento.", "<sound tempo=\"40\"/>"), "", [40, 40]],
             [metronome("quarter", false, 120), tempoWords("animato."), [120, 120]], // lower case: within a phrase
-            [metronome("quarter", false, 120), tempoWords("Tranquillo."), [120, 120]], // no tempo of its own
+            [metronome("quarter", false, 120), tempoWords("Tranquillo."), [120, 108]], // a calmer section
         ];
         for (const [first, second, expected] of cases) {
             const { bpms, osmd } = await measureBpms(twoMeasures(4, 4, first, second));
@@ -162,7 +162,7 @@ describe("Tempo state", (): void => {
             ["Molto meno", 0.7], ["molto meno mosso", 0.7], ["Beaucoup plus lent.", 0.7],
             ["Più mosso agitato", 1.15], ["più vivo", 1.15], ["Più Allegro", 1.15], ["Piu mosso.", 1.15], ["Schneller.", 1.15], ["Plus vite", 1.15],
             ["Etwas bewegter", 1.15], ["meno lento", 1.15], ["Molto più vivo", 1.3],
-            ["Più tranquillo", 0.9], ["poco più tranquillo", 0.9], ["molto più tranquillo", 0.9], ["più calmo", 0.9], ["Più sostenuto", 0.9],
+            ["Tranquillo", 0.9], ["Tranquillo.", 0.9], ["Più tranquillo", 0.9], ["poco più tranquillo", 0.9], ["molto più tranquillo", 0.9], ["più calmo", 0.9], ["Più sostenuto", 0.9],
             ["più moderato", 0.9], ["ruhiger", 0.9], ["Etwas ruhiger.", 0.9], ["noch ruhiger", 0.9], ["breiter", 0.9], ["etwas breiter", 0.9],
             ["plus large", 0.9], ["un peu plus calme", 0.9], ["Più animato", 1.1], ["un poco più animato", 1.1], ["più agitato", 1.1],
             ["Un peu plus animé", 1.1], ["Plus animé encore", 1.1], ["Poco più", 1.15], ["Un poco più.", 1.15], ["un poco meno", 0.85],
@@ -176,7 +176,7 @@ describe("Tempo state", (): void => {
             expect(InstantaneousTempoExpression.relativeTempoFactor(text), text).to.equal(factor);
         }
         for (const text of ["meno f", "meno", "poco meno", "un poco meno f", "più", "Più", "più f", "più cresc.", "poco più", "Poco più f",
-            "Poco più energico", "Tranquillo", "molto tranquillo", "etwas breit", "Animato", "un peu animé", "largamente", "Più largamente",
+            "Poco più energico", "tranquillo", "Tranquillo e cantabile", "Tranquillamente", "Calmo", "molto tranquillo", "etwas breit", "Animato", "un peu animé", "largamente", "Più largamente",
             "un peu plus largement", "poco a poco più tranquillo", "immer ruhiger", "ruhiger werden", "più calmando",
             "poco a poco più lento", "poco a poco", "sempre più", "sempre più f", "sempre più cresc.", "sempre animato", "animato sempre",
             "poco a poco cresc.", "cresc. poco a poco", "poco a poco accel.", "nach und nach langsamer", "immer langsamer", "immer lebhaft",
@@ -222,7 +222,14 @@ describe("Tempo state", (): void => {
         expect(await play(start, tempoWords("Più lento"), tempoWords("Più animato"))).to.deep.equal([100, 85, 100]); // no Animato (112)
         expect(await play(start, tempoWords("Più animato"), tempoWords("più tranquillo"), tempoWords("a tempo"))).to.deep.equal([100, 110, 100, 100]);
         expect(await play(start, tempoWords("più tranquillo"), tempoWords("più tranquillo"), tempoWords("a tempo"))).to.deep.equal([100, 90, 90, 100]);
-        expect(await play(start, tempoWords("Tranquillo"), tempoWords("ruhiger"), "")).to.deep.equal([100, 100, 90, 90]);
+        expect(await play(start, tempoWords("tranquillo"), tempoWords("ruhiger"), "")).to.deep.equal([100, 100, 90, 90]);
+        // "Tranquillo." alone is a calmer section, to which "a tempo" returns after a rit. (Wieniawski, Scherzo-Tarantelle m141-355)
+        expect(await play(start, tempoWords("Tranquillo."), tempoWords("ritard."), tempoWords("a tempo") + tempoWords("Cantabile."), tempoWords("Tempo I.")))
+            .to.deep.equal([100, 90, 90, 90, 100]);
+        expect(await play(start, tempoWords("più largo"), tempoWords("Tranquillo"), tempoWords("a tempo"))).to.deep.equal([100, 85, 76.5, 100]);
+        expect(await play(start, tempoWords("Più mosso"), tempoWords("Tranquillo"))).to.deep.equal([100, 115, 100]);
+        expect(await play(start, tempoWords("Tranquillo") + metronome("quarter", false, 80), "")).to.deep.equal([100, 80, 80]);
+        expect(await play(start, tempoWords("Tranquillo", "<sound tempo=\"76\"/>"), "")).to.deep.equal([100, 76, 76]);
         // the same words again, or another part's copy a beat later, don't slow down after they ended a faster tempo
         expect(await play(start, tempoWords("Più mosso"), tempoWords("Più tranquillo"), tempoWords("Più tranquillo"))).to.deep.equal([100, 115, 100, 100]);
         const calmer: string = tempoWords("più tranquillo") + "<note><rest/><duration>1</duration></note>" + tempoWords("più tranquillo");
