@@ -286,6 +286,10 @@ export class GraphicalSlur extends GraphicalCurve {
         if (this.calculateInnerChordCurve(slurStartNote, slurEndNote)) {
             return;
         }
+        this.IsUnderOtherVoice = this.calculateUnderOtherVoiceCurve(slurStartNote, slurEndNote);
+        if (this.IsUnderOtherVoice) {
+            return;
+        }
         const outsideShift: number = this.innerChordCurveOutside ?
             (this.placement === PlacementEnum.Below ? 1 : -1) * GraphicalSlur.innerSlurOutsideShift : 0;
 
@@ -1381,6 +1385,177 @@ export class GraphicalSlur extends GraphicalCurve {
         this.bezierEndControlPt = new PointF2D(endX - curveWidth / 4, endY - (endY - startY) / 4 + controlOffset);
         this.bezierEndPt = new PointF2D(endX, endY);
         return true;
+    }
+
+    /** Whether the last calculateCurve() drew the slur under the other voice's notes (see [[calculateUnderOtherVoiceCurve]]).
+     *  For diagnostics and tests. */
+    public IsUnderOtherVoice: boolean = false;
+    /** Space (in units) an [[calculateUnderOtherVoiceCurve]] slur keeps from the noteheads over it, or where that is too much. */
+    private static readonly underOtherVoiceGaps: number[] = [0.15, 0.05];
+    /** How far over the highest notehead of its line (in units) such a slur comes in from the system before. */
+    private static readonly underOtherVoiceEntryHeight: number = 1.5;
+    /** The heights of its control points over the line from its start to its end (in units): the least and the most tried. */
+    private static readonly underOtherVoiceMinHeight: number = -0.6;
+    private static readonly underOtherVoiceMaxHeight: number = 3;
+
+    /**
+     * A slur above that leaves its voice for a lower one on the way: from some staff entry on, its line goes on in the end
+     * note's voice, and the voice above it has notes of its own (Franck, Violin Sonata IV, piano m179-181: the slur over the
+     * half note chords F4/A4 - F#4/C5 - F4/A4 - E4/A4, the last two with their stems down under a new upper voice, F5 E5 | E5).
+     * The print draws it under the upper voice's noteheads, from beside the stem of its first chord to its last chord, through
+     * the stems. Over all notes it rose above the upper voice's own slur and came down through the notehead E5, and seemed to
+     * end there. Not where the end note's voice already sounds under the slur's first note (two voices from the start), nor
+     * where the voices only meet at the end note, nor a slur below: prints draw these around the other voice (Torelli, Tu lo
+     * sai, Schirmer, piano m14-16; Enesco, Concertstück, piano m5-6). Nor to a chord with an
+     * accidental: the slur ended in it, beside the notehead (Debussy, Le Balcon, piano m2-3). Without room between the noteheads the slur goes around
+     * them as before. Of a slur over a system break only the piece to the end note. Same as osmd-dart.
+     */
+    private calculateUnderOtherVoiceCurve(slurStartNote: GraphicalNote, slurEndNote: GraphicalNote): boolean {
+        if (this.placement !== PlacementEnum.Above || !slurEndNote || !this.slur.StartNote || this.graceStart || this.graceEnd ||
+            this.isCrossStaffPiece || this.isVoltaPiece || this.crossStaffCurve || this.pieceSide !== undefined || this.slur.isCrossed()) {
+            return false;
+        }
+        const startEntry: VoiceEntry = this.slur.StartNote.ParentVoiceEntry;
+        const endEntry: VoiceEntry = slurEndNote.parentVoiceEntry.parentVoiceEntry;
+        const endVoice: Voice = endEntry.ParentVoice;
+        const printed: (note: Note) => boolean = note => note.PrintObject && !note.isRest();
+        if (startEntry.IsGrace || endEntry.IsGrace || startEntry.ParentVoice === endVoice || endEntry.StemDirection !== StemDirectionType.Down ||
+            startEntry.ParentSourceStaffEntry.VoiceEntries.some(entry => entry.ParentVoice === endVoice && entry.Notes.some(printed))) {
+            return false;
+        }
+        const endVf: any = (slurEndNote as VexFlowGraphicalNote).vfnote?.[0];
+        if (!endVf?.preFormatted || endVf.getMetrics().modLeftPx > 0) {
+            return false; // (an accidental or a fingering before the end chord)
+        }
+        // the noteheads of the slur's own line (first the start note's voice, then the end note's) and those over it
+        type Heads = { left: number, right: number, top: number, bottom: number };
+        const width: number = GraphicalSlur.headToHeadNoteheadWidth;
+        const own: Heads[] = [];
+        const over: Heads[] = [];
+        const last: number = this.staffEntries.length - 1;
+        let start: Heads;
+        let end: Heads;
+        let changed: boolean = false; // the line has gone on in the end note's voice, under the other one
+        for (let index: number = 0; index <= last; index++) {
+            let lower: Heads;
+            let upper: Heads;
+            for (const voiceEntry of this.staffEntries[index].graphicalVoiceEntries) {
+                const notes: GraphicalNote[] = voiceEntry.notes.filter(note => printed(note.sourceNote));
+                if (voiceEntry.parentVoiceEntry.IsGrace || notes.length === 0) {
+                    continue;
+                }
+                const ys: number[] = notes.map(note => GraphicalSlur.noteYInStaffLine(note));
+                const lefts: number[] = notes.map(note => GraphicalSlur.noteheadLeftInStaffLine(note));
+                const heads: Heads = {
+                    left: Math.min(...lefts), right: Math.max(...lefts) + width, top: Math.min(...ys) - 0.5, bottom: Math.max(...ys) + 0.5
+                };
+                if (voiceEntry.parentVoiceEntry.ParentVoice === endVoice) {
+                    lower = heads;
+                } else if (voiceEntry.parentVoiceEntry.ParentVoice === startEntry.ParentVoice) {
+                    upper = heads;
+                } else {
+                    return false; // (a third voice)
+                }
+            }
+            if (lower && upper) {
+                if (upper.bottom > lower.top) {
+                    return false;
+                }
+                changed ||= index < last;
+            }
+            if (index === last) {
+                if (!changed || !lower || !upper) {
+                    return false;
+                }
+                end = lower;
+                over.push(upper);
+            } else if (index === 0 && slurStartNote) {
+                start = upper;
+            } else if (!changed) {
+                if (upper) {
+                    own.push(upper);
+                }
+            } else {
+                if (lower) {
+                    own.push(lower);
+                }
+                if (upper) {
+                    over.push(upper);
+                }
+            }
+        }
+        if (slurStartNote && !start) {
+            return false;
+        }
+        const headOffset: number = GraphicalSlur.headToHeadYOffset + this.rules.SlurNoteHeadYOffset - 0.5; // over the top of a notehead
+        // (to the left of its last notehead, at its top, as in the print: over its middle the curve had to be almost straight to pass
+        //   under the upper voice's notehead there)
+        const endX: number = end.left - 0.1;
+        const endY: number = end.top;
+        let startX: number;
+        let startY: number;
+        if (start) {
+            const stemUp: boolean = startEntry.StemDirection === StemDirectionType.Up;
+            startX = stemUp ? start.right + 0.2 : (start.left + start.right) / 2;
+            startY = start.top - headOffset;
+        } else {
+            startX = this.pieceStartX() ?? this.continuedPieceStartX();
+            startY = Math.min(end.top, ...own.map(heads => heads.top)) - GraphicalSlur.underOtherVoiceEntryHeight;
+        }
+        const curveWidth: number = endX - startX;
+        if (!(curveWidth > 2 * width)) {
+            return false;
+        }
+        const height: number = start ? Math.max(0.4, Math.min(1.2, 0.08 * curveWidth)) / 0.75 : 0.3;
+        // the points of the curve at the noteheads: [height of the line from start to end, weights of both control points]
+        type Limit = { line: number, first: number, second: number, y: number };
+        const above: Limit[] = [];
+        const below: Limit[] = [];
+        const samples: number = 100;
+        for (let i: number = 1; i < samples; i++) {
+            const t: number = i / samples;
+            const first: number = 3 * t * (1 - t) * (1 - t);
+            const second: number = 3 * t * t * (1 - t);
+            const share: number = first * 0.3 + second * 0.7 + t * t * t; // of the way from start to end
+            const x: number = startX + share * curveWidth;
+            const line: number = startY + share * (endY - startY);
+            for (const [heads, limits] of [[own, above], [over, below]] as [Heads[], Limit[]][]) {
+                for (const head of heads) {
+                    if (x >= head.left - 0.1 && x <= head.right + 0.1) {
+                        limits.push({ line, first, second, y: limits === above ? head.top : head.bottom });
+                    }
+                }
+            }
+        }
+        for (const gap of GraphicalSlur.underOtherVoiceGaps) {
+            let best: number[];
+            let bestCost: number = Infinity;
+            const steps: number = Math.round((GraphicalSlur.underOtherVoiceMaxHeight - GraphicalSlur.underOtherVoiceMinHeight) / 0.1);
+            for (let i: number = 0; i <= steps; i++) {
+                for (let j: number = 0; j <= steps; j++) {
+                    const h1: number = GraphicalSlur.underOtherVoiceMinHeight + i * 0.1;
+                    const h2: number = GraphicalSlur.underOtherVoiceMinHeight + j * 0.1;
+                    const cost: number = (h1 - height) * (h1 - height) + (h2 - height) * (h2 - height);
+                    if (cost >= bestCost - 1e-9) {
+                        continue;
+                    }
+                    const y: (limit: Limit) => number = limit => limit.line - limit.first * h1 - limit.second * h2;
+                    if (above.every(limit => y(limit) + gap <= limit.y) &&
+                        below.every(limit => y(limit) - GraphicalSlur.thickness - gap >= limit.y)) {
+                        best = [h1, h2];
+                        bestCost = cost;
+                    }
+                }
+            }
+            if (best) {
+                this.bezierStartPt = new PointF2D(startX, startY);
+                this.bezierStartControlPt = new PointF2D(startX + 0.3 * curveWidth, startY + 0.3 * (endY - startY) - best[0]);
+                this.bezierEndControlPt = new PointF2D(startX + 0.7 * curveWidth, startY + 0.7 * (endY - startY) - best[1]);
+                this.bezierEndPt = new PointF2D(endX, endY);
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Whether the staff entries between the two chords hold only other voices' notes and rests beyond the room of an inner
