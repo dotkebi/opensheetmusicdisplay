@@ -1,5 +1,6 @@
 import { expect } from "vitest";
 import { OpenSheetMusicDisplay } from "../../../../src/OpenSheetMusicDisplay/OpenSheetMusicDisplay";
+import { VexFlowMeasure } from "../../../../src/MusicalScore/Graphical/VexFlow/VexFlowMeasure";
 import { TestUtils } from "../../../Util/TestUtils";
 
 /** Two quarters of triplets, each with a slur over it, with the given attributes of their <tuplet> and <slur> start elements. */
@@ -56,5 +57,21 @@ describe("Tuplets with a curved bracket (line-shape)", (): void => {
         const osmdSlurs: { slurs: number } = await drawn(score({ slur: "placement=\"above\"", tuplet: noBracket },
                                                                { slur: "placement=\"above\"", tuplet: noBracket }));
         expect(osmdSlurs.slurs).to.equal(2);
+    });
+
+    it("have the arc in the ink that is reserved over the number", async (): Promise<void> => {
+        // (Herbert, Art Is Calling for Me, piano m11: a triplet's arc moved over its slur touched the composer's name)
+        const div: HTMLElement = TestUtils.getDivElement(document);
+        div.style.width = "700px";
+        const osmd: OpenSheetMusicDisplay = TestUtils.createOpenSheetMusicDisplay(div);
+        await osmd.load(score({ slur: "placement=\"above\"", tuplet: curved }, { slur: "placement=\"above\"", tuplet: straight }));
+        osmd.render();
+        const [arc, line] = (osmd.GraphicSheet.MeasureList[0][0] as VexFlowMeasure).TupletNumberInk;
+        const lineY: (tuplet: any) => number = tuplet => (tuplet.getYPosition() - tuplet.getNotes()[0].getStave().getYForLine(0)) / 10;
+        // its top is at 3/4 of the curve's height (2.65) from its ends (0.7 under the tuplet's line)
+        expect(lineY(arc.tuplet) - arc.top).to.be.closeTo(2.65 * 0.75 - 0.7, 0.01);
+        expect(lineY(line.tuplet) - line.top).to.be.lessThan(1);
+        osmd.clear();
+        div.remove();
     });
 });

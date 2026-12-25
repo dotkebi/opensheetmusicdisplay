@@ -28,6 +28,10 @@ export class VexFlowVibratoBracket extends GraphicalWavyLine {
     /** No room for a wave between the trill mark and where the line ends (the layout found it narrower than one wave): not
      *  drawn. */
     public noRoom: boolean = false;
+    /** The bracket goes on over the grace notes in front of nextVfVoiceEntry, up to that note and its accidentals: in front of
+     *  the grace notes there is no room for it (Herbert, Art Is Calling for Me, piano m38: a trill on a quarter before an
+     *  acciaccatura, without its line in the app's piano part). */
+    public overNextGraceNotes: boolean = false;
     private isVibrato: boolean = false;
     private toEndOfStopStave: boolean = false;
     public get ToEndOfStopStave(): boolean {
@@ -188,6 +192,7 @@ export class VexFlowVibratoBracket extends GraphicalWavyLine {
 			stop: this.endNote,
             toEndOfStopStave: this.toEndOfStopStave,
             stopBeforeNote: this.nextVfVoiceEntry?.vfStaveNote,
+            overGraceNotes: this.overNextGraceNotes,
             stopBeforeEndNote: this.stopBeforeEndNote,
             // a wavy bracket line: no trill mark in front, and under the staff at belowLine
             noTrillOffset: this.getWavyLine.IsBracket,

@@ -514,6 +514,13 @@
      return y_pos + nested_tuplet_y_offset;
    }
  
+   // VexFlowPatch: the outermost y of the arc of a curved bracket whose tuplet line is at y_pos: a cubic's top is at 3/4 of its
+   //   control points' distance (see drawCurvedBracket())
+   getCurveApexY(y_pos) {
+     const space = this.notes[0].getStave().getSpacingBetweenLines();
+     return y_pos + this.location * space * (Tuplet.CURVE_END_OFFSET - Tuplet.CURVE_HEIGHT * 0.75);
+   }
+ 
    // VexFlowPatch: the bracket as an arc over (under) the number, for <tuplet line-shape="curved"> (this.curved, set by
    //   VexFlowMeasure.createVfTuplet())
    drawCurvedBracket() {

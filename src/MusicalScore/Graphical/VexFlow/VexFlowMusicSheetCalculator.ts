@@ -4275,6 +4275,24 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     return true;
   }
 
+  /** Where a wavy line that starts at startX ends: at its wavyLineStopX(), or over the grace notes in front of the next note
+   *  where there is no room for a wave in front of them (VexFlowVibratoBracket.overNextGraceNotes). */
+  private wavyLineStopXFrom(startX: number, vfVibratoBracket: VexFlowVibratoBracket, endVfVoiceEntry: VexFlowVoiceEntry): number {
+    const stopX: number = this.wavyLineStopX(vfVibratoBracket, endVfVoiceEntry);
+    if (!vfVibratoBracket.nextVfVoiceEntry?.vfStaveNote || vfVibratoBracket.stopBeforeEndNote || vfVibratoBracket.ToEndOfStopStave) {
+      return stopX;
+    }
+    // (the line is drawn from the trill mark's width right of the notehead, which can be right of the mark's ink, centred over
+    //   the notehead)
+    const span: { start_x: number, stop_x: number } = (vfVibratoBracket.getVibratoBracket() as any).getSpan();
+    const room: number = Math.min(stopX - startX, (span.stop_x - span.start_x) / unitInPixels);
+    if (room >= VexFlowMusicSheetCalculator.wavyLineMinimumWidth) {
+      return stopX;
+    }
+    vfVibratoBracket.overNextGraceNotes = true;
+    return this.wavyLineStopX(vfVibratoBracket, endVfVoiceEntry);
+  }
+
   /** Where a wavy line ends, in units (the VexFlowPatch vibratobracket.js stop). */
   private wavyLineStopX(vfVibratoBracket: VexFlowVibratoBracket, endVfVoiceEntry: VexFlowVoiceEntry): number {
     let stopX: number = undefined;
@@ -4288,6 +4306,11 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       //vexflow backs off by 1 unit (10 pixels) from stave edge
       stopX = endVfVoiceEntry.parentStaffEntry.parentMeasure.PositionAndShape.AbsolutePosition.x +
         endVfVoiceEntry.parentStaffEntry.parentMeasure.PositionAndShape.BorderRight - 1;
+    } else if (vfVibratoBracket.nextVfVoiceEntry && vfVibratoBracket.overNextGraceNotes) {
+      // over the next note's grace notes (VexFlowPatch vibratobracket.js stopBeforeNextNoteX)
+      const next: VexFlowVoiceEntry = vfVibratoBracket.nextVfVoiceEntry;
+      stopX = next.parentStaffEntry.parentMeasure.PositionAndShape.AbsolutePosition.x +
+        ((Vex.Flow.VibratoBracket as any).stopBeforeNextNoteX(next.vfStaveNote, true) - next.vfStaveNote.getStave().getX()) / unitInPixels;
     } else if (vfVibratoBracket.nextVfVoiceEntry) {
       //Up to the next note, in front of its modifiers (in its bounding box). Vexflow backs off by 0.5 units (5 pixels)
       const nextNoteBox: BoundingBox = vfVibratoBracket.nextVfVoiceEntry.PositionAndShape;
@@ -4377,7 +4400,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       }
     }
 
-    let stopX: number = this.wavyLineStopX(vfVibratoBracket, endVfVoiceEntry);
+    let stopX: number = this.wavyLineStopXFrom(startX, vfVibratoBracket, endVfVoiceEntry);
     if (stopX - startX < VexFlowMusicSheetCalculator.wavyLineMinimumWidth) {
       // no room for a wave between the mark and the next trill's (Saint-Saëns Op.61 m59: a 2 px piece drawn over the marks):
       //   nothing to draw (VexFlowVibratoBracket.noRoom), nothing to make room for
@@ -4451,7 +4474,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       measureX = startVfVoiceEntry.parentStaffEntry.parentMeasure.PositionAndShape.AbsolutePosition.x;
       startX = markInk ? Math.max(startX, measureX + markInk.right) : startX + 2;
     }
-    let stopX: number = this.wavyLineStopX(vfVibratoBracket, endVfVoiceEntry);
+    let stopX: number = this.wavyLineStopXFrom(startX, vfVibratoBracket, endVfVoiceEntry);
     if (stopX - startX < VexFlowMusicSheetCalculator.wavyLineMinimumWidth) {
       vfVibratoBracket.noRoom = true;
       return;

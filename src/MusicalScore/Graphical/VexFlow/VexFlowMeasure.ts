@@ -4854,6 +4854,13 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 right = Math.max(right, xPos + width + 1);
                 top = Math.min(top, yPos, hookEnd);
                 bottom = Math.max(bottom, yPos + 1, hookEnd);
+                if (vftuplet.curved) {
+                    // the arc over (under) the number goes past the tuplet's line (Herbert, Art Is Calling for Me, piano m11: a
+                    //   triplet's arc moved over its slur touched the composer's name)
+                    const apex: number = vftuplet.getCurveApexY(yPos);
+                    top = Math.min(top, apex);
+                    bottom = Math.max(bottom, apex);
+                }
             }
             const stave: any = first.getStave();
             const line: number = stave.getYForLine(0);

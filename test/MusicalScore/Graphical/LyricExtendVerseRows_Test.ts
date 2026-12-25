@@ -72,4 +72,37 @@ describe("Lyric extend line over a system break and the verse rows", () => {
         expect(continuation.Start.y, `line y ${continuation.Start.y}, verse 2 row ${row2} (first system ${row1}), verse 1 row ${verseY(lines[1], "1")}`)
             .to.be.closeTo(expected, 0.15);
     });
+
+    // Lyric rows are reserved in the bottom line from the staff line's first syllable on: an extend line or dashes that go on
+    //   from the system before are in front of it (Herbert, Art Is Calling for Me m62: the lines ran through the triplet arcs
+    //   of the piano).
+    for (const syllabic of ["single", "begin"]) {
+        it(`reserves what goes on in front of the first syllable (${syllabic})`, async () => {
+            const single: boolean = syllabic === "single";
+            const note: (tie: string, lyric: string) => string = (tie, lyric) => "<note><pitch><step>C</step><octave>5</octave></pitch>" +
+                `<duration>8</duration>${tie}<voice>1</voice><type>half</type>${lyric}</note>`;
+            const lyricOf: (kind: string, text: string, extend: string) => string = (kind, text, extend) =>
+                `<lyric number="1"><syllabic>${kind}</syllabic><text>${text}</text>${extend}</lyric>`;
+            const div: HTMLElement = TestUtils.getDivElement(document);
+            div.style.width = "1000px";
+            const osmd: OpenSheetMusicDisplay = new OpenSheetMusicDisplay(div, { autoResize: false, backend: "svg", newSystemFromXML: true });
+            osmd.EngravingRules.LastSystemMaxScalingFactor = 1.0;
+            await osmd.load("<score-partwise version=\"4.0\"><part-list><score-part id=\"P1\"><part-name>Voice</part-name></score-part>" +
+                "</part-list><part id=\"P1\"><measure number=\"1\"><attributes><divisions>4</divisions><time><beats>2</beats>" +
+                "<beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>" +
+                note("<tie type=\"start\"/>", single ? lyricOf("single", "way", "<extend type=\"start\"/>") : lyricOf("begin", "ho", "")) +
+                "</measure><measure number=\"2\"><print new-system=\"yes\"/>" +
+                note("<tie type=\"stop\"/>", single ? "<lyric number=\"1\"><extend type=\"stop\"/></lyric>" : "") +
+                `</measure><measure number="3">${note("", single ? lyricOf("single", "I", "") : lyricOf("end", "ly", ""))}</measure>` +
+                "</part></score-partwise>");
+            osmd.render();
+            const line: StaffLine = osmd.GraphicSheet.MusicPages[0].MusicSystems[1].StaffLines[0];
+            const row: number = verseY(line, "1");
+            const x: number = single ? (line.LyricLines[0].Start.x + line.LyricLines[0].End.x) / 2 :
+                line.LyricsDashes[0].PositionAndShape.RelativePosition.x;
+            expect(x).to.be.lessThan(line.Measures[1].PositionAndShape.RelativePosition.x);
+            const reserved: number = line.SkyBottomLineCalculator.getBottomLineMaxInRange(x - 0.1, x + 0.1);
+            expect(reserved, `bottom line at ${x}, lyric row ${row}`).to.be.greaterThan(row - 1);
+        });
+    }
 });
