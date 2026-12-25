@@ -3,19 +3,27 @@ import { ArticulationEnum } from "./VoiceEntry";
 
 export class Articulation {
     public placement: PlacementEnum;
-    // TODO distinguish and save both placementXML and placementRendered
+    /** The placement the file gives (or that it gives none): drawing sets `placement` of an articulation without one. */
+    public readonly placementXml: PlacementEnum;
     public articulationEnum: ArticulationEnum;
     /** The `<breath-mark>` value of a breath mark (comma otherwise). */
     public breathMark: BreathMarkValue = BreathMarkValue.comma;
     /** False for an articulation of a `<notations print-object="no">` and a `<harmonic print-object="no">`: played, not drawn. */
     public printObject: boolean = true;
     /** A fermata printed in parentheses (an optional fermata): its `<notations>` has an `<other-notation>` that is
-     *  an empty pair of parentheses, see ArticulationReader.addFermata(). */
+     *  an empty pair of parentheses, see ArticulationReader.addFermata(). Also a breath mark in parentheses, of a
+     *  `<notations>` with `<level parentheses="yes"/>`. */
     public parentheses: boolean = false;
 
     constructor(articulationEnum: ArticulationEnum, placement: PlacementEnum) {
         this.articulationEnum = articulationEnum;
         this.placement = placement; // undefined by default, to not restrict placement
+        this.placementXml = placement;
+    }
+
+    /** A down-bow or an up-bow. A note can have several, the bow changes of a long note, in the order they are played. */
+    public get isBowing(): boolean {
+        return this.articulationEnum === ArticulationEnum.downbow || this.articulationEnum === ArticulationEnum.upbow;
     }
 
     public Equals(otherArticulation: Articulation): boolean {

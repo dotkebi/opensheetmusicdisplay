@@ -70,8 +70,11 @@ export class ArticulationReader {
    * @param node
    * @param currentVoiceEntry
    */
-  /** printObject false: the articulations of a `<notations print-object="no">`, kept for playback, not drawn. */
-  public addArticulationExpression(node: IXmlElement, currentVoiceEntry: VoiceEntry, printObject: boolean = true): void {
+  /** printObject false: the articulations of a `<notations print-object="no">`, kept for playback, not drawn.
+   *  levelNode: the `<level>` of the articulations' `<notations>`; with parentheses="yes" a breath mark is drawn in
+   *  parentheses, as an ornament (addOrnament()). */
+  public addArticulationExpression(node: IXmlElement, currentVoiceEntry: VoiceEntry, printObject: boolean = true,
+                                   levelNode: IXmlElement = undefined): void {
     if (node !== undefined && node.elements().length > 0) {
       const childNodes: IXmlElement[] = node.elements();
       for (let idx: number = 0, len: number = childNodes.length; idx < len; ++idx) {
@@ -103,6 +106,7 @@ export class ArticulationReader {
                 newArticulation.placement = PlacementEnum.Above;
               }
               newArticulation.breathMark = breathMarkValueFromXml(childNode.value);
+              newArticulation.parentheses = levelNode?.attribute("parentheses")?.value === "yes";
             }
             else if (name === "strongaccent") { // see name.replace("-", "") above
               const marcatoType: string = childNode?.attribute("type")?.value;
@@ -225,8 +229,22 @@ export class ArticulationReader {
       // fingering is special case
     };
 
+    // Several bowings on one note (the bow changes of a long note) are kept as they are written, in their order: one
+    //   <up-bow> and one <down-bow> were read, the up-bow always as the second (Haydn, Cello Concerto in D, Hob. VIIb:2 I
+    //   m142: down, up, down, up over a trilled whole note). The other notes of a chord add none to the ones it has. As osmd-dart.
+    const bowings: IXmlElement[] = technicalNode.elements().filter(node => node.name === "down-bow" || node.name === "up-bow");
+    const severalBowings: boolean = bowings.length > 1 && !currentVoiceEntry.Articulations.some(other => other.isBowing);
+    if (severalBowings) {
+      for (const node of bowings) {
+        const placement: string = node.attribute("placement")?.value;
+        currentVoiceEntry.Articulations.push(new Articulation(xmlElementToArticulationEnum[node.name],
+          placement === "above" ? PlacementEnum.Above : placement === "below" ? PlacementEnum.Below : undefined));
+      }
+    }
+
     for (const xmlArticulation in xmlElementToArticulationEnum) {
-      if (!xmlElementToArticulationEnum.hasOwnProperty(xmlArticulation)) {
+      if (!xmlElementToArticulationEnum.hasOwnProperty(xmlArticulation) ||
+        severalBowings && (xmlArticulation === "down-bow" || xmlArticulation === "up-bow")) {
         continue;
       }
       const articulationEnum: ArticulationEnum = xmlElementToArticulationEnum[xmlArticulation];
