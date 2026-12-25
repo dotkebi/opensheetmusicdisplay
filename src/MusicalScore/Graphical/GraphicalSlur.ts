@@ -134,6 +134,9 @@ export class GraphicalSlur extends GraphicalCurve {
     /** The first piece of a slur between staves going on in the next system, drawn as one curve between the staves to the end
      *  of its system (VexFlowMusicSheetCalculator.crossStaffFirstPiece()): beyond its slur's end note. */
     public toSystemEnd: boolean = false;
+    /** The last piece of a slur between staves coming from the system before, drawn as one curve between the staves from the
+     *  start of its system (VexFlowMusicSheetCalculator.crossStaffLastPiece()): before its slur's start note. */
+    public fromSystemStart: boolean = false;
     /** Whether a cross-staff piece on the end note's staff starts over (under) the start note on the other staff
      *  (VexFlowMusicSheetCalculator.slurStartsAtOtherStaffsBeam()). */
     public fromStartNote: boolean = false;
@@ -609,7 +612,8 @@ export class GraphicalSlur extends GraphicalCurve {
                 startY = this.outsideContinuedPieces(staffLine, startX, startY, rules, true);
             }
             if (!slurEndNote && this.slur.EndNote) {
-                endY = this.outsideContinuedPieces(staffLine, endX, endY, rules, false);
+                endY = between ? between.own[between.own.length - 1].bottom + rules.SlurNoteHeadYOffset :
+                    this.outsideContinuedPieces(staffLine, endX, endY, rules, false);
             }
 
             // firstStaffEntry startLowerRightPoint and lastStaffentry endLowerLeftPoint
@@ -1712,17 +1716,19 @@ export class GraphicalSlur extends GraphicalCurve {
      * Florindo è fedele, piano m61: the slur under the upper voice's sixteenths went under the lower voice's D4 and its
      * tie to m62; Ricordi's Parisotti draws it between the voices, the tie under the D4). The curve is flattened to clear
      * the other voices' notes and rests (fitBetweenVoices()); without room for it, the slur goes around them as before.
-     * Not for slurs over grace notes, between staves, over a system break, or with an articulation under a note of the
-     * voice (staccatos sit in that space). Returns the voice entries' boxes, or undefined when the slur isn't one.
+     * So does its first piece over a system break, to the end of the system at the height of its last note there (Joachim,
+     * Hebräische Melodien Op.9 III, piano m122: from the left hand's C3 it fell through the lower voice's C2 and C1 to under them).
+     * Not for slurs over grace notes, between staves, for a piece from the system before, or with an articulation under a note of
+     * the voice (staccatos sit in that space). Returns the voice entries' boxes, or undefined when the slur isn't one.
      * Same as osmd-dart.
      */
     private betweenVoices(slurStartNote: GraphicalNote, slurEndNote: GraphicalNote): BetweenVoices {
-        if (this.placement !== PlacementEnum.Below || !slurStartNote || !slurEndNote || this.graceStart || this.graceEnd ||
+        if (this.placement !== PlacementEnum.Below || !slurStartNote || !slurEndNote && !this.slur.EndNote || this.graceStart || this.graceEnd ||
             this.isCrossStaffPiece || this.isVoltaPiece || this.crossStaffCurve || this.pieceSide !== undefined || this.slur.isCrossed()) {
             return undefined;
         }
         const startEntry: VoiceEntry = slurStartNote.parentVoiceEntry.parentVoiceEntry;
-        const endEntry: VoiceEntry = slurEndNote.parentVoiceEntry.parentVoiceEntry;
+        const endEntry: VoiceEntry = slurEndNote ? slurEndNote.parentVoiceEntry.parentVoiceEntry : this.slur.EndNote.ParentVoiceEntry;
         if (startEntry.IsGrace || endEntry.IsGrace || startEntry.ParentVoice !== endEntry.ParentVoice ||
             startEntry.StemDirection !== StemDirectionType.Up || endEntry.StemDirection !== StemDirectionType.Up) {
             return undefined;
@@ -1740,7 +1746,8 @@ export class GraphicalSlur extends GraphicalCurve {
                 const box: VoiceEntryBox = {
                     left: x + shape.RelativePosition.x + shape.BorderLeft, right: x + shape.RelativePosition.x + shape.BorderRight,
                     top: shape.RelativePosition.y + shape.BorderTop, bottom: shape.RelativePosition.y + shape.BorderBottom,
-                    first: index === 0, last: index === this.staffEntries.length - 1, rest: voiceEntry.notes[0].sourceNote.isRest(),
+                    first: index === 0, last: slurEndNote !== undefined && index === this.staffEntries.length - 1,
+                    rest: voiceEntry.notes[0].sourceNote.isRest(),
                 };
                 if (voiceEntry.parentVoiceEntry.ParentVoice === startEntry.ParentVoice) {
                     if (voiceEntry.notes.some(note => GraphicalSlur.hasArticulationOnSide(note, PlacementEnum.Below))) {
