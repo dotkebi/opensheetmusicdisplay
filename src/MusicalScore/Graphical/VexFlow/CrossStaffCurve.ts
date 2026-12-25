@@ -454,14 +454,16 @@ export class CrossStaffCurve {
         }
         // a slur up to a note of the upper staff whose stem points down to it (down to a note of the lower one, its stem up), through
         //   other notes of that staff: the print has it between the staves, to the end of that stem (Bruch, Romanze Op.85, piano m50:
-        //   from the left hand's E flat 3 up under the right hand's B3 A3 B3 to the lower voice's B3; m67). Only where that is
+        //   from the left hand's E flat 3 up under the right hand's B3 A3 B3 to the lower voice's B3). So too where it would go
+        //   between the heads of two voices at one time (m67: under the B3-E4, over the lower voice's E3). Only where that is
         //   clear of the notes of both staves. As in osmd-dart.
         const facesStart: boolean = end.stem === (below ? 1 : -1) && below === startIsUpper &&
             !(startBeam && startBeam === this.endNote.sourceNote.NoteBeam); // (over the beam they end on)
         const onEndStaff: CrossStaffCurveNote[] = best && !sameStaff && !betweenStaves && facesStart ?
             this.notesUnder(geometry, best.segments, otherLine).filter(note => Math.abs(headCenterX(note) - headCenterX(end)) > 0.5) : [];
         if (best && (CrossStaffCurve.throughHeads(best.segments, onEndStaff) ||
-                     CrossStaffCurve.crossesStemsAndBeams(best.segments, onEndStaff))) {
+                     CrossStaffCurve.crossesStemsAndBeams(best.segments, onEndStaff) ||
+                     CrossStaffCurve.betweenHeads(best.segments, onEndStaff))) {
             const facingEnd: SlurFit = this.fitSlur(rules, geometry, upper, lower, upperOrigin, lowerOrigin, start, end,
                                                     this.voiceNotesBetween(geometry, startLine), below, false,
                                                     this.voiceNotesBetween(geometry, otherLine), true, false,
@@ -712,6 +714,19 @@ export class CrossStaffCurve {
     private static throughHeads(curve: Segment[], notes: CrossStaffCurveNote[]): boolean {
         // (closely sampled: a wide slur's samples stand more than a notehead apart in alongNotes())
         return CrossStaffCurve.alongNotes(curve, notes.map(note => ({ ...note, stem: 0 })), 160);
+    }
+
+    /** Whether the curve goes between the noteheads of two of the notes that stand one over the other (at one time). */
+    private static betweenHeads(curve: Segment[], notes: CrossStaffCurveNote[]): boolean {
+        const samples: PointF2D[] = CrossStaffCurve.sampleOf(curve, 64);
+        return notes.some(upper => notes.some(lower => {
+            const x: number = headCenterX(upper);
+            if (upper.headY >= lower.headY || Math.abs(x - headCenterX(lower)) > 1) {
+                return false;
+            }
+            const i: number = samples.findIndex((p, n) => n > 0 && (samples[n - 1].x - x) * (p.x - x) <= 0);
+            return i > 0 && samples[i].y > upper.headY && samples[i].y < lower.headY;
+        }));
     }
 
     /** Whether the curve crosses a stem of the notes or a beam between two of them (neighbours with beams and stems the

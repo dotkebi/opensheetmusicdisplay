@@ -81,6 +81,7 @@ export class VexFlowMultiRestMeasure extends VexFlowMeasure {
         // Draw vertical lines
         for (const connector of this.connectors) {
             ctx.openGroup("connector"); // like VexFlowMeasure.draw()
+            (connector as any).setGaps(this.wordsAcross(connector));
             connector.setContext(ctx).draw();
             ctx.closeGroup();
         }
