@@ -218,13 +218,19 @@ export class VexFlowMeasure extends GraphicalMeasure {
         // constructor sets beginning and end bar type to standard
 
         this.stave.setBegBarType(VF.Barline.type.NONE); // technically not correct, but we'd need to set the next measure's beginning bar type
-        if (this.parentSourceMeasure && this.parentSourceMeasure.endingBarStyleEnum === SystemLinesEnum.None) {
+        if (this.hasNoStaffLines || this.parentSourceMeasure && this.parentSourceMeasure.endingBarStyleEnum === SystemLinesEnum.None) {
             // fix for vexflow ignoring ending barline style after new stave, apparently
             this.stave.setEndBarType(VF.Barline.type.NONE);
         }
         // the correct bar types seem to be set later
 
         this.updateInstructionWidth();
+    }
+
+    /** A staff without lines (<staff-lines>0) has no barlines either: there is nothing for them to divide. They were drawn as
+     *  ticks one space high at the end of the measure (from the staff's first line up to its "line -1"). */
+    private get hasNoStaffLines(): boolean {
+        return this.ParentStaff?.StafflineCount === 0;
     }
 
     public showAccidentalsAtSystemStart(atSystemStart: boolean): void {
@@ -553,6 +559,9 @@ export class VexFlowMeasure extends GraphicalMeasure {
     // Render initial line is whether or not to render a single bar line at the beginning (if the repeat line we are drawing is
     // offset by a clef, for ex.)
     public addMeasureLine(lineType: SystemLinesEnum, linePosition: SystemLinePosition, renderInitialLine: boolean = true): void {
+        if (this.hasNoStaffLines) {
+            lineType = SystemLinesEnum.None;
+        }
         switch (linePosition) {
             case SystemLinePosition.MeasureBegin:
                 switch (lineType) {
