@@ -98,6 +98,7 @@ export class TemposCalculator implements IAfterSheetReadingModule {
                     break;
             }
             const relativeWord: RelativeTempoWord = relativeWords.get(mte);
+            mte.IsGradualTempoChange = !!relativeWord?.isGradual;
             // (also when "a tempo" ended only the latest of several in a row)
             const isRelativeInForce: boolean = relative !== undefined && !relative.isReturn && (tempoBeforeTimestamp === relative.bpm ||
                 tempoBeforeTimestamp === relative.before && relative.before !== relative.first);

@@ -166,14 +166,20 @@ describe("Tempo state", (): void => {
             ["più moderato", 0.9], ["ruhiger", 0.9], ["Etwas ruhiger.", 0.9], ["noch ruhiger", 0.9], ["breiter", 0.9], ["etwas breiter", 0.9],
             ["plus large", 0.9], ["un peu plus calme", 0.9], ["Più animato", 1.1], ["un poco più animato", 1.1], ["più agitato", 1.1],
             ["Un peu plus animé", 1.1], ["Plus animé encore", 1.1], ["Poco più", 1.15], ["Un poco più.", 1.15], ["un poco meno", 0.85],
+            // little by little
+            ["poco a poco animato", 1.1], ["Poco a poco un poco più animato.", 1.1], ["sempre più animato e cresc.", 1.1],
+            ["sempre più agitato", 1.1], ["animato poco a poco", 1.1], ["peu à peu animé", 1.1], ["sempre piu vivo", 1.15],
+            ["sempre più vivo", 1.15], ["sempre più allegro", 1.15], ["poco a poco più mosso", 1.15], ["nach und nach schneller", 1.15],
+            ["Nach und nach bewegter.", 1.15], ["immer schneller", 1.15],
         ];
         for (const [text, factor] of cases) {
             expect(InstantaneousTempoExpression.relativeTempoFactor(text), text).to.equal(factor);
         }
         for (const text of ["meno f", "meno", "poco meno", "un poco meno f", "più", "Più", "più f", "più cresc.", "poco più", "Poco più f",
             "Poco più energico", "Tranquillo", "molto tranquillo", "etwas breit", "Animato", "un peu animé", "largamente", "Più largamente",
-            "un peu plus largement", "sempre più animato", "poco a poco più tranquillo", "immer ruhiger", "ruhiger werden", "più calmando",
-            "poco a poco più mosso", "sempre più allegro", "nach und nach schneller",
+            "un peu plus largement", "poco a poco più tranquillo", "immer ruhiger", "ruhiger werden", "più calmando",
+            "poco a poco più lento", "poco a poco", "sempre più", "sempre più f", "sempre più cresc.", "sempre animato", "animato sempre",
+            "poco a poco cresc.", "cresc. poco a poco", "poco a poco accel.", "nach und nach langsamer", "immer langsamer", "immer lebhaft",
             "schneller", "Langsamer werdend", "schneller und schneller", "Lento",
             "a tempo ma più lento che Tempo I.", "Più mosso (Moderato come primo)", "Più lento, quarter = 84", "più lentamente", "", undefined]) {
             expect(InstantaneousTempoExpression.relativeTempoFactor(text), text).to.equal(undefined);
@@ -224,6 +230,11 @@ describe("Tempo state", (): void => {
         // "Tempo I°" ends "più tranquillo" after "a tempo" ended "Più mosso"
         expect(await play(start, tempoWords("più tranquillo"), tempoWords("Più mosso"), tempoWords("a tempo"), tempoWords("Tempo I°")))
             .to.deep.equal([100, 90, 103.5, 90, 100]);
+        // little by little: the tempo that is reached, from which the next one goes on (Vitali, Chaconne m163-179)
+        expect(await play(start, tempoWords("poco a poco animato"), tempoWords("sempre più vivo"), tempoWords("più largo"), tempoWords("a tempo")))
+            .to.deep.equal([100, 110, 126.5, 107.525, 126.5]);
+        expect(await play(start, tempoWords("più largo"), tempoWords("poco a poco animato"), tempoWords("Tempo I°"))).to.deep.equal([100, 85, 100, 100]);
+        expect(await play(start, tempoWords("poco a poco animato", "<sound tempo=\"104\"/>"), "")).to.deep.equal([100, 104, 104]);
         // "rubato" keeps the tempo that "a tempo" returns to (Vitali, Chaconne full score m65-77)
         expect(await play(start, tempoWords("più largo"), tempoWords("rubato"), tempoWords("a tempo"))).to.deep.equal([100, 85, 85, 100]);
         expect(await play(start, tempoWords("più largo"), tempoWords("poco rubato"), tempoWords("a tempo"))).to.deep.equal([100, 85, 85, 100]);
@@ -248,6 +259,18 @@ describe("Tempo state", (): void => {
         expect(await play(start, tempoWords("Lento"), tempoWords("In tempo"), tempoWords("Tempo I°"))).to.deep.equal([100, 48, 48, 48]); // nothing to end
         // no tempo before it: the word is the tempo of the piece, as before
         expect((await play(tempoWords("Più lento"), ""))[0]).to.equal(48);
+    });
+
+    // same case as osmd-dart test/relative_tempo_words_test.dart
+    it("tells the tempos that are reached little by little", async (): Promise<void> => {
+        const measures: string[] = [metronome("quarter", false, 100), tempoWords("poco a poco animato"), tempoWords("sempre più vivo"),
+            tempoWords("più vivo"), tempoWords("poco a poco animato", "<sound tempo=\"104\"/>"),
+            tempoWords("sempre più allegro") + metronome("quarter", false, 120)];
+        const more: string = measures.slice(2).map((direction, index) => `<measure number="${index + 3}">${direction}` +
+            "<note><rest measure=\"yes\"/><duration>4</duration></note></measure>").join("");
+        const { osmd } = await measureBpms(twoMeasures(4, 4, measures[0], measures[1]).replace("</part>", more + "</part>"));
+        expect(osmd.Sheet.TimestampSortedTempoExpressionsList.filter(expression => expression.IsGradualTempoChange)
+            .map(expression => expression.SourceMeasureParent.MeasureNumber)).to.deep.equal([2, 3]);
     });
 
     // same cases as osmd-dart test/simultaneous_tempo_test.dart
