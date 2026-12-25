@@ -47,6 +47,8 @@ import { Tie } from "../../VoiceData/Tie";
 import { TabNote } from "../../VoiceData/TabNote";
 import { clearPositionedRestsOfArticulations, placeRestsAmongVoices, undoRestsAmongVoices } from "./RestsAmongVoices";
 import { CrossStaffBeam } from "./CrossStaffBeam";
+import { VexFlowCrossMeasureBeam } from "./VexFlowCrossMeasureBeam";
+import { TupletNumberMove, TupletNumberPlacement } from "./TupletNumberPlacement";
 import { CrossStaffChord } from "./CrossStaffChord";
 import { CrossStaffCurve } from "./CrossStaffCurve";
 import { ClearanceBox, CrossStaffExpressionClearance } from "./CrossStaffExpressionClearance";
@@ -878,7 +880,13 @@ export class VexFlowMeasure extends GraphicalMeasure {
         if (this.MeasureRepeat) {
             this.MeasureRepeat.draw(ctx, this);
         } else {
-            this.drawNotes(ctx);
+            const crossMeasureBeams: ReturnType<typeof VexFlowCrossMeasureBeam.prepare> = VexFlowCrossMeasureBeam.prepare(this);
+            try {
+                this.drawNotes(ctx);
+            } finally {
+                VexFlowCrossMeasureBeam.restoreFlags(crossMeasureBeams);
+            }
+            VexFlowCrossMeasureBeam.draw(ctx, this, crossMeasureBeams);
         }
         ctx.closeGroup(); // close measure group
 
@@ -1524,7 +1532,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
                         (vftuplet as any).numberXShift = VexFlowMeasure.tupletNumberHeadShift(vftuplet);
                         // ... and close to them, outside the staff
                         this.applyTupletNumberHeadSideYShift(vftuplet);
-                        vftuplet.setContext(ctx).draw();
+                        this.drawTuplet(ctx, vftuplet, tuplet, voiceID);
                     }
                 }
             }
@@ -4692,6 +4700,86 @@ export class VexFlowMeasure extends GraphicalMeasure {
             vftuplet.options.y_offset += shift;
             vftuplet.staveBoundShift = shift;
         }
+    }
+
+    /** Draws a tuplet, its number moved to where [[TupletNumberPlacement]] puts it. */
+    private drawTuplet(ctx: Vex.IRenderContext, vftuplet: any, tuplet: Tuplet, voiceID: string): void {
+        vftuplet.setContext(ctx);
+        const move: TupletNumberMove = vftuplet.bracketed || !vftuplet.RenderTupletNumber ? undefined :
+            this.tupletNumberMove(vftuplet, tuplet, voiceID);
+        if (!move) {
+            vftuplet.draw();
+            return;
+        }
+        if (move.clear) {
+            // only the ink directly behind the number, in the page's color, as VexFlow does for TAB numbers
+            const paper: string = this.rules.PageBackgroundColor || "#ffffff";
+            const context: any = ctx;
+            context.save();
+            context.setFillStyle(paper);
+            context.setStrokeStyle(paper);
+            context.setLineWidth(0);
+            context.fillRect(move.clear.x, move.clear.y, move.clear.width, move.clear.height);
+            context.restore();
+        }
+        const yOffset: number = vftuplet.options.y_offset;
+        const xShift: number = vftuplet.numberXShift;
+        vftuplet.options.y_offset = (yOffset || 0) + move.dy;
+        vftuplet.numberXShift = (xShift || 0) + move.dx;
+        try {
+            vftuplet.draw();
+        } finally {
+            vftuplet.options.y_offset = yOffset;
+            vftuplet.numberXShift = xShift;
+        }
+    }
+
+    private tupletNumberMove(vftuplet: any, tuplet: Tuplet, voiceID: string): TupletNumberMove {
+        const isNested: boolean = TupletNumberPlacement.isNested(tuplet);
+        const isPlaced: boolean = TupletNumberPlacement.isPlacedNumber(tuplet);
+        if (!isNested && !isPlaced) {
+            return undefined;
+        }
+        const peer: VF.Tuplet = isPlaced ? this.tupletSharingNumber(tuplet, voiceID) : undefined;
+        if (!isNested && !peer && !TupletNumberPlacement.isChromaticPair(tuplet)) {
+            return undefined;
+        }
+        const units: { left: number, right: number, top: number, bottom: number } = this.tupletNumberInk(vftuplet);
+        if (!units) {
+            return undefined;
+        }
+        const stave: VF.Stave = vftuplet.notes[0].getStave();
+        const line: number = stave.getYForLine(0);
+        const ink: { left: number, right: number, top: number, bottom: number } = {
+            bottom: line + units.bottom * unitInPixels, left: stave.getX() + units.left * unitInPixels,
+            right: stave.getX() + units.right * unitInPixels, top: line + units.top * unitInPixels,
+        };
+        const nested: TupletNumberMove = isNested ? TupletNumberPlacement.nestedMove(vftuplet, ink) : undefined;
+        if (nested || !isPlaced) {
+            return nested;
+        }
+        if (peer) {
+            return TupletNumberPlacement.sharedMove(vftuplet, peer, ink);
+        }
+        return TupletNumberPlacement.isChromaticPair(tuplet) ? TupletNumberPlacement.chromaticMove(tuplet, vftuplet, ink) : undefined;
+    }
+
+    /** The tuplet of another voice that leaves its number to the given one, see [[TupletNumberPlacement]]. */
+    private tupletSharingNumber(tuplet: Tuplet, voiceID: string): VF.Tuplet {
+        for (const otherVoiceID in this.tuplets) {
+            if (this.tuplets.hasOwnProperty(otherVoiceID) && otherVoiceID !== voiceID) {
+                const index: number = this.tuplets[otherVoiceID].findIndex(([other]) => TupletNumberPlacement.sharesNumber(tuplet, other));
+                if (index >= 0) {
+                    return this.vftuplets[otherVoiceID]?.[index];
+                }
+            }
+        }
+        return undefined;
+    }
+
+    /** The list of VexFlow beams of this measure that the given one is in, undefined if there is none. */
+    public beamsWith(beam: VF.Beam): VF.Beam[] {
+        return Object.values(this.vfbeams).find(beams => beams.includes(beam));
     }
 
     private applyTupletNumberHeadSideYShift(vftuplet: any): void {

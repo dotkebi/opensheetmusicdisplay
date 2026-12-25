@@ -34,6 +34,7 @@ import { PlacementEnum } from "../VoiceData/Expressions/AbstractExpression";
 import { ReaderPluginManager } from "./ReaderPluginManager";
 import { CurveLineType } from "../VoiceData/CurveLineType";
 import { Instrument } from "../Instrument";
+import { CrossMeasureBeam } from "../VoiceData/CrossMeasureBeam";
 
 /** An open tie found by VoiceGenerator.findOpenTie(): the dictionary it is in (this or another staff's), its key there, and the tie. */
 export interface OpenTie {
@@ -94,6 +95,10 @@ export class VoiceGenerator {
    *  (beamOpenAtMeasureEnd): the crossing beam's part in this measure. It stays a beam of this measure, as a beam is drawn
    *  per measure (split at the barline), instead of being dropped with the other orphans: its notes had flags. As osmd_dart. */
   private barlineContinuation: Beam;
+  /** The eighth read last in this measure if it begins a beam (alone in it so far), and the one the measure before ended with:
+   *  its beam goes on over the barline (see readCrossMeasureBeam()). */
+  private eighthBeginningBeam: Note;
+  private eighthBeamedOverBarline: Note;
   private beamNumberOffset: number = 0;
   private get openTieDict(): { [_: number]: Tie } { return this.staff.openTieDict; }
   private currentOctaveShift: number = 0;
@@ -365,6 +370,9 @@ export class VoiceGenerator {
       if (noteNode.element("time-modification") !== undefined && !hasTupletCommand) {
         this.handleTimeModificationNode(noteNode);
       }
+      if (!chord) {
+        this.readCrossMeasureBeam(noteNode);
+      }
     } catch (err) {
       log.warn(err);
       const errorMsg: string = ITextTranslation.translateText(
@@ -425,6 +433,28 @@ export class VoiceGenerator {
     this.barlineContinuation = undefined;
     this.beamNoteReadInMeasure = false;
     this.beamOpenAtMeasureEnd = beamOpen;
+    this.eighthBeamedOverBarline = this.eighthBeginningBeam;
+    this.eighthBeginningBeam = undefined;
+  }
+
+  /** Links an eighth that begins a beam at the end of its measure with the voice's first note in the next measure, if the beam
+   *  goes on there on the same staff (see [[CrossMeasureBeam]]). */
+  private readCrossMeasureBeam(noteNode: IXmlElement): void {
+    const note: Note = this.currentNote;
+    const start: Note = this.eighthBeamedOverBarline;
+    this.eighthBeamedOverBarline = undefined;
+    this.eighthBeginningBeam = undefined;
+    const beamNodes: IXmlElement[] = noteNode.elements("beam");
+    if (note.isRest() || !note.PrintObject || noteNode.element("grace") || noteNode.element("type")?.value !== "eighth" ||
+        beamNodes.length !== 1 || (beamNodes[0].attribute("number")?.value ?? "1") !== "1") {
+      return;
+    }
+    const mark: string = beamNodes[0].value;
+    if (mark === "begin") {
+      this.eighthBeginningBeam = note;
+    } else if (start && (mark === "end" || mark === "continue") && start.ParentStaffEntry.ParentStaff === note.ParentStaffEntry.ParentStaff) {
+      start.CrossMeasureBeam = note.CrossMeasureBeam = new CrossMeasureBeam(start, note, mark === "continue");
+    }
   }
 
   /** Check/delete open ties that don't exceed measure duration. Currently unused as it's incorrect, see below. */

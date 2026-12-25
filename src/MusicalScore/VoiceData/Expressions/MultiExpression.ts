@@ -71,6 +71,9 @@ export class MultiExpression {
     public set InstantaneousDynamic(value: InstantaneousDynamicExpression) {
         this.instantaneousDynamic = value;
     }
+    /** The same dynamic as InstantaneousDynamic printed on the other side of the staff, e.g. an "f" over and under a staff with
+     *  two voices. Drawn only: one dynamic sounds. Not in EntriesList. Same as osmd-dart. */
+    public OtherSideDynamic: InstantaneousDynamicExpression;
     /** A dynamic that changes only the playback level: the <sound dynamics> of a direction of words only, e.g. "più f"
      *  (see InstantaneousDynamicExpression.PlaybackOnly). Not drawn, not laid out, not in EntriesList. Playback reads it
      *  where it reads InstantaneousDynamic (PlaybackLevelDynamic). Same as osmd-dart. */

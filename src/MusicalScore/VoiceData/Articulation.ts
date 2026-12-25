@@ -7,7 +7,7 @@ export class Articulation {
     public articulationEnum: ArticulationEnum;
     /** The `<breath-mark>` value of a breath mark (comma otherwise). */
     public breathMark: BreathMarkValue = BreathMarkValue.comma;
-    /** False for an articulation of a `<notations print-object="no">`: played, not drawn. */
+    /** False for an articulation of a `<notations print-object="no">` and a `<harmonic print-object="no">`: played, not drawn. */
     public printObject: boolean = true;
     /** A fermata printed in parentheses (an optional fermata): its `<notations>` has an `<other-notation>` that is
      *  an empty pair of parentheses, see ArticulationReader.addFermata(). */
