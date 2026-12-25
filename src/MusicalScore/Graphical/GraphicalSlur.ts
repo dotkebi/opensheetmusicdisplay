@@ -24,6 +24,7 @@ import { MusicSystem } from "./MusicSystem";
 import { unitInPixels } from "./VexFlow/VexFlowMusicSheetDrawer";
 import { Note } from "../VoiceData/Note";
 import { Tie } from "../VoiceData/Tie";
+import { Staff } from "../VoiceData/Staff";
 import { Voice } from "../VoiceData/Voice";
 import Vex from "vexflow";
 import VF = Vex.Flow;
@@ -289,7 +290,7 @@ export class GraphicalSlur extends GraphicalCurve {
         if (this.calculateInnerChordCurve(slurStartNote, slurEndNote)) {
             return;
         }
-        this.IsUnderOtherVoice = this.calculateUnderOtherVoiceCurve(slurStartNote, slurEndNote);
+        this.IsUnderOtherVoice = this.calculateUnderOtherVoiceCurve(slurStartNote, slurEndNote, staffLine);
         if (this.IsUnderOtherVoice) {
             return;
         }
@@ -1398,6 +1399,8 @@ export class GraphicalSlur extends GraphicalCurve {
     private static readonly underOtherVoiceGaps: number[] = [0.15, 0.05];
     /** How far over the highest notehead of its line (in units) such a slur comes in from the system before. */
     private static readonly underOtherVoiceEntryHeight: number = 1.5;
+    /** The least space (in units) between the noteheads of both voices for one under a voice that leaves the staff. */
+    private static readonly underLeavingVoiceSpace: number = 2;
     /** The heights of its control points over the line from its start to its end (in units): the least and the most tried. */
     private static readonly underOtherVoiceMinHeight: number = -0.6;
     private static readonly underOtherVoiceMaxHeight: number = 3;
@@ -1413,22 +1416,35 @@ export class GraphicalSlur extends GraphicalCurve {
      * sai, Schirmer, piano m14-16; Enesco, Concertstück, piano m5-6). Nor to a chord with an
      * accidental: the slur ended in it, beside the notehead (Debussy, Le Balcon, piano m2-3). Without room between the noteheads the slur goes around
      * them as before. Of a slur over a system break only the piece to the end note. Same as osmd-dart.
+     *
+     * Also a slur above the lower of two voices from the start, both chords with their stems down, where the upper voice goes on
+     * in the instrument's other staff before the end note (Joachim, Hebräische Melodien Op.9 III, piano m163-164: the bass octaves
+     * G - G# | A under F3 E3, whose voice goes on with D4/D5 in the right hand). Around the two notes it rose steeply through the
+     * upper voice's stem and fell to the end note, which has no other voice over it. Only with two spaces between the noteheads
+     * of the voices: with less the curve is almost straight or doesn't fit, and the same figure looked different from measure to
+     * measure (Schumann, Waldesgespräch, piano m15-24). Of such a slur over a system break also the piece from the start note.
      */
-    private calculateUnderOtherVoiceCurve(slurStartNote: GraphicalNote, slurEndNote: GraphicalNote): boolean {
-        if (this.placement !== PlacementEnum.Above || !slurEndNote || !this.slur.StartNote || this.graceStart || this.graceEnd ||
+    private calculateUnderOtherVoiceCurve(slurStartNote: GraphicalNote, slurEndNote: GraphicalNote, staffLine: StaffLine): boolean {
+        if (this.placement !== PlacementEnum.Above || !this.slur.StartNote || !this.slur.EndNote || this.graceStart || this.graceEnd ||
             this.isCrossStaffPiece || this.isVoltaPiece || this.crossStaffCurve || this.pieceSide !== undefined || this.slur.isCrossed()) {
             return false;
         }
         const startEntry: VoiceEntry = this.slur.StartNote.ParentVoiceEntry;
-        const endEntry: VoiceEntry = slurEndNote.parentVoiceEntry.parentVoiceEntry;
+        const endEntry: VoiceEntry = slurEndNote ? slurEndNote.parentVoiceEntry.parentVoiceEntry : this.slur.EndNote.ParentVoiceEntry;
         const endVoice: Voice = endEntry.ParentVoice;
         const printed: (note: Note) => boolean = note => note.PrintObject && !note.isRest();
-        if (startEntry.IsGrace || endEntry.IsGrace || startEntry.ParentVoice === endVoice || endEntry.StemDirection !== StemDirectionType.Down ||
+        if (startEntry.IsGrace || endEntry.IsGrace || endEntry.StemDirection !== StemDirectionType.Down) {
+            return false;
+        }
+        // the voice over the slur's: the one it leaves, or the one that leaves the staff
+        const leaving: Voice = startEntry.ParentVoice === endVoice ? this.upperVoiceLeavingStaff(slurStartNote, endEntry) : undefined;
+        const upperVoice: Voice = leaving ?? startEntry.ParentVoice;
+        if (upperVoice === endVoice || !leaving && !slurEndNote || !leaving &&
             startEntry.ParentSourceStaffEntry.VoiceEntries.some(entry => entry.ParentVoice === endVoice && entry.Notes.some(printed))) {
             return false;
         }
-        const endVf: any = (slurEndNote as VexFlowGraphicalNote).vfnote?.[0];
-        if (!endVf?.preFormatted || endVf.getMetrics().modLeftPx > 0) {
+        const endVf: any = (slurEndNote as VexFlowGraphicalNote)?.vfnote?.[0];
+        if (slurEndNote && (!endVf?.preFormatted || endVf.getMetrics().modLeftPx > 0)) {
             return false; // (an accidental or a fingering before the end chord)
         }
         // the noteheads of the slur's own line (first the start note's voice, then the end note's) and those over it
@@ -1439,7 +1455,7 @@ export class GraphicalSlur extends GraphicalCurve {
         const last: number = this.staffEntries.length - 1;
         let start: Heads;
         let end: Heads;
-        let changed: boolean = false; // the line has gone on in the end note's voice, under the other one
+        let changed: boolean = !!leaving; // the line has gone on in the end note's voice, under the other one
         for (let index: number = 0; index <= last; index++) {
             let lower: Heads;
             let upper: Heads;
@@ -1455,26 +1471,34 @@ export class GraphicalSlur extends GraphicalCurve {
                 };
                 if (voiceEntry.parentVoiceEntry.ParentVoice === endVoice) {
                     lower = heads;
-                } else if (voiceEntry.parentVoiceEntry.ParentVoice === startEntry.ParentVoice) {
+                } else if (voiceEntry.parentVoiceEntry.ParentVoice === upperVoice) {
                     upper = heads;
                 } else {
                     return false; // (a third voice)
                 }
             }
             if (lower && upper) {
-                if (upper.bottom > lower.top) {
+                if (upper.bottom + (leaving ? GraphicalSlur.underLeavingVoiceSpace - 1e-6 : 0) > lower.top) {
                     return false;
                 }
                 changed ||= index < last;
             }
-            if (index === last) {
-                if (!changed || !lower || !upper) {
+            if (index === last && slurEndNote) {
+                if (!changed || !lower || !upper !== !!leaving) {
                     return false;
                 }
                 end = lower;
-                over.push(upper);
+                if (upper) {
+                    over.push(upper);
+                }
             } else if (index === 0 && slurStartNote) {
-                start = upper;
+                start = leaving ? lower : upper;
+                if (leaving) {
+                    if (!upper) {
+                        return false;
+                    }
+                    over.push(upper);
+                }
             } else if (!changed) {
                 if (upper) {
                     own.push(upper);
@@ -1494,8 +1518,9 @@ export class GraphicalSlur extends GraphicalCurve {
         const headOffset: number = GraphicalSlur.headToHeadYOffset + this.rules.SlurNoteHeadYOffset - 0.5; // over the top of a notehead
         // (to the left of its last notehead, at its top, as in the print: over its middle the curve had to be almost straight to pass
         //   under the upper voice's notehead there)
-        const endX: number = end.left - 0.1;
-        const endY: number = end.top;
+        // (without a notehead over it, over its middle; at the end of the system, as high as over the last notehead there)
+        const endX: number = !end ? staffLine.PositionAndShape.Size.width : leaving ? (end.left + end.right) / 2 : end.left - 0.1;
+        const endY: number = !end ? (own[own.length - 1] ?? start).top - headOffset : leaving ? end.top - headOffset : end.top;
         let startX: number;
         let startY: number;
         if (start) {
@@ -1556,10 +1581,36 @@ export class GraphicalSlur extends GraphicalCurve {
                 this.bezierStartControlPt = new PointF2D(startX + 0.3 * curveWidth, startY + 0.3 * (endY - startY) - best[0]);
                 this.bezierEndControlPt = new PointF2D(startX + 0.7 * curveWidth, startY + 0.7 * (endY - startY) - best[1]);
                 this.bezierEndPt = new PointF2D(endX, endY);
+                if (!slurEndNote) {
+                    this.continuedEndY = endY;
+                }
                 return true;
             }
         }
         return false;
+    }
+
+    /** The other voice over the slur's first chord, both with a stem of their own direction, if that voice's next notes before the
+     *  slur's end or at it are in another staff (see [[calculateUnderOtherVoiceCurve]]). */
+    private upperVoiceLeavingStaff(slurStartNote: GraphicalNote, endEntry: VoiceEntry): Voice {
+        const startEntry: VoiceEntry = this.slur.StartNote.ParentVoiceEntry;
+        if (!slurStartNote || startEntry.StemDirection !== StemDirectionType.Down) {
+            return undefined;
+        }
+        const others: VoiceEntry[] = startEntry.ParentSourceStaffEntry.VoiceEntries.filter(entry => !entry.IsGrace &&
+            entry.ParentVoice !== startEntry.ParentVoice && entry.Notes.some(note => note.PrintObject && !note.isRest()));
+        if (others.length !== 1 || others[0].StemDirection !== StemDirectionType.Up) {
+            return undefined;
+        }
+        const voice: Voice = others[0].ParentVoice;
+        const staff: Staff = startEntry.ParentSourceStaffEntry.ParentStaff;
+        const start: number = startEntry.ParentSourceStaffEntry.AbsoluteTimestamp.RealValue;
+        const end: number = endEntry.ParentSourceStaffEntry.AbsoluteTimestamp.RealValue;
+        return voice.VoiceEntries.some(entry => {
+            const time: number = entry.ParentSourceStaffEntry.AbsoluteTimestamp.RealValue;
+            return time > start && time <= end && !entry.IsGrace && entry.ParentSourceStaffEntry.ParentStaff !== staff &&
+                entry.Notes.some(note => note.PrintObject && !note.isRest());
+        }) ? voice : undefined;
     }
 
     /** Whether the staff entries between the two chords hold only other voices' notes and rests beyond the room of an inner

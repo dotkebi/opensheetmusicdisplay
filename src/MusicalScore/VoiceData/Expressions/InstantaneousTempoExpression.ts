@@ -400,8 +400,9 @@ export class InstantaneousTempoExpression extends AbstractTempoExpression {
     /** relativeTempoFactor() with the comparing words themselves ("più largo" of "più largo sempre"), or, for a text that ends
      *  such a change, what it returns to: the first tempo ("Tempo I°", "1º tempo."), the tempo as after "a tempo" ("In tempo"),
      *  or the tempo before the change when it was a faster one ("calmer": "Più tranquillo") or a slower one ("livelier":
-     *  "Plus animé"). A comparing word of these two has a factor too, for when there is no such change to end; "Tranquillo" has
-     *  none. Same rule as osmd-dart. */
+     *  "Plus animé"). A comparing word of these two has a factor too, for when there is no such change to end, and so has
+     *  "Tranquillo." alone, a calmer section (0.9; Wieniawski, Scherzo-Tarantelle m141, until "Tempo I."). "Animato", "Calmo",
+     *  "Tranquillo e cantabile" and "tranquillo" in lower case have none. Same rule as osmd-dart. */
     public static relativeTempoWord(inputString: string, isTempoPlace: boolean = false): RelativeTempoWord {
         const original: string = (inputString ?? "").split(/[\r\n]+/)[0].replace(/\s+/g, " ").trim()
             .replace(/^var(?:\.|iation)? ?\w+\.? ?[—–-] ?/i, "").replace(/^\[(.*)\]$/, "$1");
@@ -443,7 +444,8 @@ export class InstantaneousTempoExpression extends AbstractTempoExpression {
         if (!match || isAlone && !isTempoAlone) {
             const character: RegExpMatchArray = text.match(new RegExp("^" + degrees + "(?:(piu |plus )(large(?!\\p{L}))|" +
                 "(piu |plus )?(?:(tranquill|calm|sosten|moderat|ruhig|breit)|(animat|agitat|anim[eé])))(?!\\p{L}*nd)\\p{L}*", "u"));
-            const isComparing: boolean = !!character && (!!character[2] || !!character[4] || /(ruhiger|breiter)$/.test(character[0]));
+            const isComparing: boolean = !!character && (!!character[2] || !!character[4] || /(ruhiger|breiter)$/.test(character[0]) ||
+                isCapital && /^tranquillo[\s.,:;]*$/.test(text));
             if (!character || !isCapital && !isComparing) {
                 return undefined;
             }
