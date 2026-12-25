@@ -4,6 +4,7 @@ import { StaffLine } from "../../../../src/MusicalScore/Graphical/StaffLine";
 import { VexFlowOctaveShift } from "../../../../src/MusicalScore/Graphical/VexFlow/VexFlowOctaveShift";
 import { VexFlowVibratoBracket } from "../../../../src/MusicalScore/Graphical/VexFlow/VexFlowVibratoBracket";
 import { TestUtils } from "../../../Util/TestUtils";
+import { VexFlowMusicSheetCalculator } from "../../../../src/MusicalScore/Graphical/VexFlow/VexFlowMusicSheetCalculator";
 import Vex from "vexflow";
 
 /** Measures with a trill with its wavy line under an 8va, on a quarter in front of a grace note. */
@@ -56,7 +57,8 @@ describe("Trill's wavy line under an 8va", () => {
         });
     }
 
-    it("goes over the grace note only without room in front of it", async () => {
+    /** Renders 9 measures at several widths and checks each line; how many go over the grace note, and how many stop before it. */
+    async function countLines(): Promise<{ over: number, inFront: number }> {
         const patch: any = Vex.Flow.VibratoBracket;
         let over: number = 0;
         let inFront: number = 0;
@@ -78,6 +80,25 @@ describe("Trill's wavy line under an 8va", () => {
                 }
             }
         }
-        expect([over, inFront].join(), "over, in front").to.not.match(/^0|,0$/);
+        return { over, inFront };
+    }
+
+    it("stops in front of the grace note, which leaves it the room", async () => {
+        const lines: { over: number, inFront: number } = await countLines();
+        expect(lines.over).to.equal(0);
+        expect(lines.inFront).to.be.greaterThan(0);
+    });
+
+    it("goes over the grace note only without room in front of it", async () => {
+        const calculator: any = VexFlowMusicSheetCalculator;
+        const room: number = calculator.trillLineRoomPx;
+        calculator.trillLineRoomPx = 0; // as in a measure that can't give the line its room
+        try {
+            const lines: { over: number, inFront: number } = await countLines();
+            expect(lines.over).to.be.greaterThan(0);
+            expect(lines.inFront).to.be.greaterThan(0);
+        } finally {
+            calculator.trillLineRoomPx = room;
+        }
     });
 });
