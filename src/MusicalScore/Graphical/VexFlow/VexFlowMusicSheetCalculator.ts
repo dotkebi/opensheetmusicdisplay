@@ -997,6 +997,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
           }
         }
       }
+      this.setTrillLineRooms(measure as VexFlowMeasure);
       // all voices that belong to one stave are collectively added to create a common context in VexFlow.
       formatter.joinVoices(voices);
     }
@@ -1055,6 +1056,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
           e.WavyLineStart.ParentEndMultiExpression === e).length;
         minStaffEntriesWidth = Math.max(minStaffEntriesWidth, trills * 6);
       }
+      minStaffEntriesWidth += (formatter as any).roomShortage(minStaffEntriesWidth * unitInPixels) / unitInPixels;
 
         // TODO this could use some fine-tuning. currently using *1.5 + 1 by default, results in decent spacing.
       // firstMeasure.formatVoices = (w: number) => {
@@ -1197,6 +1199,28 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
 
     // calculateMeasureWidthFromLyrics() will be called from MusicSheetCalculator after this
     return minStaffEntriesWidth;
+  }
+
+  /** The distance (px) from the notehead of a trill with a wavy line of its own to the next note that the line takes: the trill
+   *  mark (20), two waves and a half (20) and the space the line ends in front of the note (5, VexFlowPatch vibratobracket.js
+   *  stopBeforeNextNoteX()). As osmd-dart's _trillLineRoomPx. */
+  private static readonly trillLineRoomPx: number = 45;
+
+  /** Asks the formatter for the room that the wavy lines of the measure's trills need after their notes (VexFlowPatch
+   *  formatter.js makeRoomAfterNotes()): a narrow measure's Nachschlag stood right after the trill mark, and the line was left
+   *  out (Bruch, Kol Nidrei, cello m46). */
+  private setTrillLineRooms(measure: VexFlowMeasure): void {
+    const expressions: MultiExpression[] = measure.parentSourceMeasure?.StaffLinkedExpressions[measure.ParentStaff.idInMusicSheet] ?? [];
+    for (const expression of expressions) {
+      const line: WavyLine = expression.WavyLineStart;
+      if (!line || line.IsBracket || line.ParentEndMultiExpression !== expression) { continue; }
+      for (const gve of measure.findGraphicalStaffEntryFromTimestamp(expression.Timestamp)?.graphicalVoiceEntries ?? []) {
+        const note: any = (gve as VexFlowVoiceEntry).vfStaveNote;
+        if (note && gve.parentVoiceEntry.OrnamentContainer?.GetOrnament === OrnamentEnum.Trill) {
+          note.osmdRoomAfter = VexFlowMusicSheetCalculator.trillLineRoomPx;
+        }
+      }
+    }
   }
 
   /**

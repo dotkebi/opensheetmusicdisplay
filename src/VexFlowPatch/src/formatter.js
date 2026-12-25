@@ -556,6 +556,7 @@ export class Formatter {
     });
 
     if (remainingX < 0) this.keepLastNoteBeforeBarline(contextList, contextMap, justifyWidth);
+    this.makeRoomAfterNotes(contextList, contextMap, justifyWidth);
 
     // Just one context. Done formatting.
     if (contextList.length === 1) return;
@@ -563,6 +564,83 @@ export class Formatter {
     this.justifyWidth = justifyWidth;
     this.lossHistory = [];
     this.evaluate();
+  }
+
+  // VexFlowPatch: the notes of a voice with a room asked for after them (note.osmdRoomAfter, px from the note's x to the ink of
+  //   the next note of its voice: the wavy line of a trill), as the contexts `a` and `b` of the two and the distance they need.
+  roomsAfterNotes(contexts) {
+    const rooms = [];
+    this.voices.forEach(voice => {
+      const notes = voice.getTickables();
+      notes.forEach((note, i) => {
+        const next = notes[i + 1];
+        if (!note.osmdRoomAfter || !next) return;
+        const a = contexts.indexOf(note.getTickContext());
+        const b = contexts.indexOf(next.getTickContext());
+        if (a < 0 || b <= a) return;
+        const metrics = next.getMetrics();
+        rooms.push({ a, b, room: note.osmdRoomAfter + metrics.modLeftPx + metrics.extraLeftPx });
+      });
+    });
+    return rooms;
+  }
+
+  // VexFlowPatch: how much too narrow `justifyWidth` is for the rooms asked for after notes (roomsAfterNotes()), the leftover
+  //   width shared out per tick as in preFormat().
+  roomShortage(justifyWidth) {
+    if (!this.voices.some(voice => voice.getTickables().some(note => note.osmdRoomAfter))) return 0;
+    const { list, map, resolutionMultiplier } = this.tickContexts;
+    const contexts = list.map(tick => map[tick]);
+    const widths = contexts.map(context => context.getWidth());
+    const remaining = justifyWidth - widths.reduce((sum, width) => sum + width, 0);
+    const perTick = remaining / ((this.totalTicks.value() || 1) * resolutionMultiplier);
+    return this.roomsAfterNotes(contexts).reduce((shortage, { a, b, room }) => {
+      let distance = (list[b] - list[a]) * perTick - contexts[a].getMetrics().extraLeftPx + contexts[b].getMetrics().extraLeftPx;
+      for (let i = a; i < b; i++) distance += widths[i];
+      return shortage + Math.max(0, room - distance);
+    }, 0);
+  }
+
+  // VexFlowPatch: makes the rooms asked for after notes (roomsAfterNotes()) that the justification leaves too narrow. A
+  //   Nachschlag has no ticks and gets no share of the leftover width: in a narrow measure it stood right after its trill, and
+  //   the trill's wavy line was left out (Bruch, Kol Nidrei, cello m46). The room comes from the end of the measure and from its
+  //   other spaces, each in proportion to what it has over a head's width; if they can't give all of it, it gets what there is.
+  makeRoomAfterNotes(contextList, contextMap, justifyWidth) {
+    const contexts = contextList.map(tick => contextMap[tick]);
+    const x = contexts.map(context => context.getX());
+    const rooms = this.roomsAfterNotes(contexts).filter(({ a, b, room }) => x[b] - x[a] < room);
+    if (rooms.length === 0) return;
+    const last = contexts.length - 1;
+    const lastX = Math.max(x[last], justifyWidth - 5 - contexts[last].getMetrics().notePx);
+    const least = contexts.map((context, i) => i === 0 ? 0 : Math.min(x[i] - x[i - 1],
+      contexts[i - 1].getMetrics().notePx + context.getMetrics().extraLeftPx + 4));
+    // the places with the given part of the rooms made and of the other spaces kept
+    const place = (made, kept) => {
+      const places = [x[0]];
+      for (let i = 1; i <= last; i++) {
+        places.push(places[i - 1] + least[i] + (x[i] - x[i - 1] - least[i]) * kept);
+        rooms.forEach(({ a, b, room }) => {
+          if (b === i) places[i] = Math.max(places[i], places[a] + (x[b] - x[a]) + (room - (x[b] - x[a])) * made);
+        });
+      }
+      return places;
+    };
+    const greatest = (places) => {
+      if (places(1)[last] <= lastX) return 1;
+      let fits = 0;
+      let tooMuch = 1;
+      for (let step = 0; step < 12; step++) {
+        const middle = (fits + tooMuch) / 2;
+        if (places(middle)[last] > lastX) tooMuch = middle; else fits = middle;
+      }
+      return fits;
+    };
+    const made = greatest(part => place(part, 0));
+    const places = place(made, greatest(part => place(made, part)));
+    contexts.forEach((context, i) => context.setX(places[i]));
+    contexts.forEach(context => context.getCenterAlignedTickables().forEach(tickable => { // eslint-disable-line
+      tickable.center_x_shift = justifyWidth / 2 - context.getX();
+    }));
   }
 
   // VexFlowPatch: in an overfull measure each tick keeps clear of the head before it (preFormat()), which moves the ticks after
