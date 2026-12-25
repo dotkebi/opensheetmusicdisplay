@@ -1,4 +1,5 @@
 import {AbstractTempoExpression} from "./AbstractTempoExpression";
+import {ContinuousTempoExpression} from "./ContinuousExpressions/ContinuousTempoExpression";
 import {PlacementEnum} from "./AbstractExpression";
 import {Fraction} from "../../../Common/DataObjects/Fraction";
 import {MultiTempoExpression} from "./MultiTempoExpression";
@@ -387,7 +388,9 @@ export class InstantaneousTempoExpression extends AbstractTempoExpression {
      *  Such a word is no tempo of its own: "più largo" isn't Largo. A lone "Meno", "Poco più" or "Schneller" only with a capital
      *  letter: "meno f", "poco più f", and "schneller" is also the end of a "nach und nach schneller" written over several measures.
      *  In lower case "un poco meno", and "meno" when isTempoPlace (above the staff, where no dynamic is written).
-     *  Undefined for other texts, for gradual changes ("poco a poco più mosso", "sempre più", "nach und nach schneller"),
+     *  A word that gets faster little by little has the share of its comparing word, reached at the next tempo indication:
+     *  "poco a poco animato" 1.1, "sempre più vivo" and "nach und nach schneller" 1.15 (see RelativeTempoWord.isGradual).
+     *  Undefined for other texts, for words that get slower little by little ("poco a poco più lento", "immer ruhiger"),
      *  comparisons with something else than the tempo in force ("più lento che la prima volta") and a text that gives the
      *  tempo itself ("Più mosso (Moderato come primo)", "Più lento, quarter = 84"). Same rule as osmd-dart. */
     public static relativeTempoFactor(inputString: string, isTempoPlace: boolean = false): number {
@@ -414,6 +417,16 @@ export class InstantaneousTempoExpression extends AbstractTempoExpression {
         }
         if (/[(=]|(^|[^\p{L}])(che|que|als|than|werden|werdend)(?!\p{L})|(\p{L}+er) und (immer |noch )?\3/u.test(text)) {
             return undefined;
+        }
+        // "poco a poco animato", "sempre più vivo", "nach und nach schneller", "animato poco a poco"
+        const gradual: string = (
+            text.match(/^(?:(?:a )?poco a poco|peu [àa] peu|nach und nach|sempre(?= (?:(?:un )?poco )?piu )|immer) (.+)$/) ??
+            text.match(/^(.+?),? (?:(?:a )?poco a poco|peu [àa] peu|nach und nach)[\s.]*$/))?.[1];
+        if (gradual) {
+            // (a capital letter: "schneller" alone counts here, see relativeTempoFactor())
+            const step: RelativeTempoWord = InstantaneousTempoExpression.relativeTempoWord(gradual[0].toUpperCase() + gradual.slice(1));
+            return step?.returnsTo === "livelier" || !step?.returnsTo && step?.factor > 1 ?
+                { factor: step.factor ?? 1.1, returnsTo: step.returnsTo, word: text, isGradual: true } : undefined;
         }
         const degrees: string = "((?:(?:un|poco|po'|pochettino|pochissimo|ancora|molto|assai|peu|encore|beaucoup|bien|etwas|ein|wenig|noch|viel|" +
             "a little|a bit|much) )*)";
@@ -541,6 +554,13 @@ export class InstantaneousTempoExpression extends AbstractTempoExpression {
     }
     public getAbsoluteFloatTimestamp(): number {
         return Fraction.plus(this.ParentMultiTempoExpression.SourceMeasureParent.AbsoluteTimestamp, this.ParentMultiTempoExpression.Timestamp).RealValue;
+    }
+    /** Whether this only asks for freedom within the tempo in force: "rubato", "poco rubato". Not "Allegro rubato", which
+     *  gives a tempo, nor "rit. e rubato", which changes it. Same rule as osmd-dart.
+     */
+    public isRubato(): boolean {
+        return (this.TempoType === TempoType.change && this.ChangeSubType === ChangeSubType.none || this.TempoType === TempoType.addon) &&
+            /(^|[^\p{L}])rubato(?!\p{L})/iu.test(this.label) && !ContinuousTempoExpression.isGradualTempoChange(this.label);
     }
     /** Whether this changes the tempo in force for a while rather than giving a tempo of its own, so that "a tempo"
      *  returns to the tempo before it: a change word like rit. or accel., a word with only add-ons like poco rit.,
@@ -766,4 +786,6 @@ export interface RelativeTempoWord {
     factor?: number;
     word?: string;
     returnsTo?: "first" | "before" | "calmer" | "livelier";
+    /** Whether the tempo is reached little by little ("poco a poco animato", "sempre più vivo"), at the next tempo indication. */
+    isGradual?: boolean;
 }

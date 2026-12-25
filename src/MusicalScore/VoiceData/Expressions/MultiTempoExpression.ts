@@ -24,6 +24,9 @@ export class MultiTempoExpression {
     public PlaybackTimestamp: Fraction;
     /** Explicit sound tempo in quarter notes per minute, which may differ from the printed mark. */
     public PlaybackTempoInBpm: number;
+    /** Whether PlaybackTempoInBpm is reached little by little until the next tempo indication ("poco a poco animato",
+     *  "sempre più vivo", see RelativeTempoWord.isGradual). OSMD's own cursor changes to it at once. */
+    public IsGradualTempoChange: boolean = false;
 
     public get Timestamp(): Fraction {
         return this.timestamp;
