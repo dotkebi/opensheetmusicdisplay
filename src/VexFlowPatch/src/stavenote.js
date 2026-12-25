@@ -29,7 +29,10 @@ const isInnerNoteIndex = (note, index) =>
 
 // Helper methods for rest positioning in ModifierContext.
 function shiftRestVertical(rest, note, dir) {
-  if (rest.note.shiftRestVerticalDisabled) {
+  // VexFlowPatch (OSMD): nor a rest the MusicXML puts on a line (display-step), towards the note of the other voice it was
+  //   written clear of: each format of the measure moved it a line further, onto that note (Rachmaninoff, Cello Sonata
+  //   Op.19 IV piano m120, m122: the left hand's quarter rest at A3, over the stem of G#1-G#2, on the G#2).
+  if (rest.note.shiftRestVerticalDisabled || (rest.note.osmdExplicitRest && (rest.line - note.line) * dir < 0)) {
     return;
   }
   const delta = (note.isrest ? 0.0 : 1.0) * dir;
@@ -42,6 +45,9 @@ function shiftRestVertical(rest, note, dir) {
 
 // Called from formatNotes :: center a rest between two notes
 function centerRest(rest, noteU, noteL) {
+  if (rest.note.osmdExplicitRest) {
+    return;
+  }
   const delta = rest.line - Vex.MidLine(noteU.minLine, noteL.maxLine);
   rest.note.setKeyLine(0, rest.note.getKeyLine(0) - delta);
   rest.line -= delta;
@@ -123,21 +129,30 @@ function rhythmsApart(a, b) {
 //   stem's way, 0 if there is none. In one column, the stem ran through the head: a half D4 between the B3 and the G4 of a
 //   whole note chord read as a half note chord D4-G4 (Schumann, Die beiden Grenadiere, piano m34, m78; the edition has the
 //   stem right after the whole note's head, as here). A whole note only below the stemmed note's keys stays in its column.
+//   A stem-down note among whole heads, some above it and some in its stem's way, goes right of them too, its stem on the left
+//   of its head and all (Rachmaninoff, Cello Sonata Op.19 I piano m72, m233: the first of the triplets, B flat 4, stem down, among the whole
+//   notes C4-D4-F sharp 4-D5).
 //   Not for a second or a unison, which are staggered by a head's width. Same rule as osmd-dart (vexflow-dart
 //   StaveNote._clearOfWholeHeads()).
 function clearOfWholeHeads(stemmed, whole) {
   const isWhole = props => /^(w|1)$/.test(props.note.duration);
   if (isWhole(stemmed) || !isWhole(whole) || stemmed.isrest || whole.isrest || !stemmed.note.hasStem() ||
-    stemmed.stemDirection !== 1 || stemmed.note.voice === whole.note.voice ||
-    stemmed.note.osmdInvisible || whole.note.osmdInvisible || stemmed.note.getStemStyle()?.strokeStyle === "#00000000") {
+    stemmed.note.voice === whole.note.voice || stemmed.note.osmdInvisible || whole.note.osmdInvisible ||
+    stemmed.note.getStemStyle()?.strokeStyle === "#00000000") {
     return 0;
   }
   const lines = stemmed.note.getKeyProps().map(key => key.line);
   const wholeLines = whole.note.getKeyProps().map(key => key.line);
   if (lines.some(line => wholeLines.some(wholeLine => Math.abs(line - wholeLine) < 1))) return 0;
-  const tip = Math.max(...lines) + stemmed.note.getStemLength() / 10;
-  if (!wholeLines.some(line => line > Math.min(...lines) && line - 0.5 < tip)) return 0;
   const dotRoom = whole.note.dots > 0 ? whole.note.dots * 6 + 2 : 0;
+  const stemLength = stemmed.note.getStemLength() / 10;
+  if (stemmed.stemDirection !== 1) {
+    const highest = Math.max(...lines);
+    const tip = Math.min(...lines) - stemLength;
+    return wholeLines.some(line => line > highest) && wholeLines.some(line => line < highest && line + 0.5 > tip) ? whole.voice_shift + 3 + dotRoom : 0;
+  }
+  const tip = Math.max(...lines) + stemLength;
+  if (!wholeLines.some(line => line > Math.min(...lines) && line - 0.5 < tip)) return 0;
   return Math.max(0, whole.voice_shift - stemmed.note.getGlyphWidth()) + 3 + dotRoom;
 }
 
@@ -280,11 +295,19 @@ function osmdSeparateRests(notes) {
   }
 }
 
+// VexFlowPatch (OSMD): a chord two and a half spaces tall or more, without a flag: its stem shows along its heads.
+function osmdTallChord(note) {
+  const lines = note.getKeyProps().map(props => props.line);
+  return Math.max(...lines) - Math.min(...lines) >= 2.5 && !note.hasFlag();
+}
+
 // VexFlowPatch (OSMD): the stem of a note whose end comes near or into another voice's rest that the MusicXML puts on a line
 //   (display-step) beyond it is shortened until they are OSMD_REST_MARGIN apart: such a rest keeps its line (the others move
 //   away from the stems, osmdPlaceRests()), and the tail of the rest and the stem read as one line (Beethoven, Romance Op.50,
 //   solo violin m89: the solo's 16th rest at G5 over the cue part's F4). Only as far as a stem of two and a half spaces (of the
-//   note's size) is left, else it stays as it is; not a beamed note's. Same as osmd-dart (VoiceUnisonFormatter).
+//   note's size) is left, else it stays as it is; not a beamed note's. A chord as tall as that without a flag, whose stem
+//   shows along its heads, needs one space beyond them (Rachmaninoff, Cello Sonata Op.19 I piano m184, m188). Same as
+//   osmd-dart (VoiceUnisonFormatter).
 function osmdShortenStemsAtRests(notes) {
   for (const note of notes) {
     if (note.isRest() || note.osmdInvisible || !note.hasStem() || !note.stem || note.beam || note.stemExtensionOverride != null) continue;
@@ -302,7 +325,7 @@ function osmdShortenStemsAtRests(notes) {
       room = Math.min(room, beyond - near - OSMD_REST_MARGIN);
     }
     const scale = note.getStaveNoteScale?.() ?? 1;
-    if (room >= length || room < 2.5 * scale) continue;
+    if (room >= length || room < (osmdTallChord(note) ? 1 : 2.5) * scale) continue;
     // (a GraceNote scales the length it is given)
     note.setStemLength(room * 10 / scale);
     note.stem.setExtension(note.getStemExtension());
@@ -708,7 +731,9 @@ export class StaveNote extends StemmableNote {
           stemDelta = Math.abs(noteU.line - (noteL.maxLine + 0.5));
           stemDelta = Math.max(stemDelta, noteU.stemMin);
           noteU.minLine = noteU.line - stemDelta;
-          noteU.note.setStemLength(stemDelta * 10);
+          // VexFlowPatch: not at a rest the MusicXML puts on a line: osmdShortenStemsAtRests() makes room at that one
+          if (!(noteL.isrest && noteL.note.osmdExplicitRest && osmdTallChord(noteU.note)))
+            noteU.note.setStemLength(stemDelta * 10);
         }
       }
       if (noteU.minLine <= noteL.maxLine + lineSpacing) {

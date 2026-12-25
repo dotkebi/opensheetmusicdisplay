@@ -56,8 +56,8 @@ describe("Room in narrow measures", () => {
         }
     });
 
-    it("makes the last measure of a system as wide as its words", async () => {
-        const text: string = "Con sentimento";
+    // (tempo words too: Rachmaninoff, Cello Sonata Op. 19 II m33 "Un poco meno mosso.")
+    it.each(["Con sentimento", "Un poco meno mosso."])("makes the last measure of a system as wide as its words (%s)", async (text) => {
         const busy: string = chordOf().repeat(4);
         let checked: number = 0;
         // every width at which the measure with the words ends the first system
@@ -68,16 +68,16 @@ describe("Room in narrow measures", () => {
             if (staffLine.Measures.length !== 3) {
                 continue;
             }
-            // no room for the words: the other measures keep their minimum width
+            // no room for the words: the other measures keep nine tenths of their minimum width
             const fixed: number = staffLine.Measures.slice(0, 2).reduce((sum, m) =>
-                sum + m.beginInstructionsWidth + m.minimumStaffEntriesWidth + m.endInstructionsWidth, 0);
+                sum + m.beginInstructionsWidth + 0.9 * m.minimumStaffEntriesWidth + m.endInstructionsWidth, 0);
             if (staffLine.PositionAndShape.Size.width - fixed <
                 osmd.GraphicSheet.GetCalculator.lastMeasureWordsWidth([staffLine.Measures[2]]) + 0.1) {
                 continue;
             }
             checked++;
             const label: BoundingBox = (staffLine.AbstractExpressions.find((e: AbstractGraphicalExpression) =>
-                e instanceof GraphicalUnknownExpression && e.Label.Label.text === text) as GraphicalUnknownExpression).Label.PositionAndShape;
+                (e as GraphicalUnknownExpression).Label?.Label?.text === text) as GraphicalUnknownExpression).Label.PositionAndShape;
             const last: BoundingBox = staffLine.Measures[2].PositionAndShape;
             const end: number = last.RelativePosition.x + last.Size.width;
             expect(label.RelativePosition.x + label.BorderLeft, `width ${width}`).to.be.at.least(last.RelativePosition.x - 0.01);
@@ -85,7 +85,7 @@ describe("Room in narrow measures", () => {
             expect(end, "the system keeps its width").to.be.closeTo(staffLine.PositionAndShape.Size.width, 0.01);
             for (const other of staffLine.Measures.slice(0, 2) as GraphicalMeasure[]) {
                 expect(other.PositionAndShape.Size.width).to.be.at.least(
-                    other.beginInstructionsWidth + other.minimumStaffEntriesWidth + other.endInstructionsWidth - 0.01);
+                    other.beginInstructionsWidth + 0.9 * other.minimumStaffEntriesWidth + other.endInstructionsWidth - 0.01);
             }
         }
         expect(checked).to.be.greaterThan(0);

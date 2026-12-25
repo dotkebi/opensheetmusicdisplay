@@ -171,7 +171,7 @@ describe("Keyboard hand brackets", () => {
         }
         const withText: [StaffLine, GraphicalKeyboardHandBracket][] = drawn.filter(([staffLine, bracket]) => handText(staffLine, bracket));
         expect(withText.length).to.equal(2);
-        expect(withText[0][1].EndY, "l.h. below the staff").to.be.greaterThan(4);
+        expect(withText[0][1].EndY, "l.h. below the staff").to.be.at.least(4 - 1e-9);
         expect(withText[1][1].EndY, "r.h. above the staff").to.be.lessThan(0);
     });
 

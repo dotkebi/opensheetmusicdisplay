@@ -1459,7 +1459,8 @@ export class MusicSystemBuilder {
     /** The scaling factors of the system's last measure and of its other measures, instead of `scalingFactor` for all, that make
      *  the last measure as wide as its words (lastMeasureWordsWidth()), from its barline: not from its first note, that took room
      *  from the words of the other measures. The system keeps its width. Undefined where the words fit already, or where the
-     *  other measures would get narrower than their minimum width. Same as osmd-dart. */
+     *  other measures would get narrower than nine tenths of their minimum width: a dense system keeps little more than that width
+     *  (Rachmaninoff, Cello Sonata Op.19 I, cello m78, 0.94), and its notes stay apart in that room. Same as osmd-dart. */
     protected lastMeasureScaleForWords(scalingFactor: number): { last: number, others: number } | undefined {
         const staffLines: StaffLine[] = this.currentSystemParams.currentSystem.StaffLines;
         if (!this.lastMeasureWordsWidth || staffLines.length === 0 || staffLines.some((line: StaffLine) =>
@@ -1479,7 +1480,7 @@ export class MusicSystemBuilder {
             return undefined;
         }
         const others: number = (systemVarWidth * scalingFactor - needed) / othersWidth;
-        return others < 1 ? undefined : { last: needed / last.minimumStaffEntriesWidth, others };
+        return others < 0.9 ? undefined : { last: needed / last.minimumStaffEntriesWidth, others };
     }
 
     /** The scaling factors of the system's first measure and of its other measures, except the `last` if given (which has its own),

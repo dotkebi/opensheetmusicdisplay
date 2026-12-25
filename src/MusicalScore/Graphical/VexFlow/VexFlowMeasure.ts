@@ -45,7 +45,7 @@ import { GraphicalTie } from "../GraphicalTie";
 import { Note, TremoloBetweenNotes } from "../../VoiceData/Note";
 import { Tie } from "../../VoiceData/Tie";
 import { TabNote } from "../../VoiceData/TabNote";
-import { placeRestsAmongVoices, undoRestsAmongVoices } from "./RestsAmongVoices";
+import { clearPositionedRestsOfArticulations, placeRestsAmongVoices, undoRestsAmongVoices } from "./RestsAmongVoices";
 import { CrossStaffBeam } from "./CrossStaffBeam";
 import { CrossStaffChord } from "./CrossStaffChord";
 import { CrossStaffCurve } from "./CrossStaffCurve";
@@ -1459,6 +1459,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
         this.moveCenteredRestsClearOfSlurs();
         this.clearRestsOfCueNotes();
         placeRestsAmongVoices(this.staffEntries, this.stave);
+        clearPositionedRestsOfArticulations(this.staffEntries, this.stave);
         this.alignRestsInARow();
         this.alignTremoloPairStems();
         // Draw all voices
@@ -2191,6 +2192,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
             this.moveCenteredRestsClearOfSlurs();
             this.clearRestsOfCueNotes();
             placeRestsAmongVoices(this.staffEntries, this.stave);
+            clearPositionedRestsOfArticulations(this.staffEntries, this.stave);
             this.alignRestsInARow();
             this.alignTremoloPairStems();
             this.refreshCrossStaffBeamNoteYs();

@@ -421,6 +421,17 @@ export class Articulation extends Modifier {
       articulation.note !== this.note && isStaveNote(articulation.note));
   }
 
+  // VexFlowPatch: whether this is a staccato or tenuto on the head side of its note, whose head is beside the heads of the
+  //   other articulation's note and has none of them on this side of it in its own column
+  standsBesideNoteOf(other) {
+    const { note, position } = this;
+    if (!this.articulation.between_lines || !isStaveNote(note) || !note.hasStem() ||
+      (position === ABOVE) === (note.getStemDirection() === Stem.UP)) return false;
+    const [begin, end] = [note.getNoteHeadBeginX(), note.getNoteHeadEndX()];
+    const [otherBegin, otherEnd] = [other.note.getNoteHeadBeginX(), other.note.getNoteHeadEndX()];
+    return Math.min(end, otherEnd) - Math.max(begin, otherBegin) < (end - begin) * 0.4;
+  }
+
   // VexFlowPatch: the y from which the text line of this articulation is counted (see draw()): its note's stem tip or head
   //   with a distance, or, for an articulation that is moved out of the staff, the line it's moved to less its text line
   getTextLineBaseY() {
@@ -674,7 +685,11 @@ export class Articulation extends Modifier {
     //   e.g. the fermata of a stem-down note, on text line 2, was drawn below the fermata on text line 0 above the stem of the
     //   stem-up note of another voice a second above, over it and that stem, and the fermatas of two whole notes low in the
     //   staff were both moved out of it to the same line.
+    //   Not a staccato or tenuto at a head beside the other note (the two voices' heads don't lie over each other): it stays at
+    //   its own head, as printed and as the app draws it (Rachmaninoff, Cello Sonata Op.19 I piano m46, m48: the tenuto of
+    //   A5, left of F#5-F#6, went up beside the one over the stem of the octave).
     for (const other of this.getOtherArticulationsOnSameSide()) {
+      if (this.standsBesideNoteOf(other)) continue;
       // a note's ys follow the stave only when its voice draws it (see Ornament.getRenderXY())
       other.note.setStave(other.note.getStave());
       y = position === ABOVE

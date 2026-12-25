@@ -6238,10 +6238,13 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         raiseOver(new Set());
       }
       const clearance: number = GraphicalSlur.ornamentClearance;
+      // (a mark right beside the number touches it too: the > of a quarter and the 3 after it read as one sign, Rachmaninoff,
+      //   Cello Sonata Op. 19 IV, cello m166)
+      const side: number = VexFlowMeasure.TupletNumberSideClearance;
       for (let pass: number = 0; pass < 3; pass++) {
         let more: number = 0;
         for (const mark of raisedMarks) {
-          if (mark.right > ink.left && mark.left < ink.right &&
+          if (mark.right + side > ink.left && mark.left - side < ink.right &&
               mark.top < ink.bottom - raise + clearance && mark.bottom > ink.top - raise - clearance) {
             more = Math.max(more, ink.bottom - raise + clearance - mark.top);
           }
@@ -6278,6 +6281,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     let raise: number = largest.amount;
     const trace: number[] = largest.trace.slice();
     const clearance: number = GraphicalSlur.ornamentClearance;
+    const side: number = VexFlowMeasure.TupletNumberSideClearance;
     for (let pass: number = 0; pass < 3; pass++) {
       let more: number = 0;
       for (const ink of inks) {
@@ -6285,7 +6289,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
           { left: ink.left, right: ink.right, top: ink.top - raise, bottom: ink.bottom - raise };
         more = Math.max(more, VexFlowMusicSheetCalculator.raiseOverSlursAbove(box, staffLine, 0));
         for (const mark of raisedMarks) {
-          if (mark.right > box.left && mark.left < box.right &&
+          if (mark.right + side > box.left && mark.left - side < box.right &&
               mark.top < box.bottom + clearance && mark.bottom > box.top - clearance) {
             more = Math.max(more, box.bottom + clearance - mark.top);
           }

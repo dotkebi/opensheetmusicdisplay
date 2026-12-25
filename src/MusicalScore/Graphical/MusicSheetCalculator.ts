@@ -43,6 +43,7 @@ import { GraphicalLabel } from "./GraphicalLabel";
 import { TextAlignmentEnum } from "../../Common/Enums/TextAlignment";
 import { VerticalGraphicalStaffEntryContainer } from "./VerticalGraphicalStaffEntryContainer";
 import { KeyInstruction } from "../VoiceData/Instructions/KeyInstruction";
+import { RhythmInstruction } from "../VoiceData/Instructions/RhythmInstruction";
 import { AbstractNotationInstruction } from "../VoiceData/Instructions/AbstractNotationInstruction";
 import { TechnicalInstruction, TechnicalInstructionType } from "../VoiceData/Instructions/TechnicalInstruction";
 import { Pitch } from "../../Common/DataObjects/Pitch";
@@ -1985,6 +1986,21 @@ export abstract class MusicSheetCalculator {
                 }
             }
         }
+        // the tempo words too, which are drawn by the same rule (Rachmaninoff, Cello Sonata Op.19 II m33 "Un poco meno mosso.": over
+        //   the measure before it at the end of a system)
+        for (const multiTempoExpression of measures[0]?.parentSourceMeasure?.TempoExpressions ?? []) {
+            for (const entry of multiTempoExpression.EntriesList) {
+                const expression: AbstractTempoExpression = entry.Expression;
+                if (!entry.label?.trim() ||
+                    expression instanceof InstantaneousTempoExpression && (expression.isMetronomeMark || !expression.printObject)) {
+                    continue;
+                }
+                const box: BoundingBox = this.wordsLabelBox(entry.label, expression.fontStyle ?? multiTempoExpression.getFontstyleOfFirstEntry(),
+                                                            PlacementEnum.Above, this.rules.UnknownTextHeight);
+                width = Math.max(width, box.BorderMarginRight * MusicSheetCalculator.labelMarginFactor + this.rules.MeasureRightMargin -
+                    box.BorderLeft);
+            }
+        }
         return width;
     }
 
@@ -2014,7 +2030,14 @@ export abstract class MusicSheetCalculator {
     private keepWordsBeforeStrongBarline(measure: GraphicalMeasure, staffLine: StaffLine, x: number, timestamp: Fraction,
                                          text: string, fontStyle: FontStyles, placement: PlacementEnum, fontHeight: number): number {
         const measureX: number = measure.PositionAndShape.RelativePosition.x;
-        const start: number = measureX + measure.beginInstructionsWidth;
+        // (the room after a time signature ends to the right of the first note's left edge: words there start at the note, not
+        //   after it, as if at the next one; Rachmaninoff, Cello Sonata Op.19 II m1, m69: the pizz. over the first eighth)
+        const firstNote: GraphicalStaffEntry = measure.staffEntries.find(
+            entry => entry.graphicalVoiceEntries.some(gve => gve.notes.length > 0 && !gve.parentVoiceEntry.IsGrace));
+        const timeSignature: boolean = measure.parentSourceMeasure.FirstInstructionsStaffEntries[measure.ParentStaff.idInMusicSheet]
+            ?.Instructions.some(instruction => instruction instanceof RhythmInstruction);
+        const start: number = measureX + (timeSignature && firstNote ?
+            Math.min(measure.beginInstructionsWidth, firstNote.PositionAndShape.RelativePosition.x - 0.6) : measure.beginInstructionsWidth);
         const [left, right] = this.wordsLabelExtent(text, fontStyle, placement, fontHeight);
         const style: SystemLinesEnum = MusicSheetCalculator.endingBarline(measure.parentSourceMeasure);
         const strongBarline: boolean = MusicSheetCalculator.isStrongBarline(style);
