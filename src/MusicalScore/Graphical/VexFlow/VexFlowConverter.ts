@@ -1482,6 +1482,9 @@ export class VexFlowConverter {
         // the harmonic signs drawn as labels among the fingerings
         const harmonicLabels: OtherTechnical[] = VexFlowHarmonicGlyph.outsideFingerings(
             gNote.sourceNote.ParentVoiceEntry, gNote.parentVoiceEntry.parentStaffEntry.parentMeasure, rules);
+        // the first bowing on each side: further ones stand beside it (VexFlowPatch articulation.js, drawRow())
+        const firstBowings: Map<number, { vfArt: VF.Articulation, placed: boolean }> =
+            new Map<number, { vfArt: VF.Articulation, placed: boolean }>();
         for (const articulation of gNote.sourceNote.ParentVoiceEntry.Articulations) {
             if (articulation.printObject === false) {
                 continue; // of a <notations print-object="no">: played only
@@ -1685,7 +1688,7 @@ export class VexFlowConverter {
                     // an accent or a marcato goes beyond a slur on its side (VexFlowMusicSheetCalculator.layoutFermatasOverSlurs())
                     (vfArt as any).goesOutsideSlurs = true;
                 }
-                // "(𝄐)": an optional fermata, drawn by the patched VexFlow articulation
+                // "(𝄐)", "(,)": an optional fermata, an editorial breath mark, drawn by the patched VexFlow articulation
                 (vfArt as any).parentheses = articulation.parentheses;
                 const markEntry: VexFlowVoiceEntry = markNote.parentVoiceEntry as VexFlowVoiceEntry;
                 const markVfNote: any = markNote === gNote ? vfnote : markEntry.vfStaveNote;
@@ -1696,6 +1699,17 @@ export class VexFlowConverter {
                 }
                 if (articulationEnum === ArticulationEnum.fermata || articulationEnum === ArticulationEnum.invertedfermata) {
                     VexFlowConverter.stackOutsideOrnament(vfArt, markNote);
+                }
+                if (articulation.isBowing) {
+                    const first: { vfArt: VF.Articulation, placed: boolean } = firstBowings.get(vfArtPosition);
+                    if (first) {
+                        (first.vfArt as any).addToRow(vfArt);
+                        if (first.placed) { // (beyond an ornament only where the XML places it)
+                            VexFlowConverter.stackOutsideOrnament(first.vfArt, markNote);
+                        }
+                    } else {
+                        firstBowings.set(vfArtPosition, { vfArt, placed: articulation.placementXml !== undefined });
+                    }
                 }
             }
         }

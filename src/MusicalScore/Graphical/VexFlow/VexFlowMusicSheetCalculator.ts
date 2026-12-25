@@ -4453,6 +4453,16 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         //A decent enough approximation. Better than recalculating via Canvas or SVG sampling
         parentStaffline.SkyBottomLineCalculator.updateSkyLineInRange(trillStartX, trillEndX,
           raisedMarkBottom - (trillBottom - trillTop) - inkOverGlyph);
+        // Over a row of bowings (articulation.js drawRow()) the mark is a text line lower than over them stacked, and the line
+        //   can take it up again (over the termination of the trill: Stamitz, Viola Concerto in D, Op. 1 m267): the fingering
+        //   over the mark goes up with it. As in osmd-dart.
+        const startNote: any = vfVibratoBracket.startNote;
+        if (startNote.getModifiers().some((modifier: any) => modifier.rowFollowers?.length > 0)) {
+          const ink: { left: number, right: number, top: number, bottom: number } =
+            { left: trillStartX, right: trillEndX, top: trillTop - inkOverGlyph, bottom: trillBottom };
+          this.moveFingeringsWithMark(startVfVoiceEntry.parentStaffEntry.parentMeasure as VexFlowMeasure, parentStaffline, startNote,
+                                      ink, trillBottom - raisedMarkBottom, true);
+        }
       }
     } else {
       wavyCentre = centreAtMark;

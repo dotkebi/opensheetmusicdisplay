@@ -161,7 +161,8 @@ function clearOfWholeHeads(stemmed, whole) {
 function carriesSymbols(note) {
   return note.getModifiers().some(modifier => {
     const category = modifier.getCategory();
-    return category === 'articulations' || category === 'stackedarticulations' || category === 'ornaments';
+    return category === 'articulations' || category === 'stackedarticulations' ||
+      category === 'rowarticulations' || category === 'ornaments';
   });
 }
 

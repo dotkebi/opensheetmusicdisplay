@@ -212,7 +212,7 @@ export class Articulation extends Modifier {
     const getIncrement = (articulation, line, position) =>
       roundToNearestHalf(
         getRoundingFunction(line, position),
-        (articulation.glyph.getMetrics().height / 10) + margin
+        (articulation.getRowHeight() / 10) + margin
       );
 
     articulations
@@ -229,9 +229,10 @@ export class Articulation extends Modifier {
         state.text_line += getIncrement(articulation, state.text_line, BELOW);
       });
 
-    // VexFlowPatch: (a fermata in parentheses is wider by them, 0.61 staff spaces on each side, see drawParentheses())
+    // VexFlowPatch: (a fermata in parentheses is wider by them, 0.61 staff spaces on each side, see drawParentheses(); a
+    //   breath mark isn't at its note)
     const width = articulations
-      .map(articulation => articulation.getWidth() + (articulation.parentheses ? 12.2 : 0))
+      .map(articulation => articulation.getWidth() + (articulation.parentheses && !articulation.isBreathMark() ? 12.2 : 0))
       .reduce((maxWidth, articWidth) => Math.max(articWidth, maxWidth));
 
     state.left_shift += width / 2;
@@ -277,6 +278,9 @@ export class Articulation extends Modifier {
     // VexFlowPatch: a fermata's raise over a slur above it, or an accent's move beyond a slur on its side, in pixels
     //   (VexFlowMusicSheetCalculator.layoutFermatasOverSlurs())
     this.slurClearanceYShift = 0;
+    // VexFlowPatch: the other bowings of a row of several on one side of the note, on its first one, see drawRow()
+    this.rowFollowers = [];
+    this.inRowOf = undefined; // (on the others: the first one)
     this.articulation = Flow.articulationCodes(this.type);
     if (this.isBreathMark()) { // breath mark. we could put this in tables.js:articulationCodes()
       // v6c: breathmarkcomma; 'abr|': the upbow breath mark (<breath-mark>upbow), the up-bow glyph v75;
@@ -317,6 +321,7 @@ export class Articulation extends Modifier {
   //   A caesura is in the category 'caesuras', not formatted either (see isCaesura()).
   getCategory() {
     if (this.isCaesura()) return 'caesuras';
+    if (this.inRowOf) return 'rowarticulations'; // (not formatted either: drawn by the first one of the row, see drawRow())
     return this.stackedOutsideOrnament ? 'stackedarticulations' : Articulation.CATEGORY;
   }
 
@@ -325,6 +330,46 @@ export class Articulation extends Modifier {
     if (!this.stackedOutsideOrnament || !this.note) return undefined;
     return this.note.getModifiers().find(modifier => modifier.getCategory() === 'ornaments' &&
       modifier.getPosition() === this.position && !modifier.delayed);
+  }
+
+  // VexFlowPatch: several bowings on one side of one note (the bow changes of a long note: Haydn, Cello Concerto in D,
+  //   Hob. VIIb:2 I m70, m142) stand side by side, from left to right in the order of the XML, the first one centred on the
+  //   note. Stacked one over the other, as articulations are, they read as one sign from the bottom up. Where the note has
+  //   an ornament on that side (a long trill) a row the XML places there goes beyond it, as printed over the trills of the
+  //   Haydn (stackedOutsideOrnament); one without a placement stays between them, like a single bowing (Stamitz, Viola
+  //   Concerto in D, Op. 1 m267, Breitkopf).
+  //   The first bowing draws the others (rowFollowers) to the right of its own ink, their bottoms on a line. As osmd-dart
+  //   (VexFlowBowRow).
+  static get ROW_GAP() { return 0.4; } // between two bowings, in staff spaces
+
+  addToRow(articulation) {
+    articulation.inRowOf = this;
+    this.rowFollowers.push(articulation);
+    return this;
+  }
+
+  // VexFlowPatch: the height of the glyph, or of the highest one of its row (for the text lines it takes)
+  getRowHeight() {
+    return Math.max(...[this, ...this.rowFollowers].map(articulation => articulation.glyph.getMetrics().height));
+  }
+
+  // VexFlowPatch: draws the rowFollowers beside this articulation, drawn at drawnInk; returns the ink of the row (rowInk)
+  drawRow(ctx) {
+    let row = this.drawnInk;
+    const gap = Articulation.ROW_GAP * this.note.getStave().getSpacingBetweenLines();
+    for (const articulation of this.rowFollowers) {
+      const { width, height } = articulation.glyph.getMetrics();
+      const left = row.right + gap;
+      const bottom = this.drawnInk.bottom;
+      articulation.setContext(ctx);
+      articulation.setRendered();
+      articulation.glyph.setOrigin(0.5, 1);
+      articulation.glyph.render(ctx, left + width / 2, bottom);
+      articulation.drawnInk = { left, top: bottom - height, right: left + width, bottom };
+      row = { left: row.left, top: Math.min(row.top, bottom - height), right: left + width, bottom: row.bottom };
+    }
+    this.rowInk = row;
+    return row;
   }
 
   // VexFlowPatch: draws the articulation centred at x, its edge towards the ornament at edge; returns its ink
@@ -342,10 +387,11 @@ export class Articulation extends Modifier {
       bottom: above ? edge : edge + height,
     };
     this.drawParentheses(ctx);
-    return this.drawnInk;
+    return this.drawRow(ctx);
   }
 
-  // VexFlowPatch: "(𝄐)": the parentheses of an optional fermata (`parentheses`, OSMD's Articulation.parentheses) around
+  // VexFlowPatch: "(𝄐)", "(,)": the parentheses of an optional fermata or an editorial breath mark (`parentheses`, OSMD's
+  //   Articulation.parentheses) around
   //   the ink it was just drawn with, like an editorial ornament's "(tr)" (ornament.js drawLevelEnclosure()). drawnInk
   //   becomes the ink with them (in staff spaces: the gap 0.25, the line half 0.06, and 0.15 beyond top and bottom).
   drawParentheses(ctx) {
@@ -385,7 +431,7 @@ export class Articulation extends Modifier {
   //   it draws. Same place as draw().
   inkYExtent() {
     const { note, index, position, glyph, articulation: { between_lines: canSitBetweenLines }, text_line: textLine } = this;
-    if (!note || index == null || !note.getStave() || note.getCategory() === 'tabnotes' || this.stackingOrnament()) {
+    if (!note || index == null || !note.getStave() || note.getCategory() === 'tabnotes' || this.stackingOrnament() || this.inRowOf) {
       return undefined;
     }
     const stave = note.getStave();
@@ -466,6 +512,8 @@ export class Articulation extends Modifier {
     }
     // VexFlowPatch: drawn by the ornament beyond it (see stackedOutsideOrnament)
     if (this.stackingOrnament()) return;
+    // VexFlowPatch: drawn by the first bowing of its row
+    if (this.inRowOf) return;
 
     this.setRendered();
 
@@ -484,8 +532,10 @@ export class Articulation extends Modifier {
       let delayXShift = 0;
       // delay code similar to ornament.js delayed variable handling
       const noteTickContext = note.getTickContext();
-      // VexFlowPatch: a caesura goes towards the next notes of its own staff (see nextContextOnStave())
-      const nextContext = this.isCaesura()
+      // VexFlowPatch: a caesura and a breath mark in parentheses go towards the next notes of their own staff (see
+      //   nextContextOnStave())
+      const betweenNotes = this.isCaesura() || this.parentheses;
+      const nextContext = betweenNotes
         ? this.nextContextOnStave(noteTickContext)
         : TickContext.getNextContext(noteTickContext);
       const noteX = noteTickContext.getX();
@@ -507,9 +557,11 @@ export class Articulation extends Modifier {
       // VexFlowPatch: keep the mark off the stems of the next notes (Berwald, Konzertstück Op.2 m92: the comma, 80 % of the
       //   way to a high note with its stem down, was drawn on that stem, where it read as a dot): left of such a stem, a
       //   small gap away, at most back to the centre of its own note (where the app draws it).
-      //   A caesura finds its place between its note and the next ones itself (see caesuraXBetween()).
-      if (this.isCaesura()) {
-        x = this.caesuraXBetween(x, ownX, nextContext && nextContext.x > noteTickContext.x ? nextContext : undefined);
+      //   A caesura finds its place between its note and the next ones itself (see caesuraXBetween()), and so does a
+      //   breath mark in parentheses: wider with these, it is also kept clear of the next notes' heads and of the barline,
+      //   as in the app.
+      if (betweenNotes) {
+        x = this.caesuraXBetween(x, ownX, nextContext);
       } else if (nextContext && nextContext.x > noteTickContext.x) {
         const half = glyph.getMetrics().width / 2;
         const gap = stave.getSpacingBetweenLines() * 0.2;
@@ -543,6 +595,7 @@ export class Articulation extends Modifier {
     const top = this.renderCentred ? y - height / 2 : position === ABOVE ? y - height : y;
     this.drawnInk = { left: x - width / 2, top, right: x + width / 2, bottom: top + height };
     this.drawParentheses(ctx);
+    this.drawRow(ctx);
     // VexFlowPatch: a fermata's (an inverted fermata's below) ink without its raise over (drop under) a slur, relative to the stave's left and top line (see
     //   VexFlowMeasure.FermataInk)
     //   An accent or a marcato (goesOutsideSlurs, VexFlowConverter) records it above or below its note, to go beyond a
@@ -563,33 +616,43 @@ export class Articulation extends Modifier {
   // VexFlowPatch: the next time at which the staff of this articulation's note has a note or rest. The times of a measure
   //   are those of all its staves: for a caesura after a long note the next one may be a short note of another
   //   instrument, right after its own note, and a caesura at a whole-measure rest has none in its staff (it goes
-  //   towards the end of the stave then, as after the last note).
+  //   towards the end of the stave then, as after the last note). The formatter lists the times voice by voice, not in
+  //   their order: a time that only a later voice has comes after all those of the voices before it.
+  //   A time with hidden notes only is none: e.g. the print-object="no" rests that fill up a second voice.
   nextContextOnStave(tickContext) {
     const stave = this.note.getStave();
-    let next = TickContext.getNextContext(tickContext);
-    while (next && !next.getTickables().some(tickable =>
-      tickable.getStave && tickable.getStave() === stave && tickable.getCategory() !== 'ghostnotes')) {
-      next = TickContext.getNextContext(next);
-    }
-    return next;
+    return tickContext.tContexts
+      .filter(context => context.getX() > tickContext.getX() && context.getTickables().some(tickable =>
+        tickable.getStave && tickable.getStave() === stave && tickable.getCategory() !== 'ghostnotes' && !this.isHiddenNote(tickable)))
+      .reduce((next, context) => (next && next.getX() <= context.getX() ? next : context), undefined);
   }
 
-  // VexFlowPatch: the x of a caesura between its note and the notes at the next time: wantedX (breathMarkDistance of the
-  //   way, as a breath mark), but a small gap left of what the next notes have at its height (it lies across the top
+  // VexFlowPatch: whether a note or rest is drawn transparent (OSMD's VexFlowVoiceEntry.color(), print-object="no")
+  isHiddenNote(tickable) {
+    const heads = tickable.note_heads;
+    return Boolean(heads) && heads.length > 0 && heads.every(head => head.getStyle()?.fillStyle === '#00000000');
+  }
+
+  // VexFlowPatch: the x of a caesura (or a breath mark in parentheses) between its note and the notes at the next time:
+  //   wantedX (breathMarkDistance of the way, as a breath mark), but a small gap left of what the next notes have at its height (it lies across the top
   //   line): their stems, their heads and what stands before those (accidentals), a rest. 80 % of the way it touched
   //   the head of a note in the upper half of the staff, or the stem of a high note. After the last note (no
   //   nextContext) it stays as far left of the end of the stave (the barline).
   //   It stays as far right of what its own note has at that height (head, stem, or the rest it is at), at least at
   //   the note's centre ownX.
+  //   A breath mark in parentheses also stays clear of the articulations of both notes at its height (the bowings).
   //   Between notes too close for both it is centred in what room there is (it never widens the spacing).
   caesuraXBetween(wantedX, ownX, nextContext) {
     const { note, glyph } = this;
     const stave = note.getStave();
     const { width, height } = glyph.getMetrics();
     const space = stave.getSpacingBetweenLines();
-    const distance = width / 2 + space * 0.2;
-    const top = this.getRenderY() - height / 2; // (centred on its y, see getRenderY())
-    const bottom = top + height;
+    const distance = width / 2 + space * (this.parentheses ? 0.61 + 0.2 : 0.2);
+    const y = this.getRenderY();
+    // (the parentheses are 0.15 spaces higher and lower than the glyph)
+    const reach = this.parentheses ? space * 0.15 : 0;
+    const top = (this.renderCentred ? y - height / 2 : this.position === ABOVE ? y - height : y) - reach;
+    const bottom = top + height + 2 * reach;
     const stemAtItsHeight = (staveNote) => {
       if (!staveNote.hasStem || !staveNote.hasStem() || !staveNote.getStemExtents) return false;
       const { topY, baseY } = staveNote.getStemExtents();
@@ -605,14 +668,33 @@ export class Articulation extends Modifier {
       return staveNote.getYs().some(headY => headY + reach >= top && headY - reach <= bottom);
     };
 
+    // the left and right edges of the articulations (the bowings) at the height of a breath mark, on its side
+    const signGap = space * 0.2; // (on top of the distance)
+    const signsAtItsHeight = (staveNote) => (!this.parentheses || !isStaveNote(staveNote) ? [] : staveNote.getModifiers())
+      .filter(sign => sign !== this && sign instanceof Articulation && sign.position === this.position && !sign.isBreathMark())
+      .filter(sign => {
+        const extent = sign.inkYExtent();
+        return extent && extent.top <= bottom && extent.bottom >= top;
+      })
+      .map(sign => {
+        const { x } = staveNote.getModifierStartXY(sign.position, sign.index);
+        const half = sign.glyph.getMetrics().width / 2;
+        const followers = sign.rowFollowers.reduce((sum, other) =>
+          sum + Articulation.ROW_GAP * space + other.glyph.getMetrics().width, 0);
+        return { left: x - half, right: x + half + followers };
+      });
+
     let rightmost = wantedX;
     if (!nextContext) {
       rightmost = Math.min(rightmost, stave.end_x - distance);
     }
     for (const next of nextContext ? nextContext.getTickables() : []) {
-      if (!next.getStave || next.getStave() !== stave) continue;
+      if (!next.getStave || next.getStave() !== stave || this.isHiddenNote(next)) continue;
       // a note's ys follow the stave only when its voice draws it (see Ornament.getRenderXY())
       next.setStave(next.getStave());
+      for (const sign of signsAtItsHeight(next)) {
+        rightmost = Math.min(rightmost, sign.left - distance - signGap);
+      }
       if (stemAtItsHeight(next)) {
         rightmost = Math.min(rightmost, next.getStemX() - distance);
       }
@@ -621,6 +703,9 @@ export class Articulation extends Modifier {
       }
     }
     let leftmost = ownX;
+    for (const sign of signsAtItsHeight(note)) {
+      leftmost = Math.max(leftmost, sign.right + distance + signGap);
+    }
     if (stemAtItsHeight(note)) {
       leftmost = Math.max(leftmost, note.getStemX() + distance);
     }
@@ -742,7 +827,7 @@ export class Articulation extends Modifier {
         other.text_line >= this.text_line || !other.drawnInk) {
         continue;
       }
-      const { top: otherTop, bottom: otherBottom } = other.drawnInk;
+      const { top: otherTop, bottom: otherBottom } = other.rowInk || other.drawnInk;
       if (top - INNER_ARTICULATION_TOUCH * staffSpace < otherBottom && top + height + INNER_ARTICULATION_TOUCH * staffSpace > otherTop) {
         shift = above
           ? Math.min(shift, otherTop - INNER_ARTICULATION_GAP * staffSpace - (top + height))
