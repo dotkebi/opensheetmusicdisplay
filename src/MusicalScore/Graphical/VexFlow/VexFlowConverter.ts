@@ -941,8 +941,21 @@ export class VexFlowConverter {
                             VexFlowConverter.otherVoicesNextToRest(note, gve, alignCenter, isUpperVoiceRest);
                         if (otherVoices.otherVoicePresent) {
                             keys = ["b/4"]; // the middle line, see VexFlowConverter.RestMiddleLine
-                            note.lineShift = VexFlowConverter.lineOfRest(restExtent, isUpperVoiceRest, Math.round(rules.MultiVoiceRestOffset),
-                                otherVoices.notesToAvoid, rules) - VexFlowConverter.RestMiddleLine;
+                            const offset: number = Math.round(rules.MultiVoiceRestOffset);
+                            let line: number = VexFlowConverter.lineOfRest(restExtent, isUpperVoiceRest, offset, otherVoices.notesToAvoid, rules);
+                            // A measure rest under the notes of the other staff's voice that came over to this one, none of its own
+                            //   staff's voices there: on the side away from that voice's staff, as printed, where it has room in the
+                            //   staff. By its voice number it hung from the fourth line, against their heads and slur (Brahms, Viola
+                            //   Sonata Op.120 No.2 III, piano m16-17: the right hand's sixteenths B flat 3 A3, the left hand's rest at the
+                            //   bottom of the staff). Same as osmd-dart.
+                            if (alignCenter && otherVoices.crossStaffNoteLeftOut && otherVoices.notesToAvoid.length === 0) {
+                                const awayFromStaff: number = VexFlowConverter.lineOfRest(restExtent, !isUpperVoiceRest, offset,
+                                    VexFlowConverter.otherVoicesNextToRest(note, gve, alignCenter, !isUpperVoiceRest).notesToAvoid, rules);
+                                if (awayFromStaff >= 1 && awayFromStaff <= 5) {
+                                    line = awayFromStaff;
+                                }
+                            }
+                            note.lineShift = line - VexFlowConverter.RestMiddleLine;
                             restStaysOnLine = true;
                         }
                     }

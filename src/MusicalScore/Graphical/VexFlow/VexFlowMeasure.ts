@@ -893,10 +893,48 @@ export class VexFlowMeasure extends GraphicalMeasure {
         // Draw vertical lines
         for (const connector of this.connectors) {
             ctx.openGroup("connector");
+            (connector as any).setGaps(this.wordsAcross(connector));
             connector.setContext(ctx).draw();
             ctx.closeGroup();
         }
         this.correctNotePositions();
+    }
+
+    /**
+     * The heights (in px) at which words between the staves stand across a barline drawn through the staves: the line is left out
+     * behind them, as printed. It ran through the letters (Brahms, Viola Sonata Op.120 No.2 II, piano m194: "più dolce").
+     * Only between two staves, not in one. Same as osmd-dart (VexFlowMeasure._wordsAcross()).
+     */
+    protected wordsAcross(connector: VF.StaveConnector): { from: number, to: number }[] {
+        const staves: StaffLine[] = this.ParentStaffLine?.ParentMusicSystem?.StaffLines ?? [];
+        const topStave: any = (connector as any).top_stave;
+        const last: number = staves.indexOf(this.ParentStaffLine);
+        const first: number = staves.findIndex(line => line.Measures.some(measure => (measure as VexFlowMeasure).getVFStave?.() === topStave));
+        const result: { from: number, to: number }[] = [];
+        if (first < 0 || last <= first || (connector as any).type !== VF.StaveConnector.type.SINGLE_RIGHT) {
+            return result;
+        }
+        const x: number = (topStave.getX() + topStave.getWidth()) / unitInPixels;
+        const touching: number = 0.15; // words that only touch the line leave it whole
+        for (let i: number = first; i <= last; i++) {
+            for (const expression of staves[i].AbstractExpressions) {
+                const box: BoundingBox = expression.Label?.PositionAndShape;
+                if (!box || !expression.Label.Label?.text?.trim() ||
+                    box.AbsolutePosition.x + box.BorderLeft > x - touching || box.AbsolutePosition.x + box.BorderRight < x + touching) {
+                    continue;
+                }
+                const top: number = box.AbsolutePosition.y + box.BorderTop;
+                const bottom: number = box.AbsolutePosition.y + box.BorderBottom;
+                // between two neighbours of the staves the line goes through (not over or under all of them)
+                const betweenStaves: boolean = staves.slice(first, last).some((line, index) =>
+                    top >= line.PositionAndShape.AbsolutePosition.y + line.StaffHeight &&
+                    bottom <= staves[first + index + 1].PositionAndShape.AbsolutePosition.y);
+                if (betweenStaves) {
+                    result.push({ from: top * unitInPixels, to: bottom * unitInPixels });
+                }
+            }
+        }
+        return result;
     }
 
     /**
