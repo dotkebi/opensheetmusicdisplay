@@ -320,8 +320,17 @@ export class GraceNoteGroup extends Modifier {
       };
       // vexflowpatch: the arc arches out past the main note's accidentals, of each key of a chord (GraceArc)
       this.slur = is_stavenote
-        ? new GraceArc(tie_notes, this, note.keys.flatMap((key, index) => GraceNoteGroup.accidentalInk(note, index)))
+        ? new GraceArc(tie_notes, this, note.keys.flatMap((key, index) => GraceNoteGroup.accidentalInk(note, index))
+          .concat(this.stemEndInks(direction)))
         : new TieClass(tie_notes);
+      if (is_stavenote && this.arcFromStemEnd(direction)) {
+        this.slur.grace_end = {
+          x: this.grace_notes[0].getStemX(),
+          y: this.grace_notes[0].getStemExtents().topY + direction * GraceNoteGroup.STEM_END_GAP -
+            direction * this.render_options.slur_y_shift,
+        };
+        this.slur.end_on_head = true; // not past it, where another slur starts from the main note
+      }
 
       if (this.slur_direction) {
         this.slur.setDirection(this.slur_direction); // vexflowpatch
@@ -333,6 +342,27 @@ export class GraceNoteGroup extends Modifier {
         this.drawSecondSlur(note);
       }
     }
+  }
+
+  /**
+   * vexflowpatch: whether the arc on `direction`'s side (1 below, -1 above) starts at the end of the first grace note's stem:
+   * where the stems of beamed grace notes stand on that side, as printed. From the notehead it ran through their stems and
+   * beams (Brahms, Viola Sonata Op.120 No.2 I, viola part m18 and m63: two sixteenths, stems up, slurred above to the main
+   * note). Only where the main note's stem stands on the other side: with every stem on the arc's side the arc keeps running
+   * between the heads (Goltermann, Cello Concerto No. 3 III m187, 10-28 decision R1). Same as osmd-dart
+   * VexFlowGraceNoteGroup._arcFromStemEnd.
+   */
+  arcFromStemEnd(direction) {
+    const note = this.getNote();
+    return this.grace_notes.length > 1 &&
+      !(note.hasStem() && note.getStemDirection() === -direction) &&
+      this.grace_notes.every(n => n.beam && n.hasStem() && n.getStemDirection() === -direction);
+  }
+
+  /** vexflowpatch: the ends of the later grace notes' stems, for an arc from the first one's stem end (arcFromStemEnd()). */
+  stemEndInks(direction) {
+    return !this.arcFromStemEnd(direction) ? [] : this.grace_notes.slice(1).map(n =>
+      new BoundingBox(n.getStemX() - 1, n.getStemExtents().topY, 1, 0));
   }
 
   /**

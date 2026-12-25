@@ -35,6 +35,7 @@ export class StaveTie extends Element {
       last_x_shift: 0,
       y_shift: 7,
       tie_spacing: 0,
+      curve_lift: 0, // moves both control points out, see curveLift()
       curve_by_length: true, // control points from the tie's length (StaveTie.curveControlPoints) instead of cp1/cp2
       font: { family: 'Arial', size: 10, style: '' },
     };
@@ -188,9 +189,10 @@ export class StaveTie extends Element {
 
   /**
    * VexFlowPatch: how far (px) both control points move out beyond cp1 (inner) and cp2 for the tie of renderTie()'s params.
-   * 0 here; GraceNoteGroup's arc moves them out past its main note's accidental.
+   * render_options.curve_lift here (0 unless OSMD's VexFlowMeasure.liftTieOverBeams() sets it); GraceNoteGroup's arc moves
+   * them out past its main note's accidental.
    */
-  curveLift(params, cp1) { return 0; }
+  curveLift(params, cp1) { return this.render_options.curve_lift; }
 
   renderText(first_x_px, last_x_px) {
     if (!this.text) return;

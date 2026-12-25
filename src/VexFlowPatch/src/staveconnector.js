@@ -86,6 +86,13 @@ export class StaveConnector extends Element {
     // 2. Offset BRACE type not to overlap with another StaveConnector
     this.x_shift = 0;
     this.texts = [];
+    // VexFlowPatch: the parts (from, to: y) a single line leaves out, e.g. behind words between the staves
+    this.gaps = [];
+  }
+
+  setGaps(gaps) { // VexFlowPatch
+    this.gaps = gaps;
+    return this;
   }
 
   setType(type) {
@@ -235,7 +242,16 @@ export class StaveConnector extends Element {
       this.type !== StaveConnector.type.NONE &&
       this.type !== StaveConnector.type.DOUBLE_HEAVY_RIGHT // VexFlowPatch
     ) {
-      ctx.fillRect(topX, topY, width, attachment_height);
+      // VexFlowPatch: in pieces around the gaps
+      let from = topY;
+      const gaps = this.type === StaveConnector.type.SINGLE_RIGHT ? this.gaps : [];
+      for (const gap of gaps.slice().sort((a, b) => a.from - b.from)) {
+        if (gap.from > from) {
+          ctx.fillRect(topX, from, width, gap.from - from);
+        }
+        from = Math.max(from, gap.to);
+      }
+      ctx.fillRect(topX, from, width, topY + attachment_height - from);
     }
 
     // If the connector is a thin double barline, draw the paralell line

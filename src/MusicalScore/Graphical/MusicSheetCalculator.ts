@@ -2565,13 +2565,18 @@ export abstract class MusicSheetCalculator {
         // The wedges starting right after the dynamic (at its time, on its side) move their start with it when it moves after
         //   the words: "mezzo f" and a diminuendo from the f on (Schubert/Reger, Gretchen am Spinnrade m8, m37).
         const followingWedges: GraphicalContinuousDynamicExpression[] = this.wedgesStartingAfter(staffLine, dynamic, placement);
+        // The wedges that end at the dynamic end before the words that go left of it: "< poco f" (Brahms, Sonata Op.120 No.2 I
+        //   piano m87). The words lay on the wedge, or went under the dynamic. Same as osmd-dart.
+        const precedingWedges: GraphicalContinuousDynamicExpression[] = MusicSheetCalculator.wordsQualifyFollowingDynamic(text) ?
+            this.wedgesEndingAt(staffLine, dynamic, placement) : [];
         // The words after the dynamic at gap (units) right of its box, or undefined if they don't fit there.
         // pushVerbal: a verbal dynamic after the dynamic that is in the way ("cresc.") makes room, moved right of it
         //   (verbalDynamicsPushed()).
         // from: where qualifying words start at the latest, the dynamic moved after them: the measure's first note, the start
         //   of its content (after the barline, the clef etc.), or anywhere left of the dynamic.
         const fit: (gap: number, from?: "firstNote" | "measure" | "anywhere", pushVerbal?: boolean) =>
-            {x: number, carry: number, dynamicShift: number, pushed: Map<GraphicalContinuousDynamicExpression, number>} =
+            {x: number; carry: number; dynamicShift: number; pushed: Map<GraphicalContinuousDynamicExpression, number>;
+             shortened: Map<GraphicalContinuousDynamicExpression, number>;} =
             (gap, from = "firstNote", pushVerbal = false) => {
             // the boxes touch: their margins leave about a word space between the texts
             let wordsLeft: number = dynamicRight + gap;
@@ -2638,12 +2643,21 @@ export abstract class MusicSheetCalculator {
             const pushed: Map<GraphicalContinuousDynamicExpression, number> = pushVerbal && dynamicShift > 0 && carry === 0 ?
                 this.verbalDynamicsPushed(staffLine, measure, dynamic, placement, dynamicRect[1]) :
                 new Map<GraphicalContinuousDynamicExpression, number>();
-            const except: AbstractGraphicalExpression[] = [...movedWedges, ...Array.from(pushed.keys())];
+            const shortened: Map<GraphicalContinuousDynamicExpression, number> = new Map<GraphicalContinuousDynamicExpression, number>();
+            if (dynamicShift === 0) {
+                for (const wedge of precedingWedges) {
+                    const [left, right] = MusicSheetCalculator.wedgeXRange(wedge);
+                    if (right > wordsLeft && wordsLeft - left >= this.rules.WedgeOpeningLength * 2) {
+                        shortened.set(wedge, right - wordsLeft);
+                    }
+                }
+            }
+            const except: AbstractGraphicalExpression[] = [...movedWedges, ...Array.from(pushed.keys()), ...Array.from(shortened.keys())];
             if (dynamic.HasWordsBeside && (dynamicShift !== 0 || carry !== 0) ||
                 ![wordsRect, dynamicRect].every(rect => this.clearOfExpressions(staffLine, rect, dynamic, except))) {
                 return undefined;
             }
-            return {x: wordsLeft - box.BorderMarginLeft, carry, dynamicShift, pushed};
+            return {x: wordsLeft - box.BorderMarginLeft, carry, dynamicShift, pushed, shortened};
         };
         // A dynamic's f reaches out of its box with its hook (dynamicGlyphReach()): the words start that much later (Sibelius,
         //   Violin Concerto Op. 47 III m188 "mf Poco a poco", the f's hook on the P; 81sabo SIB3C-APP1024-09), where they fit;
@@ -2669,6 +2683,17 @@ export abstract class MusicSheetCalculator {
             const verbalBox: BoundingBox = verbal.Label.PositionAndShape;
             verbalBox.RelativePosition = new PointF2D(verbalBox.RelativePosition.x + shift, verbalBox.RelativePosition.y);
             verbal.updateSkyBottomLine();
+        });
+        placed.shortened.forEach((by: number, wedge: GraphicalContinuousDynamicExpression) => {
+            wedge.squeeze(-by);
+            // (a wedge on the dynamic's row stays on it)
+            const ys: number[] = wedge.Lines.flatMap(line => [line.Start.y, line.End.y]);
+            const wedgeY: number = (Math.min(...ys) + Math.max(...ys)) / 2;
+            if (wedgeY > dynamicBox.RelativePosition.y + dynamicBox.BorderTop &&
+                wedgeY < dynamicBox.RelativePosition.y + dynamicBox.BorderBottom) {
+                wedge.shiftYPosition(placed.carry);
+            }
+            wedge.updateSkyBottomLine();
         });
         box.RelativePosition = new PointF2D(placed.x, y + placed.carry);
         if (placed.dynamicShift !== 0 || placed.carry !== 0) {
@@ -2753,6 +2778,23 @@ export abstract class MusicSheetCalculator {
             }
         }
         return wedges;
+    }
+
+    /** The wedges of staffLine on the given side that end at the time of the dynamic, left of it. */
+    private wedgesEndingAt(staffLine: StaffLine, dynamic: GraphicalInstantaneousDynamicExpression,
+                           placement: PlacementEnum): GraphicalContinuousDynamicExpression[] {
+        const time: number = dynamic.InstantaneousDynamic?.ParentMultiExpression?.AbsoluteTimestamp?.RealValue;
+        const dynamicLeft: number = dynamic.PositionAndShape.RelativePosition.x + dynamic.PositionAndShape.BorderMarginLeft;
+        return staffLine.AbstractExpressions.filter((wedge): wedge is GraphicalContinuousDynamicExpression => {
+            if (!(wedge instanceof GraphicalContinuousDynamicExpression) || wedge.IsVerbal || wedge.IsSoftAccent || wedge.Lines.length < 2 ||
+                wedge.Placement !== placement) {
+                return false;
+            }
+            const end: MultiExpression = wedge.ContinuousDynamic.EndMultiExpression;
+            const stop: number = end?.SourceMeasureParent?.AbsoluteTimestamp.RealValue +
+                (wedge.ContinuousDynamic.StopTimestamp ?? end?.Timestamp)?.RealValue;
+            return Math.abs(stop - time) < 1e-6 && MusicSheetCalculator.wedgeXRange(wedge)[1] <= dynamicLeft + 0.5;
+        });
     }
 
     /** The x of the first note of measure's measure on its staffline: of the first staff entry of any staff (the first notes
@@ -4628,7 +4670,9 @@ export abstract class MusicSheetCalculator {
      * give the time (a solo part's whole rest keeps its text where it was: there is no time in the system to take). So too before
      * the staff's first entry in the measure: the time lies between the last entry of the measure before and that one, and in the
      * app the p at the first beat was drawn on the barline (Beethoven, Cello Sonata No. 3 III, piano m146: the right hand starts
-     * on the fourth beat). Same as osmd-dart.
+     * on the fourth beat); and where the staff's voice has gone on in the other staff (staffIsEmptyAt(); Brahms, Sonata Op.120
+     * No.1 I, piano m169: the wedge and the "cresc." at the left hand's fourth beat began before it, between the right hand's
+     * triplets and the next measure). Same as osmd-dart.
      */
     protected takesTimeFromSystem(measure: GraphicalMeasure, time: Fraction): boolean {
         const sourceMeasure: SourceMeasure = measure.parentSourceMeasure;
@@ -4644,8 +4688,8 @@ export abstract class MusicSheetCalculator {
         if (measure.staffEntries.every(se => se.graphicalVoiceEntries.length === 0 || se.relInMeasureTimestamp.gt(time))) {
             return true;
         }
-        return measure.staffEntries.some(se => se.relInMeasureTimestamp.Equals(time) &&
-            MusicSheetCalculator.wholeMeasureRestEntry(se, sourceMeasure));
+        const entryAtTime: GraphicalStaffEntry = measure.staffEntries.find(se => se.relInMeasureTimestamp.Equals(time));
+        return entryAtTime ? MusicSheetCalculator.wholeMeasureRestEntry(entryAtTime, sourceMeasure) : this.staffIsEmptyAt(measure, time);
     }
 
     /** Whether another staff of the measure's system has an entry in its source measure that systemTimeX() can take the time from. */
@@ -9474,6 +9518,8 @@ export abstract class MusicSheetCalculator {
     /** How far a figure moves aside of the figure before it, in font heights (see moveFigureAsideOfPlacedWords()): with a figure
      *  0.5 font heights wide, it stays under its note's head. 0: figures don't move aside. */
     public static FigureAsideMaxFontHeights: number = 0.3;
+    /** How far the next syllable of a direction ("do." after "scen-") moves aside of the syllable before it, in font heights. */
+    public static SyllableAsideMaxFontHeights: number = 1;
 
     /**
      * From where to where (relative to the staffline) graphLabel (words) keeps clear of what is beside it: its box with its
@@ -9510,10 +9556,13 @@ export abstract class MusicSheetCalculator {
      * two quarters 2.6 units apart, "6\n5" after "7♮\n5" (2.6 units wide) went under it, the bass reading "7♮ 5 6 5" from top to
      * bottom (C.P.E. Bach, Concerto in A major Wq 172 III m258; II m45, m80). Further apart than that (a figure at each of three
      * beats 1.3 units apart) it still goes under the text. lineBefore is the sky-/bottomline before the label reserved its range.
+     * The next syllable of a direction set syllable by syllable ("cre-", "scen-", "do.") moves aside likewise, up to
+     * SyllableAsideMaxFontHeights: "do." went under the row of the others (Joachim, Hebräische Melodien I viola m16).
      * Same as osmd-dart.
      */
     protected moveFigureAsideOfPlacedWords(staffLine: StaffLine, graphLabel: GraphicalLabel, isAbove: boolean, lineBefore: number[]): void {
-        if (!MusicSheetCalculator.isFigureWords(graphLabel.Label.text ?? "")) {
+        const isFigure: boolean = MusicSheetCalculator.isFigureWords(graphLabel.Label.text ?? "");
+        if (!isFigure && !/^\s*\p{Ll}/u.test(graphLabel.Label.text ?? "")) {
             return;
         }
         const box: BoundingBox = graphLabel.PositionAndShape;
@@ -9522,6 +9571,7 @@ export abstract class MusicSheetCalculator {
         const textLeft: number = placedAt.x + box.BorderLeft;
         // where the text of the words before it that it reaches ends
         let end: number = undefined;
+        let before: string = "";
         for (const expression of staffLine.AbstractExpressions) {
             if (!(expression instanceof GraphicalUnknownExpression) || expression.Label === graphLabel ||
                 (expression.Placement === PlacementEnum.Above) !== isAbove) {
@@ -9535,14 +9585,17 @@ export abstract class MusicSheetCalculator {
             const otherRight: number = other.RelativePosition.x + other.BorderRight;
             if (otherLeft < textLeft && otherRight > left && (end === undefined || otherRight > end)) {
                 end = otherRight;
+                before = expression.Label.Label.text ?? "";
             }
         }
-        if (end === undefined) {
+        // (not after "cresc. -": a word, not a syllable)
+        if (end === undefined || !isFigure && !/\p{L}\s*-\s*$/u.test(before)) {
             return;
         }
         // (a little more than to the text's end: clear of it after rounding)
         const shift: number = end - left + 0.001;
-        if (shift > MusicSheetCalculator.FigureAsideMaxFontHeights * graphLabel.Label.fontHeight) {
+        if (shift > (isFigure ? MusicSheetCalculator.FigureAsideMaxFontHeights : MusicSheetCalculator.SyllableAsideMaxFontHeights) *
+            graphLabel.Label.fontHeight) {
             return;
         }
         box.RelativePosition = new PointF2D(placedAt.x + shift, placedAt.y);

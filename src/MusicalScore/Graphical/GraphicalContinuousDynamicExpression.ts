@@ -84,6 +84,15 @@ export class GraphicalContinuousDynamicExpression extends AbstractGraphicalExpre
 
     //#region Public methods
 
+    /**
+     * The ends of a wedge line, the left one first. A whole diminuendo's lines start at its tip on the right, those of its part
+     * before a system break at the left: that part, taken from right to left, left the sky or bottom line as it was, and the
+     * staff below ran through it (Brahms, Sonata Op.120 No.1 III, viola m26, the > on the piano's beam). As osmd-dart.
+     */
+    private leftToRight(line: GraphicalLine): [PointF2D, PointF2D] {
+        return line.Start.x <= line.End.x ? [line.Start, line.End] : [line.End, line.Start];
+    }
+
     public updateSkyBottomLine(): void {
         // update Sky-BottomLine
         const skyBottomLineCalculator: SkyBottomLineCalculator = this.parentStaffLine.SkyBottomLineCalculator;
@@ -112,7 +121,7 @@ export class GraphicalContinuousDynamicExpression extends AbstractGraphicalExpre
                     if (this.ContinuousDynamic.DynamicType === ContDynamicEnum.crescendo) {
                         skyBottomLineCalculator.updateSkyLineWithWedge(this.lines[0].Start, this.lines[0].End);
                     } else if (this.ContinuousDynamic.DynamicType === ContDynamicEnum.diminuendo) {
-                        skyBottomLineCalculator.updateSkyLineWithWedge(this.lines[0].End, this.lines[0].Start);
+                        skyBottomLineCalculator.updateSkyLineWithWedge(...this.leftToRight(this.lines[0]));
                     } // else covered with the log.warn above
                 } else {
                     const yValue: number = box.BorderMarginTop + box.RelativePosition.y;
@@ -125,7 +134,7 @@ export class GraphicalContinuousDynamicExpression extends AbstractGraphicalExpre
                     if (this.ContinuousDynamic.DynamicType === ContDynamicEnum.crescendo) {
                         skyBottomLineCalculator.updateBottomLineWithWedge(this.lines[1].Start, this.lines[1].End);
                     } else if (this.ContinuousDynamic.DynamicType === ContDynamicEnum.diminuendo) {
-                        skyBottomLineCalculator.updateBottomLineWithWedge(this.lines[1].End, this.lines[1].Start);
+                        skyBottomLineCalculator.updateBottomLineWithWedge(...this.leftToRight(this.lines[1]));
                     } // else covered with the log.warn above
                 } else {
                     const yValue: number = box.BorderMarginBottom + box.RelativePosition.y;

@@ -587,7 +587,10 @@
  
        // only draw the bracket if it has positive length
        if (line_width > 0) {
-         this.context.fillRect(this.x_pos, this.y_pos, line_width, 1);
+         // VexFlowPatch: the line and its hook start further right, the number where it was, where another voice's notehead
+         //   stands at the start (OSMD VexFlowMeasure.tupletBracketStartInset()). As osmd-dart.
+         const inset = this.bracketStartInset > 0 && this.bracketStartInset < line_width ? this.bracketStartInset : 0;
+         this.context.fillRect(this.x_pos + inset, this.y_pos, line_width - inset, 1);
          this.context.fillRect(
            this.x_pos + this.width / 2 + width / 2 + 5,
            this.y_pos,
@@ -595,7 +598,7 @@
            1
          );
          this.context.fillRect(
-           this.x_pos,
+           this.x_pos + inset,
            this.y_pos + (this.location === Tuplet.LOCATION_BOTTOM),
            1,
            this.location * 10

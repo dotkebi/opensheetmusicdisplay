@@ -997,6 +997,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
           }
         }
       }
+      this.setTrillLineRooms(measure as VexFlowMeasure);
       // all voices that belong to one stave are collectively added to create a common context in VexFlow.
       formatter.joinVoices(voices);
     }
@@ -1055,6 +1056,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
           e.WavyLineStart.ParentEndMultiExpression === e).length;
         minStaffEntriesWidth = Math.max(minStaffEntriesWidth, trills * 6);
       }
+      minStaffEntriesWidth += (formatter as any).roomShortage(minStaffEntriesWidth * unitInPixels) / unitInPixels;
 
         // TODO this could use some fine-tuning. currently using *1.5 + 1 by default, results in decent spacing.
       // firstMeasure.formatVoices = (w: number) => {
@@ -1197,6 +1199,28 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
 
     // calculateMeasureWidthFromLyrics() will be called from MusicSheetCalculator after this
     return minStaffEntriesWidth;
+  }
+
+  /** The distance (px) from the notehead of a trill with a wavy line of its own to the next note that the line takes: the trill
+   *  mark (20), two waves and a half (20) and the space the line ends in front of the note (5, VexFlowPatch vibratobracket.js
+   *  stopBeforeNextNoteX()). As osmd-dart's _trillLineRoomPx. */
+  private static readonly trillLineRoomPx: number = 45;
+
+  /** Asks the formatter for the room that the wavy lines of the measure's trills need after their notes (VexFlowPatch
+   *  formatter.js makeRoomAfterNotes()): a narrow measure's Nachschlag stood right after the trill mark, and the line was left
+   *  out (Bruch, Kol Nidrei, cello m46). */
+  private setTrillLineRooms(measure: VexFlowMeasure): void {
+    const expressions: MultiExpression[] = measure.parentSourceMeasure?.StaffLinkedExpressions[measure.ParentStaff.idInMusicSheet] ?? [];
+    for (const expression of expressions) {
+      const line: WavyLine = expression.WavyLineStart;
+      if (!line || line.IsBracket || line.ParentEndMultiExpression !== expression) { continue; }
+      for (const gve of measure.findGraphicalStaffEntryFromTimestamp(expression.Timestamp)?.graphicalVoiceEntries ?? []) {
+        const note: any = (gve as VexFlowVoiceEntry).vfStaveNote;
+        if (note && gve.parentVoiceEntry.OrnamentContainer?.GetOrnament === OrnamentEnum.Trill) {
+          note.osmdRoomAfter = VexFlowMusicSheetCalculator.trillLineRoomPx;
+        }
+      }
+    }
   }
 
   /**
@@ -6474,6 +6498,51 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
   }
 
   /**
+   * The last piece of a slur drawn as two pieces (crossStaffSlurIsSplit()) whose voice begins the end note's system on the
+   * start note's staff: a slur from the voice's first note there to its end note, one curve between the staves
+   * (CrossStaffCurve) from the start of the system (GraphicalSlur.fromSystemStart). It was a piece on the end note's staff
+   * from the start of the system, under the notes on the other staff and through the stems between them (Brahms, Sonata
+   * Op. 120 No. 1 III, piano m35-36: from the left hand's rest to its F3, under the right hand's G4 E4 C4). Undefined where
+   * the pieces stay as they are, see crossStaffFirstPiece(), and where the voice doesn't change from the one staff to the
+   * other in one beam. Same as osmd-dart.
+   */
+  private crossStaffLastPiece(slur: Slur): Slur {
+    if (!this.rules.SlurPlacementFromXML || slur.PlacementXml !== PlacementEnum.Above && slur.PlacementXml !== PlacementEnum.Below ||
+        this.slurRunsBetweenStaves(slur) || this.slurStartsAtOtherStaffsBeam(slur)) {
+      return undefined;
+    }
+    const systemOf: (note: Note) => MusicSystem = (note: Note): MusicSystem =>
+      this.rules.GNote(note)?.parentVoiceEntry?.parentStaffEntry?.parentMeasure?.ParentStaffLine?.ParentMusicSystem;
+    const system: MusicSystem = systemOf(slur.EndNote);
+    if (!system) {
+      return undefined;
+    }
+    const from: number = slur.StartNote.getAbsoluteTimestamp().RealValue;
+    let first: Note = undefined;
+    let firstTime: number = slur.EndNote.getAbsoluteTimestamp().RealValue;
+    for (const voiceEntry of slur.StartNote.ParentVoiceEntry.ParentVoice.VoiceEntries) {
+      const note: Note = voiceEntry.IsGrace ? undefined : voiceEntry.Notes.find(n => !n.isRest() && n.PrintObject);
+      const time: number = note?.getAbsoluteTimestamp().RealValue;
+      if (!note || time <= from || time >= firstTime) {
+        continue;
+      }
+      if (systemOf(note) === system) {
+        first = note;
+        firstTime = time;
+      }
+    }
+    if (!first || first.ParentStaff !== slur.StartNote.ParentStaff || !first.NoteBeam || first.NoteBeam !== slur.EndNote.NoteBeam) {
+      return undefined;
+    }
+    const piece: Slur = new Slur();
+    piece.StartNote = first;
+    piece.EndNote = slur.EndNote;
+    piece.PlacementXml = slur.PlacementXml;
+    piece.LineType = slur.LineType;
+    return piece;
+  }
+
+  /**
    * The CrossStaffCurve of a slur from the start entry's note to a note on another staff of the same system — or, both
    * notes on one staff, over its voice's notes on innerLine (sameStaffSlurInnerLine()) — held by the measures it spans
    * on both staves; undefined when its end note is not placed in this system.
@@ -6937,6 +7006,18 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
                     (crossStaffEndPieces[endStaffId] ??= []).push({ slur, fromMeasureIndex: systemEnd + 1 });
                     continue;
                   }
+                  const lastPiece: Slur = this.crossStaffLastPiece(slur);
+                  if (lastPiece) {
+                    // (on the start note's staff up to that system)
+                    const lastLine: StaffLine = this.rules.GNote(slur.EndNote).parentVoiceEntry.parentStaffEntry.parentMeasure.ParentStaffLine;
+                    const lastSystemStart: number = lastLine.Measures[0].parentSourceMeasure?.measureListIndex;
+                    if (lastSystemStart !== undefined) {
+                      crossStaffSplitAfter.set(slur, lastSystemStart - 1);
+                      (crossStaffEndPieces[staffLine.ParentStaff.idInMusicSheet] ??= []).push(
+                        { slur: lastPiece, fromMeasureIndex: lastPiece.StartNote.SourceMeasure.measureListIndex });
+                      continue;
+                    }
+                  }
                   const splitAfter: number = this.crossStaffSlurSplitMeasureIndex(slur);
                   crossStaffSplitAfter.set(slur, splitAfter);
                   // (the end piece from the measure after the start piece's last — from the measure before an end note
@@ -7000,6 +7081,18 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
             const endPieces: { slur: Slur, fromMeasureIndex: number }[] = crossStaffEndPieces[staffLine.ParentStaff.idInMusicSheet] ?? [];
             for (let pieceIndex: number = endPieces.length - 1; pieceIndex >= 0; pieceIndex--) {
               if (measureIndex === undefined || endPieces[pieceIndex].fromMeasureIndex > measureIndex) {
+                continue;
+              }
+              const piece: Slur = endPieces[pieceIndex].slur;
+              if (piece.StartNote.ParentStaff === staffLine.ParentStaff) {
+                // the last piece of a slur, one curve between the staves (crossStaffLastPiece())
+                const startEntry: GraphicalStaffEntry = this.rules.GNote(piece.StartNote).parentVoiceEntry.parentStaffEntry;
+                const lastPiece: GraphicalSlur = new GraphicalSlur(piece, this.rules);
+                lastPiece.fromSystemStart = true;
+                lastPiece.staffEntries = [startEntry];
+                staffLine.addSlurToStaffline(lastPiece);
+                this.crossStaffCurveOf(lastPiece, startEntry);
+                endPieces.splice(pieceIndex, 1);
                 continue;
               }
               const endPiece: GraphicalSlur = new GraphicalSlur(endPieces[pieceIndex].slur, this.rules);

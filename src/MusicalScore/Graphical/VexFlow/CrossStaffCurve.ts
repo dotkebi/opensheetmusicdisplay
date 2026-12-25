@@ -452,6 +452,26 @@ export class CrossStaffCurve {
                 best = clear;
             }
         }
+        // a slur up to a note of the upper staff whose stem points down to it (down to a note of the lower one, its stem up), through
+        //   other notes of that staff: the print has it between the staves, to the end of that stem (Bruch, Romanze Op.85, piano m50:
+        //   from the left hand's E flat 3 up under the right hand's B3 A3 B3 to the lower voice's B3). So too where it would go
+        //   between the heads of two voices at one time (m67: under the B3-E4, over the lower voice's E3). Only where that is
+        //   clear of the notes of both staves. As in osmd-dart.
+        const facesStart: boolean = end.stem === (below ? 1 : -1) && below === startIsUpper &&
+            !(startBeam && startBeam === this.endNote.sourceNote.NoteBeam); // (over the beam they end on)
+        const onEndStaff: CrossStaffCurveNote[] = best && !sameStaff && !betweenStaves && facesStart ?
+            this.notesUnder(geometry, best.segments, otherLine).filter(note => Math.abs(headCenterX(note) - headCenterX(end)) > 0.5) : [];
+        if (best && (CrossStaffCurve.throughHeads(best.segments, onEndStaff) ||
+                     CrossStaffCurve.crossesStemsAndBeams(best.segments, onEndStaff) ||
+                     CrossStaffCurve.betweenHeads(best.segments, onEndStaff))) {
+            const facingEnd: SlurFit = this.fitSlur(rules, geometry, upper, lower, upperOrigin, lowerOrigin, start, end,
+                                                    this.voiceNotesBetween(geometry, startLine), below, false,
+                                                    this.voiceNotesBetween(geometry, otherLine), true, false,
+                                                    curve => this.passesClear(geometry, curve, [startLine, otherLine]));
+            if (facingEnd && !facingEnd.blocked) {
+                best = facingEnd;
+            }
+        }
         if (!best) {
             return false;
         }
@@ -460,6 +480,10 @@ export class CrossStaffCurve {
         this.segments = best.segments;
         if (gSlur.toSystemEnd) {
             this.extendTo(geometry.origin(this.endLine).x + this.endLine.PositionAndShape.Size.width);
+        }
+        if (gSlur.fromSystemStart) {
+            const measure: GraphicalMeasure = this.startNote.parentVoiceEntry.parentStaffEntry.parentMeasure;
+            this.extendFrom(geometry.origin(startLine).x + measure.PositionAndShape.RelativePosition.x + measure.beginInstructionsWidth);
         }
         this.followsHull = best.hull;
         this.unclearedObstacles = best.uncleared;
@@ -479,6 +503,17 @@ export class CrossStaffCurve {
         }
         const factor: number = (x - from) / (last[3].x - from);
         this.segments[this.segments.length - 1] = last.map(p => new PointF2D(from + (p.x - from) * factor, p.y)) as Segment;
+    }
+
+    /** Stretches the curve's first segment to start at x instead of its start right of it. */
+    private extendFrom(x: number): void {
+        const first: Segment = this.segments[0];
+        const to: number = first[3].x;
+        if (first[0].x <= x || to - first[0].x < 0.1) {
+            return;
+        }
+        const factor: number = (to - x) / (to - first[0].x);
+        this.segments[0] = first.map(p => new PointF2D(to + (p.x - to) * factor, p.y)) as Segment;
     }
 
     /** One arch clear of notes over (under, below) them, from beside the start's notehead on its other side to the end; undefined
@@ -519,8 +554,15 @@ export class CrossStaffCurve {
         const farOrigin: PointF2D = below ? upperOrigin : lowerOrigin;
         const fromX: number = Math.min(start.headLeft, start.stemX);
         const toX: number = Math.max(end.headRight, end.stemX);
+        // The staff's own last line is no note: under a slur's end inside the staff it made the curve go below the staff and
+        //   straight up to the note, with a corner (Joachim, Hebräische Melodien II, piano m66: from the left hand's C2 up to the
+        //   E5 of the staff above). (Its first line, at 0, is left out in lineObstacles().) As in osmd-dart.
+        const edge: number = farOrigin.y + rules.StaffHeight;
+        const overEdge: (point: PointF2D) => boolean = (point: PointF2D) => below && Math.abs(point.y - edge) < 0.15 &&
+            [start, end].some(note => note.headY > farOrigin.y - 0.5 && headBottom(note) < edge &&
+                Math.abs(point.x - headCenterX(note)) < 2 * (edge - headBottom(note)));
         const candidates: PointF2D[] = [
-            ...CrossStaffCurve.lineObstacles(rules, far, farOrigin, below, fromX, toX),
+            ...CrossStaffCurve.lineObstacles(rules, far, farOrigin, below, fromX, toX).filter(point => !overEdge(point)),
             ...inner.flatMap(note => CrossStaffCurve.noteObstacles(note, below)),
             ...(geometry.hasBeams ? this.beamObstacles(geometry, below) : []),
         ];
@@ -672,6 +714,19 @@ export class CrossStaffCurve {
     private static throughHeads(curve: Segment[], notes: CrossStaffCurveNote[]): boolean {
         // (closely sampled: a wide slur's samples stand more than a notehead apart in alongNotes())
         return CrossStaffCurve.alongNotes(curve, notes.map(note => ({ ...note, stem: 0 })), 160);
+    }
+
+    /** Whether the curve goes between the noteheads of two of the notes that stand one over the other (at one time). */
+    private static betweenHeads(curve: Segment[], notes: CrossStaffCurveNote[]): boolean {
+        const samples: PointF2D[] = CrossStaffCurve.sampleOf(curve, 64);
+        return notes.some(upper => notes.some(lower => {
+            const x: number = headCenterX(upper);
+            if (upper.headY >= lower.headY || Math.abs(x - headCenterX(lower)) > 1) {
+                return false;
+            }
+            const i: number = samples.findIndex((p, n) => n > 0 && (samples[n - 1].x - x) * (p.x - x) <= 0);
+            return i > 0 && samples[i].y > upper.headY && samples[i].y < lower.headY;
+        }));
     }
 
     /** Whether the curve crosses a stem of the notes or a beam between two of them (neighbours with beams and stems the

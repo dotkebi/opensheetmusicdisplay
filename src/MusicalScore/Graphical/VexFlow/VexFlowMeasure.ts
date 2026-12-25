@@ -893,10 +893,48 @@ export class VexFlowMeasure extends GraphicalMeasure {
         // Draw vertical lines
         for (const connector of this.connectors) {
             ctx.openGroup("connector");
+            (connector as any).setGaps(this.wordsAcross(connector));
             connector.setContext(ctx).draw();
             ctx.closeGroup();
         }
         this.correctNotePositions();
+    }
+
+    /**
+     * The heights (in px) at which words between the staves stand across a barline drawn through the staves: the line is left out
+     * behind them, as printed. It ran through the letters (Brahms, Viola Sonata Op.120 No.2 II, piano m194: "più dolce").
+     * Only between two staves, not in one. Same as osmd-dart (VexFlowMeasure._wordsAcross()).
+     */
+    protected wordsAcross(connector: VF.StaveConnector): { from: number, to: number }[] {
+        const staves: StaffLine[] = this.ParentStaffLine?.ParentMusicSystem?.StaffLines ?? [];
+        const topStave: any = (connector as any).top_stave;
+        const last: number = staves.indexOf(this.ParentStaffLine);
+        const first: number = staves.findIndex(line => line.Measures.some(measure => (measure as VexFlowMeasure).getVFStave?.() === topStave));
+        const result: { from: number, to: number }[] = [];
+        if (first < 0 || last <= first || (connector as any).type !== VF.StaveConnector.type.SINGLE_RIGHT) {
+            return result;
+        }
+        const x: number = (topStave.getX() + topStave.getWidth()) / unitInPixels;
+        const touching: number = 0.15; // words that only touch the line leave it whole
+        for (let i: number = first; i <= last; i++) {
+            for (const expression of staves[i].AbstractExpressions) {
+                const box: BoundingBox = expression.Label?.PositionAndShape;
+                if (!box || !expression.Label.Label?.text?.trim() ||
+                    box.AbsolutePosition.x + box.BorderLeft > x - touching || box.AbsolutePosition.x + box.BorderRight < x + touching) {
+                    continue;
+                }
+                const top: number = box.AbsolutePosition.y + box.BorderTop;
+                const bottom: number = box.AbsolutePosition.y + box.BorderBottom;
+                // between two neighbours of the staves the line goes through (not over or under all of them)
+                const betweenStaves: boolean = staves.slice(first, last).some((line, index) =>
+                    top >= line.PositionAndShape.AbsolutePosition.y + line.StaffHeight &&
+                    bottom <= staves[first + index + 1].PositionAndShape.AbsolutePosition.y);
+                if (betweenStaves) {
+                    result.push({ from: top * unitInPixels, to: bottom * unitInPixels });
+                }
+            }
+        }
+        return result;
     }
 
     /**
@@ -1532,6 +1570,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
                         (vftuplet as any).numberXShift = VexFlowMeasure.tupletNumberHeadShift(vftuplet);
                         // ... and close to them, outside the staff
                         this.applyTupletNumberHeadSideYShift(vftuplet);
+                        (vftuplet as any).bracketStartInset = this.tupletBracketStartInset(vftuplet);
                         this.drawTuplet(ctx, vftuplet, tuplet, voiceID);
                     }
                 }
@@ -1545,6 +1584,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
             }
             VexFlowMeasure.fitShortTieToNoteheads(tie);
             VexFlowMeasure.fitTieContinuationToSystemStart(tie);
+            this.liftTieOverBeams(tie);
             tie.setContext(ctx);
             tie.draw();
             // Vexflow draws the text of a tie, e.g. "H" of a hammer-on in a TAB staff (TabTie), after the tie's SVG group:
@@ -1554,6 +1594,90 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 group.appendChild(group.nextSibling);
             }
         }
+    }
+
+    /** The space (staff spaces) between a tie and the beam it passes over, see liftTieOverBeams(). */
+    public static readonly TieBeamClearance: number = 0.2;
+    /** The most a tie lifted by liftTieOverBeams() rises over its ends (staff spaces). */
+    public static readonly LiftedTieMaxHeight: number = 2;
+
+    /** Arches a tie higher where another voice's beam between its two notes lies on its curve: the tie ran along the beam and
+     * couldn't be told from it (Joachim, Hebräische Melodien Op.9 III, piano m177, the B flat over the eighths D E; Bruch,
+     * Romanze Op.85, piano m6-7, the A over the eighths C D). The editions have the tie over the beam. A tie that would have to
+     * rise more than LiftedTieMaxHeight stays as it is. Sets the tie's curve_lift; called before each draw. Same rule as
+     * osmd-dart's liftTieOverBeams().
+     */
+    private liftTieOverBeams(tie: VF.StaveTie): void {
+        const anyTie: any = tie as any;
+        const first: any = anyTie.first_note;
+        const last: any = anyTie.last_note;
+        if (tie instanceof VF.TabTie || !anyTie.render_options.curve_by_length) {
+            return;
+        }
+        anyTie.render_options.curve_lift = 0;
+        if (!(first instanceof VF.StaveNote) || !(last instanceof VF.StaveNote)) {
+            return;
+        }
+        const measures: VexFlowMeasure[] = [this];
+        if ((first as any).getStave() !== this.stave) {
+            // (the measure before stands at its own place only when the system is drawn)
+            const before: VexFlowMeasure = this.ParentStaffLine?.Measures[this.ParentStaffLine.Measures.indexOf(this) - 1] as VexFlowMeasure;
+            if (this.drawingForSkyline || before?.stave !== (first as any).getStave()) {
+                return;
+            }
+            measures.push(before);
+        }
+        const space: number = this.stave.getSpacingBetweenLines();
+        const direction: number = anyTie.direction ? anyTie.direction : last.getStemDirection(); // as StaveTie.draw()
+        const options: any = anyTie.render_options;
+        const firstX: number = first.getTieRightX() + options.tie_spacing;
+        const lastX: number = last.getTieLeftX() + options.tie_spacing;
+        const x0: number = firstX + options.first_x_shift;
+        const x1: number = lastX + options.last_x_shift;
+        const [cp1, cp2] = (VF.StaveTie as any).curveControlPoints(Math.abs(lastX - firstX));
+        let lift: number = 0;
+        for (const measure of measures) {
+            const beams: any[] = [...(measure.autoVfBeams ?? []), ...(measure.autoTupletVfBeams ?? [])];
+            for (const voiceID of Object.keys(measure.vfbeams ?? {})) {
+                beams.push(...measure.vfbeams[voiceID]);
+            }
+            for (const beam of beams) {
+                const notes: any[] = beam.getNotes();
+                if (beam.unbeamable || beam.stem_direction !== -direction || notes.includes(first) || notes.includes(last) ||
+                    notes.some(note => !(note instanceof VF.StaveNote) || (note as any).getStemDirection() !== beam.stem_direction ||
+                        (note as any).getStave() !== measure.stave)) {
+                    continue;
+                }
+                const beamX: number = notes[0].getStemX();
+                const from: number = Math.max(beamX, x0);
+                const to: number = Math.min(notes[notes.length - 1].getStemX(), x1);
+                if (!(from < to)) {
+                    continue;
+                }
+                const thickness: number = beam.render_options.beam_width * (1 + (beam.getBeamCount() - 1) * 1.5);
+                for (let i: number = 0; i < anyTie.first_indices.length; i++) {
+                    const y0: number = first.getYs()[anyTie.first_indices[i]] + options.y_shift * direction;
+                    const y1: number = last.getYs()[anyTie.last_indices[i]] + options.y_shift * direction;
+                    let onBeam: boolean = false;
+                    let needed: number = 0;
+                    for (let step: number = 0; step <= 8; step++) {
+                        const x: number = from + (to - from) * step / 8;
+                        const t: number = (x - x0) / (x1 - x0);
+                        // how far a control point moves the curve there; the line between the ends; the beam's outer edge
+                        const bulge: number = 2 * t * (1 - t);
+                        const line: number = y0 + (y1 - y0) * t;
+                        const beamY: number = beam.getSlopeY(x, beamX, beam.getBeamYToDraw(), beam.slope);
+                        const beyond: number = direction * (beamY - line); // of the beam's outer edge from the line
+                        onBeam ||= bulge * cp2 > beyond - thickness && bulge * cp1 < beyond;
+                        needed = Math.max(needed, (beyond + VexFlowMeasure.TieBeamClearance * space) / Math.max(bulge, 1e-6) - cp1);
+                    }
+                    if (onBeam && (cp2 + needed) / 2 <= VexFlowMeasure.LiftedTieMaxHeight * space) {
+                        lift = Math.max(lift, needed);
+                    }
+                }
+            }
+        }
+        options.curve_lift = lift;
     }
 
     /** Lets a tie between two close notes run over their note heads.
@@ -1568,7 +1692,9 @@ export class VexFlowMeasure extends GraphicalMeasure {
      * first note under a tie above, a stem-down last note over a tie below), and the start stays after a dotted first
      * note's dot where that dot is in the tie's way (the dot of a note on a line, above it, under a tie above). A tie past
      * the dot starts on the head too: between two dotted quarters a head apart (Sankey, Anywhere with Jesus m13 in the
-     * app) it was a dot next to the down stem of its last note. Displaced (second-interval) note heads keep Vexflow's ends.
+     * app) it was a dot next to the down stem of its last note. In a chord with a second the ends are at the tie's own head,
+     * displaced or not (Glazunov, Elegie Op.44, piano m64 in the app: three ties between the chords B3 F4 A4 B4 and F4 A4 B4
+     * were dots); an end stays where Vexflow has it when the other head of the second is on the tie's side.
      * Sets the tie's first_x_shift/last_x_shift; called before each draw. Same rule as osmd-dart's fitShortTieToNoteheads().
      */
     public static fitShortTieToNoteheads(tie: VF.StaveTie): void {
@@ -1583,7 +1709,11 @@ export class VexFlowMeasure extends GraphicalMeasure {
         }
         anyTie.render_options.first_x_shift = 0;
         anyTie.render_options.last_x_shift = 0;
-        if (first.getExtraLeftPx() !== 0 || first.getExtraRightPx() !== 0 || last.getExtraLeftPx() !== 0 || last.getExtraRightPx() !== 0) {
+        const firstIndices: number[] = anyTie.first_indices ?? [0];
+        const lastIndices: number[] = anyTie.last_indices ?? [0];
+        const displaced: boolean = first.getExtraLeftPx() !== 0 || first.getExtraRightPx() !== 0 ||
+            last.getExtraLeftPx() !== 0 || last.getExtraRightPx() !== 0;
+        if (displaced && (firstIndices.length !== 1 || lastIndices.length !== 1)) {
             return;
         }
         const tieSpacing: number = anyTie.render_options.tie_spacing ?? 0;
@@ -1594,18 +1724,22 @@ export class VexFlowMeasure extends GraphicalMeasure {
             return;
         }
         const direction: number = anyTie.direction ? anyTie.direction : last.getStemDirection(); // as StaveTie.draw()
-        const firstBegin: number = first.getNoteHeadBeginX();
-        const firstEnd: number = first.getNoteHeadEndX();
+        const firstOffset: number = VexFlowMeasure.headOffset(first, firstIndices[0]);
+        const lastOffset: number = VexFlowMeasure.headOffset(last, lastIndices[0]);
+        const firstBegin: number = first.getNoteHeadBeginX() + firstOffset;
+        const firstEnd: number = first.getNoteHeadEndX() + firstOffset;
         let start: number = (firstBegin + firstEnd) / 2;
-        if (first.isDotted() &&
-            VexFlowMeasure.dotInTheWay(first, anyTie.first_indices ?? [0], direction, anyTie.render_options.y_shift)) {
+        if (VexFlowMeasure.secondInTheWay(first, firstIndices[0], direction) || first.isDotted() &&
+            VexFlowMeasure.dotInTheWay(first, firstIndices, direction, anyTie.render_options.y_shift)) {
             start = firstX;
-        } else if (direction < 0 && first.hasStem() && first.getStemDirection() === VF.Stem.UP) {
+        } else if (direction < 0 && firstOffset === 0 && first.hasStem() && first.getStemDirection() === VF.Stem.UP) {
             start = firstEnd;
         }
-        const lastBegin: number = last.getNoteHeadBeginX();
-        let end: number = (lastBegin + last.getNoteHeadEndX()) / 2;
-        if (direction > 0 && last.hasStem() && last.getStemDirection() === VF.Stem.DOWN) {
+        const lastBegin: number = last.getNoteHeadBeginX() + lastOffset;
+        let end: number = (lastBegin + last.getNoteHeadEndX() + lastOffset) / 2;
+        if (VexFlowMeasure.secondInTheWay(last, lastIndices[0], direction)) {
+            end = lastX;
+        } else if (direction > 0 && lastOffset === 0 && last.hasStem() && last.getStemDirection() === VF.Stem.DOWN) {
             end = lastBegin;
         }
         if (end - start <= lastX - firstX) {
@@ -1613,6 +1747,22 @@ export class VexFlowMeasure extends GraphicalMeasure {
         }
         anyTie.render_options.first_x_shift = start - firstX;
         anyTie.render_options.last_x_shift = end - lastX;
+    }
+
+    /** How far (px) the note's head [index] is drawn from its undisplaced heads: on the other side of the stem for a displaced
+     * one, as NoteHead.getAbsoluteX(). */
+    private static headOffset(note: any, index: number): number {
+        return note.note_heads[index]?.isDisplaced() ? (note.getGlyphWidth() - (VF.Stem as any).WIDTH / 2) * note.getStemDirection() : 0;
+    }
+
+    /** Whether the other head of a second is next to the note's head [index] on the side of a tie curved in [direction]. */
+    private static secondInTheWay(note: any, index: number, direction: number): boolean {
+        const ys: number[] = note.getYs();
+        const space: number = note.getStave().getSpacingBetweenLines();
+        return note.note_heads.some((head: any, i: number) => {
+            const off: number = (ys[i] - ys[index]) * direction;
+            return off > 0 && off < 0.75 * space && head.isDisplaced() !== note.note_heads[index]?.isDisplaced();
+        });
     }
 
     /** Whether an augmentation dot of the first note's tick (all voices of the staff) is where a short tie from its heads
@@ -2094,6 +2244,82 @@ export class VexFlowMeasure extends GraphicalMeasure {
             beam.postFormat();
             this.moveBeamClearOfInStaffClefs(beam);
         }
+        this.moveGraceBeamsInsideBeams(beams);
+    }
+
+    /** The space (staff spaces) between the beam of grace notes and the beam of the notes they stand among, on the same side of
+     *  the noteheads. */
+    public static readonly GraceBeamClearance: number = 0.5;
+    /** The least distance (staff spaces) of a grace note's beam from its head's centre when moveGraceBeamsInsideBeams() moves it. */
+    public static readonly GraceBeamHeadDistance: number = 0.6;
+
+    /**
+     * Shortens the stems of beamed grace notes whose beam reaches the beam of the notes they stand among: over ledger lines
+     * the notes' beam is as close to the heads as the grace notes' own, and the two ran into each other, so the beams couldn't
+     * be counted (Vieuxtemps, Capriccio Op.55, m9, 10, 13, 17 and 18, two or three beams of the grace notes in the 16ths' beam).
+     * The edition has the grace notes' beam GraceBeamClearance inside. The beam keeps its slope and moves toward its heads, not
+     * closer than GraceBeamHeadDistance. As osmd-dart VexFlowMeasure._moveGraceBeamsInsideBeams().
+     */
+    private moveGraceBeamsInsideBeams(beams: VF.Beam[]): void {
+        const space: number = this.stave.getSpacingBetweenLines();
+        for (const graceBeam of beams as any[]) {
+            const graces: any[] = graceBeam.getNotes();
+            if (graces[0].getCategory() !== "gracenotes" || graceBeam.unbeamable || graceBeam.insideBeam) {
+                continue;
+            }
+            graceBeam.insideBeam = true;
+            let main: any;
+            let group: any;
+            for (const staffEntry of this.staffEntries) {
+                for (const gve of staffEntry.graphicalVoiceEntries) {
+                    const note: any = (gve as VexFlowVoiceEntry).vfStaveNote;
+                    const own: any = note?.getModifiers?.().find((modifier: any) => modifier.grace_notes?.includes(graces[0]));
+                    if (own) {
+                        main = note;
+                        group = own;
+                    }
+                }
+            }
+            const beam: any = main?.beam;
+            if (!beam || beam.unbeamable) {
+                continue;
+            }
+            const notes: any[] = beam.getNotes();
+            const index: number = notes.indexOf(main);
+            const dir: number = beam.stem_direction;
+            if (index < 1 || graceBeam.stem_direction !== dir || notes.some(note => note.getStave() !== this.stave) ||
+                [...notes, ...graces].some(note => note.getStemDirection() !== dir)) {
+                continue;
+            }
+            // the grace notes' place as GraceNoteGroup.draw() gives it (the notes' tick contexts are formatted)
+            group.alignSubNotesWithNote(group.getGraceNotes(), main);
+            // the beams between the note before and the main note
+            const count: number = Math.max(1, Math.min(notes[index - 1].getGlyph().beam_count, main.getGlyph().beam_count));
+            const beamWidth: number = beam.render_options.beam_width;
+            const thickness: number = beamWidth + (count - 1) * beamWidth * 1.5;
+            const graceWidth: number = graceBeam.render_options.beam_width;
+            const graceThickness: number = graceWidth + (graceBeam.getBeamCount() - 1) * graceWidth * 1.5;
+            const firstX: number = notes[0].getStemX();
+            const graceFirstX: number = graces[0].getStemX();
+            let shift: number = 0;
+            let room: number = Infinity;
+            for (const grace of graces) {
+                const x: number = grace.getStemX();
+                const inner: number = beam.getSlopeY(x, firstX, beam.getBeamYToDraw(), beam.slope) + dir * thickness;
+                const graceLine: number = graceBeam.getSlopeY(x, graceFirstX, graceBeam.getBeamYToDraw(), graceBeam.slope);
+                shift = Math.max(shift, dir * (inner - graceLine) + VexFlowMeasure.GraceBeamClearance * space);
+                const head: number = dir === VF.Stem.UP ? Math.min(...grace.getYs()) : Math.max(...grace.getYs());
+                room = Math.min(room, dir * (head - graceLine) - graceThickness - VexFlowMeasure.GraceBeamHeadDistance * space);
+            }
+            shift = Math.min(shift, room);
+            if (shift <= 0) {
+                continue;
+            }
+            for (const grace of graces) {
+                const stem: any = grace.getStem?.();
+                stem?.setExtension(stem.getExtension() - shift);
+            }
+        }
     }
 
     /** The clearance between a beam and an in-staff clef it passes, in staff spaces. */
@@ -2108,7 +2334,8 @@ export class VexFlowMeasure extends GraphicalMeasure {
      * clef (Sibelius: the beam above the F clef). The beam keeps its slope and moves
      * outward until it is BeamInStaffClefClearance staff spaces away from the clef's outline box: its stems are extended
      * (a post-formatted beam is drawn from its first stem's tip). Not for flat beams; only for
-     * a beam whose notes are all on this stave (OSMD places cross-staff beams itself) that overlaps the clef. Same as
+     * a beam whose notes are all on this stave (OSMD places cross-staff beams itself) that overlaps the clef, and
+     * not where the move would take it into the heads on its far side. Same as
      * osmd-dart VexFlowMeasure._moveBeamClearOfInStaffClefs().
      */
     private moveBeamClearOfInStaffClefs(beam: VF.Beam): void {
@@ -2168,6 +2395,18 @@ export class VexFlowMeasure extends GraphicalMeasure {
         }
         if (shift <= 0) {
             return;
+        }
+        // (a beam with stems in both directions lies between two groups of heads: away from the clef it ran through the
+        //   heads on its far side, Joachim, Hebräische Melodien III m129, an F clef after the first of the beam's notes; the
+        //   print leaves the beam between the heads)
+        for (const note of notes) {
+            if (note.isRest() || note.getStemDirection() === dir) {
+                continue;
+            }
+            const line: number = b.getSlopeY(note.getStemX(), firstX, firstTipY, b.slope) - dir * shift;
+            if (note.getYs().some((y: number) => dir * (line - y) < space / 2)) {
+                return;
+            }
         }
         for (const note of notes) {
             const stem: any = note.getStem?.();
@@ -4780,6 +5019,44 @@ export class VexFlowMeasure extends GraphicalMeasure {
     /** The list of VexFlow beams of this measure that the given one is in, undefined if there is none. */
     public beamsWith(beam: VF.Beam): VF.Beam[] {
         return Object.values(this.vfbeams).find(beams => beams.includes(beam));
+    }
+
+    /**
+     * How far (px) a tuplet's bracket is to start right of its place (VexFlowPatch tuplet.js) to clear a notehead of another
+     * voice there: the bracket of a sextuplet began on the head of the half note A5 over its first rest, which read as struck
+     * through (Bruch, Romanze Op.85, piano m73; the edition starts the bracket after that note). 0 without such a head.
+     * As in osmd-dart.
+     */
+    private tupletBracketStartInset(vftuplet: any): number {
+        if (!vftuplet.bracketed || vftuplet.curved) {
+            return 0;
+        }
+        try {
+            const notes: any[] = vftuplet.getNotes();
+            const start: number = notes[0].getTieLeftX() - 5;
+            const y: number = vftuplet.getYPosition();
+            const hookY: number = y + vftuplet.location * 10;
+            let inset: number = 0;
+            for (const staffEntry of this.staffEntries) {
+                for (const gve of staffEntry.graphicalVoiceEntries) {
+                    const note: any = (gve as VexFlowVoiceEntry).vfStaveNote;
+                    if (!(note instanceof VF.StaveNote) || notes.includes(note) || note.isRest() || gve.parentVoiceEntry.IsGrace ||
+                        !gve.notes.some(n => n.sourceNote.PrintObject)) {
+                        continue;
+                    }
+                    const left: number = (note as any).getNoteHeadBeginX();
+                    const right: number = (note as any).getNoteHeadEndX();
+                    if (left > start + 10 || right < start - 1 ||
+                        !note.getYs().some((headY: number) => headY + 5 > Math.min(y, hookY) && headY - 5 < Math.max(y, hookY))) {
+                        continue;
+                    }
+                    inset = Math.max(inset, right + 4 - start);
+                }
+            }
+            return inset;
+        } catch (e) {
+            return 0; // (a note without its place yet)
+        }
     }
 
     private applyTupletNumberHeadSideYShift(vftuplet: any): void {
