@@ -224,6 +224,17 @@ describe("Tempo state", (): void => {
         // "Tempo I°" ends "più tranquillo" after "a tempo" ended "Più mosso"
         expect(await play(start, tempoWords("più tranquillo"), tempoWords("Più mosso"), tempoWords("a tempo"), tempoWords("Tempo I°")))
             .to.deep.equal([100, 90, 103.5, 90, 100]);
+        // "rubato" keeps the tempo that "a tempo" returns to (Vitali, Chaconne full score m65-77)
+        expect(await play(start, tempoWords("più largo"), tempoWords("rubato"), tempoWords("a tempo"))).to.deep.equal([100, 85, 85, 100]);
+        expect(await play(start, tempoWords("più largo"), tempoWords("poco rubato"), tempoWords("a tempo"))).to.deep.equal([100, 85, 85, 100]);
+        expect(await play(start, tempoWords("rubato"), tempoWords("a tempo"), tempoWords("rubato"))).to.deep.equal([100, 100, 100, 100]);
+        // also after a tempo given with it, which stays
+        expect((await play(start, tempoWords("più largo"), metronome("quarter", false, 60) + tempoWords("rubato"), tempoWords("a tempo"))).slice(-1))
+            .to.deep.equal([60]);
+        // but its own sound tempo is a change to return from
+        expect(await play(start, tempoWords("rubato", "<sound tempo=\"70\"/>"), tempoWords("a tempo"))).to.deep.equal([100, 70, 100]);
+        // and "a tempo" after a rit. still returns to the tempo before that
+        expect(await play(start, tempoWords("più largo"), tempoWords("poco rit."), tempoWords("a tempo"))).to.deep.equal([100, 85, 85, 85]);
         // a tempo given at the same moment is the tempo
         expect(await play(start, tempoWords("Più animato") + metronome("quarter", false, 76), "")).to.deep.equal([100, 76, 76]);
         // "meno" is a tempo above the staff, and belongs to the dynamics below it or next to a dynamic there

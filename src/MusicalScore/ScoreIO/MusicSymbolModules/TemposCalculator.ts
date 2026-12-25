@@ -65,6 +65,8 @@ export class TemposCalculator implements IAfterSheetReadingModule {
         const priority: (mte: MultiTempoExpression) => number = TemposCalculator.playbackPriority;
         AllExp.sort((x, y) => x.AbsolutePlaybackTimestamp.RealValue - y.AbsolutePlaybackTimestamp.RealValue ||
             priority(x) - priority(y) || readingOrder.get(x) - readingOrder.get(y));
+        // (before the next step gives them the sound tempo of another expression)
+        const rubatos: Set<MultiTempoExpression> = new Set(AllExp.filter(mte => TemposCalculator.isRubatoOnly(mte)));
         TemposCalculator.resolveSimultaneousSoundTempos(AllExp, readingOrder);
         const primoTempo: number = TemposCalculator.cleanExpListStartingEntry(musicSheet, AllExp);
         const ExpressionsList: MultiTempoExpression[] = [];
@@ -192,6 +194,9 @@ export class TemposCalculator implements IAfterSheetReadingModule {
                 //   the tempo of the piece (e.g. Poco allegretto). "a tempo" itself keeps the tempo to return to.
                 if (relativeWord?.factor) {
                     aTempo = relative.before;
+                } else if (rubatos.has(mte)) {
+                    // It keeps the tempo in force and the one to return to: "più largo", "rubato", "a tempo" returns to
+                    //   the tempo before "più largo".
                 } else if (TemposCalculator.isTemporaryChange(mte) && !isAtStart && !(relativeWord && mte.PlaybackTempoInBpm > 0)) {
                     aTempo = tempoBeforeTimestamp;
                 } else if (mte.InstantaneousTempo?.ChangeSubType !== ChangeSubType.atempo) {
@@ -421,6 +426,12 @@ export class TemposCalculator implements IAfterSheetReadingModule {
             return mte.InstantaneousTempo.isTemporaryChange();
         }
         return mte.ContinuousTempo !== undefined;
+    }
+    /** Whether the expression is a "rubato" that gives no tempo itself (by a sound tempo),
+     *  see InstantaneousTempoExpression.isRubato().
+     */
+    private static isRubatoOnly(mte: MultiTempoExpression): boolean {
+        return !!mte.InstantaneousTempo?.isRubato() && !mte.ContinuousTempo && !(mte.PlaybackTempoInBpm > 0);
     }
     /** Clean the start of the  expressions list and return the TempoPrimo BPM (in quarter notes per minute).
      *

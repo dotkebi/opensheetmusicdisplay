@@ -1,4 +1,5 @@
 import {AbstractTempoExpression} from "./AbstractTempoExpression";
+import {ContinuousTempoExpression} from "./ContinuousExpressions/ContinuousTempoExpression";
 import {PlacementEnum} from "./AbstractExpression";
 import {Fraction} from "../../../Common/DataObjects/Fraction";
 import {MultiTempoExpression} from "./MultiTempoExpression";
@@ -541,6 +542,13 @@ export class InstantaneousTempoExpression extends AbstractTempoExpression {
     }
     public getAbsoluteFloatTimestamp(): number {
         return Fraction.plus(this.ParentMultiTempoExpression.SourceMeasureParent.AbsoluteTimestamp, this.ParentMultiTempoExpression.Timestamp).RealValue;
+    }
+    /** Whether this only asks for freedom within the tempo in force: "rubato", "poco rubato". Not "Allegro rubato", which
+     *  gives a tempo, nor "rit. e rubato", which changes it. Same rule as osmd-dart.
+     */
+    public isRubato(): boolean {
+        return (this.TempoType === TempoType.change && this.ChangeSubType === ChangeSubType.none || this.TempoType === TempoType.addon) &&
+            /(^|[^\p{L}])rubato(?!\p{L})/iu.test(this.label) && !ContinuousTempoExpression.isGradualTempoChange(this.label);
     }
     /** Whether this changes the tempo in force for a while rather than giving a tempo of its own, so that "a tempo"
      *  returns to the tempo before it: a change word like rit. or accel., a word with only add-ons like poco rit.,
