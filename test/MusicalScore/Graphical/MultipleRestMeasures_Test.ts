@@ -161,6 +161,30 @@ describe("Multiple rest measures", () => {
         expect(container.querySelectorAll(".vf-multirest").length, "multiple rest measures drawn").to.equal(0);
     });
 
+    it("keeps a <multiple-rest> of the MusicXML when an instrument is hidden and shown again", async () => {
+        const note: string = "<note><pitch><step>D</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note>";
+        const rest: string = "<note><rest/><duration>4</duration></note>";
+        const attributes: string = "<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time>" +
+            "<clef><sign>G</sign><line>2</line></clef></attributes>";
+        const multipleRest: string = "<attributes><measure-style><multiple-rest>2</multiple-rest></measure-style></attributes>";
+        const part: (id: string, contents: string[]) => string = (id, contents) => `<part id="${id}">` + contents.map((content, index) =>
+            `<measure number="${index + 1}">${index === 0 ? attributes : ""}${content}</measure>`).join("") + "</part>";
+        // the violin rests in measures 2-5, and has a multiple rest measure for 3-4 in the MusicXML
+        await osmd.load(`<?xml version="1.0"?><score-partwise version="4.0"><part-list>
+            <score-part id="P1"><part-name>Violin</part-name></score-part><score-part id="P2"><part-name>Piano</part-name></score-part>
+            </part-list>${part("P1", [note, rest, multipleRest + rest, rest, rest, note])}${part("P2", Array(6).fill(note))}</score-partwise>`);
+        osmd.render();
+        expect(multipleRestMeasureCounts(), "both instruments shown").to.deep.equal([0, 0, 2, 0, 0, 0]);
+        for (const visible of [false, true]) {
+            osmd.Sheet.Instruments[1].Visible = visible;
+            osmd.updateGraphic();
+            osmd.render();
+        }
+        expect(multipleRestMeasureCounts(), "piano shown again").to.deep.equal([0, 0, 2, 0, 0, 0]);
+        expect(osmd.Sheet.SourceMeasures.map(measure => measure.isReducedToMultiRest ?? false))
+            .to.deep.equal([false, false, true, true, false, false]);
+    });
+
     it("generates multiple rest measures where only a hidden voice plays, with render() alone (Voice.Visible)", async () => {
         const attributes: string = "<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time>" +
             "<clef><sign>G</sign><line>2</line></clef></attributes>";

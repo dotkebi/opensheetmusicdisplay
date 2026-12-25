@@ -80,6 +80,17 @@ describe("IntervalTransposeCalculator", (): void => {
                 .to.equal("A1");
         });
 
+        it("transposes keys as the default calculator does, also Gb major, and keeps the original key", (): void => {
+            for (const [fifths, halftones, expected] of [[-6, -2, 4], [-6, 1, 1], [-6, 6, 0], [0, -2, -2], [4, 1], [6, -2], [-7, 1], [7, -1]]) {
+                const defaultKey: KeyInstruction = new KeyInstruction(undefined, fifths);
+                new TransposeCalculator().transposeKey(defaultKey, halftones);
+                const key: KeyInstruction = transposedKey(fifths, halftones);
+                expect(key.Key, `${fifths} by ${halftones}`).to.equal(expected ?? defaultKey.Key);
+                expect(key.Key, `${fifths} by ${halftones}`).to.equal(defaultKey.Key);
+                expect(key.keyTypeOriginal, `${fifths} by ${halftones}`).to.equal(fifths);
+            }
+        });
+
         it("falls back to the default calculator for intervals it can't spell and for microtones", (): void => {
             const fallback: TransposeCalculator = new TransposeCalculator();
             const key: KeyInstruction = transposedKey(0, 6);

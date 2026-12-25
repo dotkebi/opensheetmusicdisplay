@@ -2488,6 +2488,11 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       // we do already use the min/max in MusicSheetCalculator.calculateDynamicsExpressions,
       // but this may be necessary for StaffLinkedExpressions, not tested.
     }
+    if (multiExpression.OtherSideDynamic) {
+      const otherSide: MultiExpression = new MultiExpression(multiExpression.SourceMeasureParent, multiExpression.Timestamp);
+      otherSide.InstantaneousDynamic = multiExpression.OtherSideDynamic;
+      this.calculateDynamicExpressionsForMultiExpression(otherSide, measureIndex, staffIndex);
+    }
     // calculate absolute Timestamp
     const absoluteTimestamp: Fraction = multiExpression.AbsoluteTimestamp;
     const measures: GraphicalMeasure[] = this.graphicalMusicSheet.MeasureList[measureIndex];

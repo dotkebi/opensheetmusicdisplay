@@ -3,6 +3,7 @@ import {SourceStaffEntry} from "./SourceStaffEntry";
 import {Fraction} from "../../Common/DataObjects/Fraction";
 import {NoteEnum, Pitch} from "../../Common/DataObjects/Pitch";
 import {Beam} from "./Beam";
+import {CrossMeasureBeam} from "./CrossMeasureBeam";
 import {Tuplet} from "./Tuplet";
 import {Tie} from "./Tie";
 import {Staff} from "./Staff";
@@ -256,6 +257,8 @@ export class Note {
      *  the MusicXML (PlacementEnum.NotYetDefined if none). Undefined if there is none. A short tie is drawn to the right of the
      *  note, see VexFlowMusicSheetCalculator.layoutLetRingTie(). */
     public LetRingDirection: PlacementEnum;
+    /** The beam that goes on over the barline from this note, or to it from the measure before. */
+    public CrossMeasureBeam: CrossMeasureBeam;
     /** The slurs of the note as written, where the layout has put some at another note of its chord
      *  (CrossStaffChord.placeSlurs()), else its NoteSlurs. For playback. */
     public get WrittenSlurs(): Slur[] {

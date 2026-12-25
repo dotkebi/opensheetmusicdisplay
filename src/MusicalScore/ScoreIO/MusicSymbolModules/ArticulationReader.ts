@@ -230,8 +230,15 @@ export class ArticulationReader {
         continue;
       }
       const articulationEnum: ArticulationEnum = xmlElementToArticulationEnum[xmlArticulation];
-      const node: IXmlElement = technicalNode.element(xmlArticulation);
-      if (node) {
+      const nodes: IXmlElement[] = technicalNode.elements(xmlArticulation);
+      // A harmonic with print-object="no" (its notes and their heads say it all) isn't drawn, as an articulation of a
+      //   <notations print-object="no">; one that is drawn may be beside it. Same as osmd-dart.
+      const isHidden: (node: IXmlElement) => boolean = (node: IXmlElement) =>
+        xmlArticulation === "harmonic" && node.attribute("print-object")?.value === "no";
+      for (const node of [nodes.find(other => !isHidden(other)), nodes.find(isHidden)]) {
+        if (!node) {
+          continue;
+        }
         let placement: PlacementEnum; // set undefined by default, to not restrict placement
         if (node.attribute("placement")?.value === "above") {
           placement = PlacementEnum.Above;
@@ -240,6 +247,7 @@ export class ArticulationReader {
           placement = PlacementEnum.Below;
         }
         const newArticulation: Articulation = new Articulation(articulationEnum, placement);
+        newArticulation.printObject = !isHidden(node);
         if (!currentVoiceEntry.hasArticulation(newArticulation)) {
           currentVoiceEntry.Articulations.push(newArticulation);
         }

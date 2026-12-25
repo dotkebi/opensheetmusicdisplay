@@ -1194,6 +1194,14 @@ export class ExpressionReader {
                 instantaneousDynamicExpression.InMeasureTimestamp = inSourceMeasureCurrentFraction.clone();
                 instantaneousDynamicExpression.YPositionXml = ExpressionReader.readYPositionXml(dynamicsNode);
                 this.getMultiExpression.addExpression(instantaneousDynamicExpression, "");
+                if (existingDynamic) {
+                    if (markingText !== existingDynamic.DynamicExpression) {
+                        this.getMultiExpression.OtherSideDynamic = undefined;
+                    } else if (existingDynamic.Placement === PlacementEnum.Above && this.placement === PlacementEnum.Below ||
+                               existingDynamic.Placement === PlacementEnum.Below && this.placement === PlacementEnum.Above) {
+                        this.getMultiExpression.OtherSideDynamic = existingDynamic;
+                    }
+                }
                 // addExpression unnecessary now?:
                 //const multiExpression = this.getMultiExpression(ExpressionType.InstantaneousDynamic, numberXml);
                 //multiExpression.addExpression(instantaneousDynamicExpression, "");

@@ -135,8 +135,8 @@ describe("Small symbols", () => {
         expect(texts).to.deep.equal([
             "o 3", "3 *", "T *", "o T",
             "3 o", "3 *", "o 3", "T o 3",
-            // (a ring on the other side stays at the note; a <harmonic print-object="no"> is drawn as before)
-            "3 *", "o 3", "3 *", "3 o 1 T"]);
+            // (a ring on the other side stays at the note; a <harmonic print-object="no"> isn't drawn)
+            "3 *", "o 3", "3", "3 o 1 T"]);
         for (const voiceEntry of osmd.Sheet.Instruments[0].Voices[0].VoiceEntries) {
             expect(voiceEntry.Articulations.some(articulation => articulation.articulationEnum === ArticulationEnum.naturalharmonic)).to.equal(true);
         }
