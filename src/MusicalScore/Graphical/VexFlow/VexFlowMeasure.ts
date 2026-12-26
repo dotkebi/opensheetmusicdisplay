@@ -2,7 +2,7 @@ import Vex from "vexflow";
 import VF = Vex.Flow;
 import {GraphicalMeasure} from "../GraphicalMeasure";
 import {VexFlowMeasureRepeat} from "./VexFlowMeasureRepeat";
-import {BarlineFermata, SourceMeasure} from "../../VoiceData/SourceMeasure";
+import {BarlineFermata, MiddleBarline, SourceMeasure} from "../../VoiceData/SourceMeasure";
 import {Staff} from "../../VoiceData/Staff";
 import {StaffLine} from "../StaffLine";
 import {GraphicalSlur} from "../GraphicalSlur";
@@ -77,7 +77,15 @@ export interface DrawnBarlineFermata {
     ink: { left: number, top: number, right: number, bottom: number };
 }
 
+/** A barline inside a measure at its staff (see VexFlowMeasure.inStaffBarlines). */
+interface InStaffBarline {
+    timestamp: Fraction;
+    vfNote: VF.BarNote;
+    attachedToNote: boolean;
+}
+
 export class VexFlowMeasure extends GraphicalMeasure {
+    private vfInStaffBarlines: InStaffBarline[];
     /** Capability markers used by consumers to avoid reinstalling obsolete runtime patches. */
     public static readonly HasMeasureLocalCorrectNotePositions: boolean = true;
     public static readonly HasIntrinsicTickCorrection: boolean = true;
@@ -570,6 +578,8 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     case SystemLinesEnum.BoldThinDots:
                         // the begin barline: the line at the staff's start only with renderInitialLine (VexFlowPatch's Barline.draw())
                         (this.stave as any).modifiers[0].renderInitialLine = renderInitialLine;
+                        // (not a repeat: without its dots)
+                        (this.stave as any).modifiers[0].withoutRepeatDots = this.parentSourceMeasure?.beginsWithHeavyBarline() ?? false;
                         this.stave.setBegBarType(VF.Barline.type.REPEAT_BEGIN);
                         break;
                     default:
@@ -4299,7 +4309,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 if (vfse && !voiceEntry.parentVoiceEntry?.GraceAfterMainNote) {
                     this.attachInStaffKeys(vfse, vexFlowVoiceEntry.vfStaveNote as VF.StaveNote);
                 }
-                if (vfse && vfse.vfClefBefore && vfse.vfKeys.length === 0 &&
+                if (vfse && vfse.vfClefBefore && vfse.vfKeys.length === 0 && !this.inStaffBarlineAt(vfse.sourceStaffEntry.Timestamp) &&
                     !voiceEntry.parentVoiceEntry?.GraceAfterMainNote && vfse !== staffEntryWithClef) {
                     staffEntryWithClef = vfse;
                     // the clef is drawn with the style of a hidden note's notehead: transparent, or with RenderHiddenNotes in
@@ -4390,10 +4400,14 @@ export class VexFlowMeasure extends GraphicalMeasure {
     /** Share modifier spacing with the note's accidentals, and keep clef/key order explicit. */
     private attachInStaffKeys(entry: VexFlowStaffEntry, note: VF.StaveNote): void {
         const keys: VexFlowKeySignatureNote[] = entry.vfKeys.filter(key => !key.attachedToNote);
-        if (keys.length === 0) {
+        const barline: InStaffBarline = this.inStaffBarlineAt(entry.sourceStaffEntry.Timestamp);
+        if (keys.length === 0 && (!barline || barline.attachedToNote)) {
             return;
         }
-        const instructions: VF.Note[] = entry.vfClefBefore ? [entry.vfClefBefore, ...keys] : keys;
+        const instructions: VF.Note[] = this.inStaffInstructions(entry);
+        if (barline) {
+            barline.attachedToNote = true;
+        }
         for (const instruction of instructions) {
             instruction.setStave(this.stave);
         }
@@ -4408,26 +4422,74 @@ export class VexFlowMeasure extends GraphicalMeasure {
         }
     }
 
+    /** The barline inside this measure at this staff and the given time (SourceMeasure.middleBarlines), undefined without one. */
+    private inStaffBarlineAt(timestamp: Fraction): InStaffBarline {
+        return this.inStaffBarlines.find((barline: InStaffBarline) => barline.timestamp.Equals(timestamp));
+    }
+
+    /** The barlines drawn inside this measure at this staff. One at the measure's end, before a courtesy key or time
+     *  (Schubert, Piano Trio D 898 II m99), isn't: the measure's own barline is there. */
+    private get inStaffBarlines(): InStaffBarline[] {
+        if (!this.vfInStaffBarlines) {
+            const measure: SourceMeasure = this.parentSourceMeasure;
+            const staffIndex: number = this.ParentStaff?.idInMusicSheet;
+            this.vfInStaffBarlines = (this.hasNoStaffLines ? [] : measure?.middleBarlines ?? [])
+                .filter((barline: MiddleBarline) => barline.staffIndex === staffIndex && barline.timestamp.RealValue > 0 &&
+                    barline.timestamp.lt(measure.Duration))
+                .map((barline: MiddleBarline) => {
+                    const type: VF.Barline.type = barline.style === SystemLinesEnum.DoubleThin ? VF.Barline.type.DOUBLE :
+                        barline.style === SystemLinesEnum.ThinBold ? VF.Barline.type.END :
+                        VF.Barline.type.SINGLE; // the others as a regular barline, as at the end of a measure
+                    return { timestamp: barline.timestamp, vfNote: new VF.BarNote().setType(type), attachedToNote: false };
+                });
+        }
+        return this.vfInStaffBarlines;
+    }
+
+    /** What is drawn before the entry's notes inside the measure: a barline, first, so that it is at the same place in all
+     *  staves, a clef and a key signature. */
+    private inStaffInstructions(entry: VexFlowStaffEntry): VF.Note[] {
+        const barline: InStaffBarline = this.inStaffBarlineAt(entry.sourceStaffEntry.Timestamp);
+        const instructions: VF.Note[] = entry.vfKeys.filter((key: VexFlowKeySignatureNote): boolean => !key.attachedToNote);
+        if (entry.vfClefBefore) {
+            instructions.unshift(entry.vfClefBefore);
+        }
+        if (barline && !barline.attachedToNote) {
+            instructions.unshift(barline.vfNote);
+        }
+        return instructions;
+    }
+
     protected createInStaffInstructionVoice(): void {
-        const entries: VexFlowStaffEntry[] = (this.staffEntries as VexFlowStaffEntry[])
-            .filter((entry: VexFlowStaffEntry): boolean => entry.vfKeys.some((key: VexFlowKeySignatureNote): boolean => !key.attachedToNote));
+        const entries: { timestamp: Fraction, entry?: VexFlowStaffEntry, barline?: InStaffBarline }[] =
+            (this.staffEntries as VexFlowStaffEntry[])
+            .filter((entry: VexFlowStaffEntry): boolean => entry.vfKeys.some((key: VexFlowKeySignatureNote): boolean => !key.attachedToNote))
+            .map((entry: VexFlowStaffEntry) => ({ timestamp: entry.sourceStaffEntry.Timestamp, entry }));
+        // the barlines inside the measure where no note of this staff starts
+        for (const barline of this.inStaffBarlines) {
+            if (!barline.attachedToNote && !entries.some(place => place.timestamp.Equals(barline.timestamp))) {
+                entries.push({ timestamp: barline.timestamp, barline });
+            }
+        }
         if (entries.length === 0) {
             return;
         }
+        entries.sort((a, b) => a.timestamp.RealValue - b.timestamp.RealValue);
         // A graphical-only voice positions signatures where no note starts.
         const voice: VF.Voice = new VF.Voice({num_beats: 4, beat_value: 4}).setMode(VF.Voice.Mode.SOFT);
-        const start: Fraction = entries[0].sourceStaffEntry.Timestamp;
+        const start: Fraction = entries[0].timestamp;
         if (start.RealValue > 0) {
             voice.addTickables(VexFlowConverter.GhostNotes(start));
         }
         for (let index: number = 0; index < entries.length; index++) {
-            const entry: VexFlowStaffEntry = entries[index];
-            const end: Fraction = entries[index + 1]?.sourceStaffEntry.Timestamp || this.parentSourceMeasure.Duration;
-            const duration: Fraction = Fraction.minus(end, entry.sourceStaffEntry.Timestamp);
-            const keys: VF.KeySigNote[] = entry.vfKeys.filter((key: VexFlowKeySignatureNote): boolean => !key.attachedToNote);
-            const instructions: VF.Note[] = entry.vfClefBefore ? [entry.vfClefBefore, ...keys] : keys;
+            const { timestamp, entry, barline } = entries[index];
+            const end: Fraction = entries[index + 1]?.timestamp || this.parentSourceMeasure.Duration;
+            const duration: Fraction = Fraction.minus(end, timestamp);
+            const instructions: VF.Note[] = entry ? this.inStaffInstructions(entry) : [barline.vfNote];
             const carrier: VF.GhostNote = VexFlowKeySignatureNote.createCarrier(instructions, this.stave);
-            entry.vfInStaffInstructionNote = carrier;
+            if (entry) {
+                entry.vfInStaffInstructionNote = carrier;
+            }
             const vfTicks: VF.Fraction = carrier.getTicks();
             vfTicks.numerator = duration.GetExpandedNumerator() * VF.RESOLUTION;
             vfTicks.denominator = duration.Denominator;

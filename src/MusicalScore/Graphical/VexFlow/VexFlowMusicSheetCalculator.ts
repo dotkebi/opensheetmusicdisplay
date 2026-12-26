@@ -2633,7 +2633,10 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
 
       if (!graphicalContinuousDynamic.IsVerbal && continuousDynamic.EndMultiExpression) {
         try {
-        this.calculateGraphicalContinuousDynamic(graphicalContinuousDynamic, dynamicStartPosition, graceEndX);
+        // (after a dynamic at its start it begins right of that)
+        const wedgeStart: PointF2D = graphicalContinuousDynamic.IsSoftAccent || multiExpression.InstantaneousDynamic ? dynamicStartPosition :
+          this.wedgeStartPosition(continuousDynamic, multiExpression, startMeasure, staffIndex, dynamicStartPosition);
+        this.calculateGraphicalContinuousDynamic(graphicalContinuousDynamic, wedgeStart, graceEndX);
         graphicalContinuousDynamic.updateSkyBottomLine();
         } catch (e) {
           // a wedge whose calculation fails isn't drawn, instead of failing the whole render
@@ -2645,6 +2648,45 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         log.warn("This continuous dynamic is not covered. measure" + multiExpression.SourceMeasureParent.MeasureNumber);
       }
     }
+  }
+
+  /**
+   * Where a wedge without a dynamic at its start begins, position being the x of its time from the notes of its own staff:
+   * - at a time where only another staff of the instrument has a note, at that note, not in proportion between the notes of its own
+   *   (Joachim, Hebräische Melodien Op.9 III, piano m39: the crescendo from the left hand's note under the right hand's half note
+   *   began left of it). Not the second of a pair "<>", which starts where the first one ends.
+   * - right of the wavy line of an arpeggio through both staves, as a dynamic (VexFlowMeasure.crossStaffArpeggioXAt(); Op.9 II,
+   *   piano m17).
+   * Same as osmd-dart.
+   */
+  private wedgeStartPosition(wedge: ContinuousDynamicExpression, start: MultiExpression, measure: GraphicalMeasure,
+                             staffIndex: number, position: PointF2D): PointF2D {
+    const staffLine: StaffLine = measure.ParentStaffLine;
+    let x: number = position.x;
+    const startsAt: (se: GraphicalStaffEntry) => boolean = se =>
+      se.relInMeasureTimestamp.Equals(start.Timestamp) && se.graphicalVoiceEntries.length > 0;
+    if (!measure.staffEntries.some(startsAt) && !this.wedgeStoppingAtStart(wedge, staffIndex)) {
+      for (const line of staffLine.ParentMusicSystem?.StaffLines ?? []) {
+        if (line === staffLine || line.ParentStaff.ParentInstrument !== staffLine.ParentStaff.ParentInstrument) {
+          continue;
+        }
+        const other: GraphicalMeasure = line.Measures.find(m => m?.parentSourceMeasure === measure.parentSourceMeasure);
+        const entry: GraphicalStaffEntry = other?.staffEntries.find(se => startsAt(se) &&
+          se.graphicalVoiceEntries.some(gve => !gve.parentVoiceEntry.IsGrace &&
+            gve.notes.some(note => !note.sourceNote.isRest() && note.sourceNote.PrintObject)));
+        if (entry) {
+          x = other.PositionAndShape.RelativePosition.x + entry.PositionAndShape.RelativePosition.x + entry.ExpressionBorderLeft;
+          break;
+        }
+      }
+    }
+    const arpeggioX: number = VexFlowMeasure.crossStaffArpeggioXAt(staffLine, start.SourceMeasureParent, start.Timestamp,
+      wedge.Placement === PlacementEnum.Below, this.rules);
+    if (arpeggioX !== undefined) {
+      // the tip of the wedge touches the wavy line at the distance of a letter
+      x = Math.max(x, arpeggioX + VexFlowMeasure.CrossStaffArpeggioDynamicRoom + 0.3);
+    }
+    return new PointF2D(x, position.y);
   }
 
   /**

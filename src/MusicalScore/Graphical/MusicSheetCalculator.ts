@@ -2001,10 +2001,12 @@ export abstract class MusicSheetCalculator {
                     expression instanceof InstantaneousTempoExpression && (expression.isMetronomeMark || !expression.printObject)) {
                     continue;
                 }
+                // (below the staff they start at their note instead of being centered on it, and clear of the barline between the
+                //   staves: Joachim, Hebräische Melodien Op.9 III m117 "immer langsamer" began over the barline before it)
                 const box: BoundingBox = this.wordsLabelBox(entry.label, expression.fontStyle ?? multiTempoExpression.getFontstyleOfFirstEntry(),
-                                                            PlacementEnum.Above, this.rules.UnknownTextHeight);
+                                                            expression.Placement, this.rules.UnknownTextHeight);
                 width = Math.max(width, box.BorderMarginRight * MusicSheetCalculator.labelMarginFactor + this.rules.MeasureRightMargin -
-                    box.BorderLeft);
+                    box.BorderLeft + (expression.Placement === PlacementEnum.Below ? this.rules.MeasureLeftMargin : 0));
             }
         }
         // (with the metronome mark on their line, placeTempoRow(): Rachmaninoff, Cello Sonata Op.19 IV m137, m151)

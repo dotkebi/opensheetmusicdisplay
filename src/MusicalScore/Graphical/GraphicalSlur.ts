@@ -1866,8 +1866,12 @@ export class GraphicalSlur extends GraphicalCurve {
      * So does its first piece over a system break, to the end of the system at the height of its last note there (Joachim,
      * Hebräische Melodien Op.9 III, piano m122: from the left hand's C3 it fell through the lower voice's C2 and C1 to under them).
      * Not for slurs over grace notes, between staves, for a piece from the system before, or with an articulation under a note of
-     * the voice (staccatos sit in that space). Returns the voice entries' boxes, or undefined when the slur isn't one.
-     * Same as osmd-dart.
+     * the voice (staccatos sit in that space).
+     * Also between the voices: a slur from a note the other voice holds as well, its stem down (Joachim, Hebräische Melodien
+     * Op.9 II, piano m40: the slur from the E♭2 of both voices went down along the lower voice's tie and up again to D♭3), and
+     * one over an other voice that sounds only at one of its ends, lower than its own note there, and rests in between, under
+     * the slur's line (Vieuxtemps, Capriccio Op.55 m8: from C5 over the lower voice's chord and rest to E♭3; it went under the
+     * rest). Returns the voice entries' boxes, or undefined when the slur isn't one. Same as osmd-dart.
      */
     private betweenVoices(slurStartNote: GraphicalNote, slurEndNote: GraphicalNote): BetweenVoices {
         if (this.placement !== PlacementEnum.Below || !slurStartNote || !slurEndNote && !this.slur.EndNote || this.graceStart || this.graceEnd ||
@@ -1882,6 +1886,8 @@ export class GraphicalSlur extends GraphicalCurve {
         }
         const own: VoiceEntryBox[] = [];
         const others: VoiceEntryBox[] = [];
+        let unison: boolean = false;
+        const restInks: { left: number, right: number, top: number, bottom: number }[] = [];
         for (let index: number = 0; index < this.staffEntries.length; index++) {
             const staffEntry: GraphicalStaffEntry = this.staffEntries[index];
             const x: number = staffEntry.parentMeasure.PositionAndShape.RelativePosition.x + staffEntry.PositionAndShape.RelativePosition.x;
@@ -1901,16 +1907,62 @@ export class GraphicalSlur extends GraphicalCurve {
                         return undefined;
                     }
                     own.push(box);
+                } else if (box.first && GraphicalSlur.holdsStartInUnison(voiceEntry, slurStartNote)) {
+                    unison = true;
                 } else if (voiceEntry.notes.some(note => note.sourceNote.PrintObject)) {
                     others.push(box);
+                    if (box.rest && !box.first && !box.last) {
+                        restInks.push(GraphicalSlur.restInk(voiceEntry));
+                    }
                 }
             }
         }
-        const lowestEnd: number = Math.max(own[0]?.bottom ?? -Infinity, own[own.length - 1]?.bottom ?? -Infinity);
-        if (!others.some(other => !other.rest && other.top > lowestEnd)) {
+        if (own.length === 0) {
             return undefined;
         }
-        return { own, others };
+        const [ownStart, ownEnd] = [own[0], own[own.length - 1]];
+        const lowestEnd: number = Math.max(ownStart.bottom, ownEnd.bottom);
+        if (unison ? others.every(other => other.rest || other.top > lowestEnd) :
+            others.some(other => !other.rest && other.top > lowestEnd)) {
+            return { own, others };
+        }
+        if (unison || !slurEndNote) {
+            return undefined;
+        }
+        // the other voice at one end only, and its rests
+        const notes: VoiceEntryBox[] = others.filter(other => !other.rest);
+        if (notes.length === 0 || restInks.length === 0 || !ownStart.first || !ownEnd.last ||
+            !(notes.every(note => note.first && note.top > ownStart.bottom) || notes.every(note => note.last && note.top > ownEnd.bottom))) {
+            return undefined;
+        }
+        const startX: number = (ownStart.left + ownStart.right) / 2;
+        const endX: number = (ownEnd.left + ownEnd.right) / 2;
+        const clearance: number = GraphicalSlur.betweenVoicesClearance + GraphicalSlur.thickness / 2;
+        for (const ink of restInks) {
+            if (!ink || endX <= startX) {
+                return undefined;
+            }
+            for (const x of [ink.left, ink.right]) {
+                const ratio: number = Math.min(1, Math.max(0, (x - startX) / (endX - startX)));
+                if (ink.top - clearance < ownStart.bottom + (ownEnd.bottom - ownStart.bottom) * ratio) {
+                    return undefined;
+                }
+            }
+            notes.push({ left: ink.left, right: ink.right, top: ink.top, bottom: ink.bottom, first: false, last: false, rest: true });
+        }
+        return { own, others: notes };
+    }
+
+    /** Whether another voice's entry at the start of a slur has the slur's start note too, as its highest, its stem down, and
+     *  holds it longer. */
+    private static holdsStartInUnison(other: GraphicalVoiceEntry, slurStartNote: GraphicalNote): boolean {
+        if (other.parentVoiceEntry.StemDirection !== StemDirectionType.Down ||
+            other.notes.some(note => note.sourceNote.isRest() || !note.sourceNote.PrintObject)) {
+            return false;
+        }
+        const top: number = Math.min(...other.notes.map(note => GraphicalSlur.noteYInStaffLine(note)));
+        return Math.abs(top - GraphicalSlur.noteYInStaffLine(slurStartNote)) < 0.01 &&
+            slurStartNote.sourceNote.Length.lt(other.notes[0].sourceNote.Length);
     }
 
     /** The other voices' rests the slur being calculated goes under, see restsOverSlur(). */

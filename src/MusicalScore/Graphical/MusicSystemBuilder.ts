@@ -1208,6 +1208,11 @@ export class MusicSystemBuilder {
                 return SystemLinesEnum.BoldThinDots;
             }
         }
+        if (!thisMeasureBeginsLineRep && this.measureList[this.measureListIndex][0]?.parentSourceMeasure.beginsWithHeavyBarline()) {
+            // a thick and a thin line without a repeat: laid out and drawn like the begin repeat, after the key signature,
+            //   without its dots (VexFlowMeasure.addMeasureLine())
+            return SystemLinesEnum.BoldThinDots;
+        }
         return SystemLinesEnum.None;
     }
 
@@ -1585,8 +1590,12 @@ export class MusicSystemBuilder {
                 if (measureIndex < this.currentSystemParams.systemMeasures.length) {
                     endLine = this.currentSystemParams.systemMeasures[measureIndex].endLine;
                 }
-                // an end repeat barline stays before a start repeat barline that follows a key change (getMeasureEndLine())
-                if (!nextMeasureHasRepStartLine || endLine === SystemLinesEnum.DotsThinBold) {
+                // an end repeat barline stays before a start repeat barline that follows a key change (getMeasureEndLine()), and
+                //   the double barline before a thick and thin line without a repeat that follows one
+                const nextMeasure: GraphicalMeasure = staffLine.Measures[measureIndex + 1];
+                const staysBeforeHeavyBarline: boolean = nextMeasureHasRepStartLine && endLine === SystemLinesEnum.DoubleThin &&
+                    nextMeasure?.beginInstructionsWidth > 0 && nextMeasure.parentSourceMeasure?.beginsWithHeavyBarline();
+                if (!nextMeasureHasRepStartLine || endLine === SystemLinesEnum.DotsThinBold || staysBeforeHeavyBarline) {
                     const lineWidth: number = measure.getLineWidth(endLine);
                     let xPos: number = measure.PositionAndShape.RelativePosition.x + measure.PositionAndShape.BorderRight - lineWidth;
                     if (endLine === SystemLinesEnum.DotsBoldBoldDots) {

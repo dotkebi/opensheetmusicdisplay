@@ -223,6 +223,11 @@ export class Barline extends StaveModifier {
     stave.context.fillRect(x + x_shift, topY, 1, botY - topY);
     stave.context.fillRect(x - 2, topY, 3, botY - topY);
 
+    // VexFlowPatch: a thick and a thin line that begin a section without a repeat (OSMD: MusicXML bar-style heavy-light)
+    if (begin && this.withoutRepeatDots) {
+      return;
+    }
+
     const dot_radius = 2;
 
     // Shift dots left or right
