@@ -73,6 +73,18 @@ const snapLineToStaff = (canSitBetweenLines, line, position, offsetDirection) =>
   }
 };
 
+// VexFlowPatch: how much farther (staff spaces) a tenuto goes from its note beyond the staff where it would lie in the place
+//   of a ledger line, one line from a head on a ledger line: it read as another ledger line of the note (Rachmaninoff, Cello
+//   Sonata Op.19 IV piano m48, m221, m229: whole notes on A3 and C4 with a tenuto below). The print has it 1.3 from the
+//   head's middle. Same as vexflow-dart's tenutoOffLedgerLine().
+const TENUTO_LEDGER_LINE_SHIFT = 0.3;
+const tenutoOffLedgerLine = (type, note, position, snappedLine) => {
+  if (type !== 'a-' || snappedLine % 1 !== 0 || (position === ABOVE ? snappedLine <= 5 : snappedLine >= 1)) return 0;
+  const lines = note.getKeyProps().map(({ line }) => line);
+  const outermost = position === ABOVE ? Math.max(...lines) : Math.min(...lines);
+  return Math.abs(snappedLine - outermost) <= 1 ? TENUTO_LEDGER_LINE_SHIFT : 0;
+};
+
 const isStaveNote = (note) => {
   const noteCategory = note.getCategory();
   return noteCategory === 'stavenotes' || noteCategory === 'gracenotes';
@@ -418,7 +430,8 @@ export class Articulation extends Modifier {
     const articLine = (state.noteY - y) / state.staffSpace + state.noteLine;
     const snappedLine = snapLineToStaff(state.canSitBetweenLines, articLine, position, offsetDirection);
     const centred = isWithinLines(snappedLine, position);
-    y += Math.abs(snappedLine - articLine) * state.staffSpace * offsetDirection;
+    y += (Math.abs(snappedLine - articLine) + tenutoOffLedgerLine(this.type, this.note, position, snappedLine)) *
+      state.staffSpace * offsetDirection;
     const top = centred ? y - state.height / 2 : position === ABOVE ? y - state.height : y;
     return top / state.staffSpace;
   }
@@ -450,7 +463,8 @@ export class Articulation extends Modifier {
     const noteLine = note.getKeyProps()[index].line;
     const articLine = (note.getYs()[index] - y) / staffSpace + noteLine;
     const snappedLine = snapLineToStaff(canSitBetweenLines, articLine, position, offsetDirection);
-    y += Math.abs(snappedLine - articLine) * staffSpace * offsetDirection;
+    y += (Math.abs(snappedLine - articLine) + tenutoOffLedgerLine(this.type, note, position, snappedLine)) *
+      staffSpace * offsetDirection;
     const { height } = glyph.getMetrics();
     const top = isWithinLines(snappedLine, position) ? y - height / 2 : position === ABOVE ? y - height : y;
     return { top, bottom: top + height };
@@ -807,7 +821,8 @@ export class Articulation extends Modifier {
         centred = true;
       }
 
-      y += Math.abs(snappedLine - articLine) * staffSpace * offsetDirection;
+      y += (Math.abs(snappedLine - articLine) + tenutoOffLedgerLine(this.type, note, position, snappedLine)) *
+        staffSpace * offsetDirection;
     }
     this.renderCentred = centred; // VexFlowPatch: (for drawnInk, see draw())
     return this.beyondInnerArticulations(y, centred, staffSpace);

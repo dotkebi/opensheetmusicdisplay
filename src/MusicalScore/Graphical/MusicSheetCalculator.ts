@@ -5032,14 +5032,16 @@ export abstract class MusicSheetCalculator {
             const entryAtStop: boolean = endMeasure.staffEntries.some(se => se.relInMeasureTimestamp.Equals(stop));
             if (!stop.lt(endSourceMeasure.Duration)) {
                 // a stop at the measure's end (the second wedge): the end of the measure, as for a stop after the last note
-                if (endOfMeasure - margin > startPosInStaffline.x) {
+                if (!sameStaffLine || endOfMeasure - margin > startPosInStaffline.x) {
                     pairEndX = endOfMeasure - margin;
                 }
             } else if (!entryAtStop) {
                 const stopPos: PointF2D = this.getRelativePositionInStaffLineFromTimestamp(
                     Fraction.plus(endSourceMeasure.AbsoluteTimestamp, stop), staffIndex, endStaffLine, isPartOfMultiStaffInstrument, 0, false);
                 const x: number = Math.min(stopPos.x - (pairedNext ? margin : 0), endOfMeasure - margin);
-                if (x > startPosInStaffline.x) {
+                // (a start in another system does not bound the end: the crescendo's second piece ended at the stop in the system's
+                //   time, left of the diminuendo's start; Beethoven, Cello Sonata Op. 69 III, Piano m194-195)
+                if (!sameStaffLine || x > startPosInStaffline.x) {
                     pairEndX = x;
                 }
             }

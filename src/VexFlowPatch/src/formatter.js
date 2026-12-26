@@ -528,7 +528,8 @@ export class Formatter {
         // VexFlowPatch: the head of a note moved right to stagger it beside a note of another voice (StaveNote.format(),
         //   which TickContext.preFormat() makes room for) is drawn that much further right than the context's notes.
         const staggered = Math.max(0, ...previous.getTickables().map(tickable => tickable.x_shift || 0));
-        const clearX = previous.getX() + previous.getMetrics().notePx + staggered + context.getMetrics().extraLeftPx;
+        const clearX = previous.getX() + previous.getMetrics().notePx + staggered + context.getMetrics().extraLeftPx +
+          (remainingX < 0 ? this.clefClearance(context) : 0);
         if (remainingX < 0 && justifiedX < clearX) {
           // VexFlowPatch: negative justification in an overfull measure takes the same share of every tick's space,
           //   and a note came nearer its predecessor than the predecessor's head: the heads were drawn over each other
@@ -564,6 +565,15 @@ export class Formatter {
     this.justifyWidth = justifyWidth;
     this.lossHistory = [];
     this.evaluate();
+  }
+
+  // VexFlowPatch: what a tick with a clef before its notes keeps from the head before it beyond a head's width, in an overfull
+  //   measure (preFormat()): the clef touched that head (Popper, Hungarian Rhapsody Op. 68, cello m19: the C and F clefs inside a
+  //   run of 32nds). After the clef its group has room of its own.
+  clefClearance(context) {
+    return context.getTickables().some(tickable => (tickable.getModifiers ? tickable.getModifiers() || [] : []).some(modifier =>
+      modifier.getCategory && modifier.getCategory() === 'notesubgroup' &&
+      (modifier.subNotes || []).some(note => note.getCategory() === 'clefnote'))) ? 4 : 0;
   }
 
   // VexFlowPatch: the notes of a voice with a room asked for after them (note.osmdRoomAfter, px from the note's x to the ink of
@@ -651,26 +661,38 @@ export class Formatter {
   keepLastNoteBeforeBarline(contextList, contextMap, justifyWidth) {
     const staggeredShift = context => Math.max(0, ...context.getTickables().map(tickable => tickable.x_shift || 0));
     const contexts = contextList.map(tick => contextMap[tick]);
-    const clearance = contexts.map((context, i) => i === 0 ? 0 :
+    const heads = contexts.map((context, i) => i === 0 ? 0 :
       contexts[i - 1].getMetrics().notePx + staggeredShift(contexts[i - 1]) + context.getMetrics().extraLeftPx);
+    const clefs = contexts.map((context, i) => i === 0 ? 0 : this.clefClearance(context));
     const last = contexts.length - 1;
     const endX = justifyWidth - 5 - contexts[last].getMetrics().notePx - staggeredShift(contexts[last]);
     if (last < 1 || contexts[last].getX() <= endX) return;
-    let maxX = endX;
-    const minX = [contexts[0].getX()];
-    for (let i = 1; i <= last; i++) {
-      minX.push(minX[i - 1] + Math.min(clearance[i], contexts[i].getX() - contexts[i - 1].getX()));
-    }
-    for (let i = last; i > 0 && contexts[i].getX() > maxX; i--) {
-      contexts[i].setX(Math.max(minX[i], maxX));
-      maxX = contexts[i].getX() - clearance[i];
+    const moveLeft = clearance => {
+      let maxX = endX;
+      const minX = [contexts[0].getX()];
+      for (let i = 1; i <= last; i++) {
+        minX.push(minX[i - 1] + Math.min(clearance[i], contexts[i].getX() - contexts[i - 1].getX()));
+      }
+      for (let i = last; i > 0 && contexts[i].getX() > maxX; i--) {
+        contexts[i].setX(Math.max(minX[i], maxX));
+        maxX = contexts[i].getX() - clearance[i];
+      }
+    };
+    moveLeft(heads.map((head, i) => head + clefs[i]));
+    // (the room before the clefs only as far as the barline leaves it; a measure that goes over its barline without it too keeps it)
+    const minFactor = contexts.length >= 24 ? 0.9 : 1;
+    const clefRoom = clefs.reduce((sum, clef) => sum + clef, 0);
+    const excess = contexts[last].getX() - endX / minFactor;
+    if (excess > 0 && excess <= clefRoom) {
+      const share = 1 - excess / clefRoom;
+      moveLeft(heads.map((head, i) => head + share * clefs[i]));
     }
     // No such space (left): take it from all ticks alike, so that a head goes under the one before it by at most a tenth of its
     //   width, less visible than the last note on the barline. Only in a long run of ticks: in a measure with a few notes, the
     //   heads of notes that touch stay beside each other (ShortTieNoteheads_Test.ts, UnisonWholeNotesSymbolsLeft_Test.ts).
     const lastX = contexts[last].getX();
-    if (lastX > endX && contexts.length >= 24) {
-      const factor = Math.max(0.9, endX / lastX);
+    if (lastX > endX && minFactor < 1) {
+      const factor = Math.max(minFactor, endX / lastX);
       contexts.forEach(context => context.setX(context.getX() * factor));
     }
   }

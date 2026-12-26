@@ -5073,10 +5073,10 @@ export class VexFlowMeasure extends GraphicalMeasure {
      * over it when they go under the staff (Leo, Dal tuo soglio luminoso, piano m78 and m81, Ricordi: the 3 0.2 under the
      * staff, 0.5 under the noteheads on ledger lines; Schumann, Myrthen 25 m38, Breitkopf: 0.5 under the noteheads) — its ink
      * TupletNumberStaffClearance outside the staff's last (first) line and TupletNumberHeadClearance from the noteheads of all
-     * voices over (under) it, the accidentals there, and a stem of another voice pointing to it. Measured on the
-     * number's ink, so that Vexflow 1.2.93 and VexFlow 5 (osmd-dart), whose glyphs stand differently on their y, put it at the
-     * same place. 0 (Vexflow's place) for a bracketed tuplet, a number on the stems' side, a tuplet with a rest, a nested one,
-     * notes on another staff, a rest, grace notes, a tied note, or a modifier (staccato, accent, fingering, ...)
+     * voices over (under) it, the accidentals there, and a stem of another voice pointing to it; by the noteheads inside the staff if
+     * [[tupletIsUnderRest]]. Measured on the number's ink, so that Vexflow 1.2.93 and VexFlow 5 (osmd-dart), whose glyphs stand
+     * differently on their y, put it at the same place. 0 (Vexflow's place) for a bracketed tuplet, a number on the stems' side,
+     * a tuplet with a rest, a nested one, notes on another staff, a rest, grace notes, a tied note, or a modifier (staccato, accent, fingering, ...)
      * on the number's side of a note at the number, and for an outward move of an odd group. Measured from Vexflow's place, without
      * the tuplet's y_offset (this shift and the moves outside a slur). As in osmd-dart.
      */
@@ -5109,6 +5109,9 @@ export class VexFlowMeasure extends GraphicalMeasure {
             // the staff's outer line on the number's side, and how far the notes at the number go towards it
             let limit: number = below ? stave.getNumLines() - 1 + VexFlowMeasure.TupletNumberStaffClearance
                 : -VexFlowMeasure.TupletNumberStaffClearance;
+            if (this.tupletIsUnderRest(vftuplet)) {
+                limit = below ? -Infinity : Infinity; // by the noteheads, inside the staff
+            }
             const reach: (unitsY: number) => void = unitsY => {
                 limit = below ? Math.max(limit, unitsY + VexFlowMeasure.TupletNumberHeadClearance)
                     : Math.min(limit, unitsY - VexFlowMeasure.TupletNumberHeadClearance);
@@ -5174,11 +5177,58 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 }
             }
             const offset: number = (vftuplet.options.y_offset || 0) / space;
+            if (!isFinite(limit)) {
+                return 0; // (no notehead at the number)
+            }
             const shift: number = below ? limit - (ink.top - offset) : limit - (ink.bottom - offset);
             return (notes.length % 2 === 0 ? shift : below ? Math.min(0, shift) : Math.max(0, shift)) * space;
         } catch (e) {
             return 0;
         }
+    }
+
+    /**
+     * Whether the number of a tuplet under (over) a slur of its own goes by its noteheads instead of outside the staff: a
+     * rest of another voice stands over (under) this tuplet or another slurred one of its voice in the measure. The number
+     * outside the staff took the slur up beside it, into the rest (Rachmaninoff, Cello Sonata Op.19 IV, piano m202: the
+     * quarter rest over the first triplet; the edition has the 3 and the slur in the staff, under the rest). All such
+     * tuplets of the voice in the measure go alike. As in osmd-dart.
+     */
+    private tupletIsUnderRest(vftuplet: any): boolean {
+        const below: boolean = vftuplet.location === VF.Tuplet.LOCATION_BOTTOM;
+        const voiceEntries: VexFlowVoiceEntry[] = this.staffEntries.flatMap(entry => entry.graphicalVoiceEntries as VexFlowVoiceEntry[]);
+        const entryOf: (note: any) => VexFlowVoiceEntry = note => voiceEntries.find(entry => entry.vfStaveNote === note);
+        const hasOwnSlur: (tuplet: any) => boolean = tuplet => {
+            const notes: any[] = tuplet.getNotes();
+            const ends: Note[] = entryOf(notes[notes.length - 1])?.notes.map(note => note.sourceNote) ?? [];
+            return entryOf(notes[0])?.notes.some(({ sourceNote }) => sourceNote.NoteSlurs.some(slur =>
+                slur.StartNote === sourceNote && ends.includes(slur.EndNote) &&
+                slur.PlacementXml !== (below ? PlacementEnum.Above : PlacementEnum.Below))) ?? false;
+        };
+        const hasRestOver: (tuplet: any) => boolean = tuplet => {
+            const notes: any[] = tuplet.getNotes();
+            const stave: any = notes[0].getStave();
+            const space: number = stave.getSpacingBetweenLines();
+            const ys: number[] = notes.flatMap(note => note.getYs());
+            const outermost: number = below ? Math.max(...ys) : Math.min(...ys);
+            const left: number = notes[0].getAbsoluteX() - space;
+            const right: number = notes[notes.length - 1].getAbsoluteX() + 2 * space;
+            return voiceEntries.some(entry => {
+                const rest: any = entry.vfStaveNote;
+                if (!(rest instanceof VF.StaveNote) || !rest.isRest() || notes.includes(rest) || rest.getStave() !== stave ||
+                    !entry.notes.some(note => note.sourceNote.PrintObject)) {
+                    return false;
+                }
+                const y: number = rest.getYs()[0];
+                return rest.getAbsoluteX() > left && rest.getAbsoluteX() < right && (below ? y > outermost : y < outermost);
+            });
+        };
+        if (!hasOwnSlur(vftuplet)) {
+            return false;
+        }
+        const ofVoice: any[] = Object.values(this.vftuplets).find(tuplets => tuplets.includes(vftuplet)) ?? [vftuplet];
+        return ofVoice.some(tuplet => tuplet && tuplet.location === vftuplet.location && tuplet.numberOnNoteheadSide() &&
+            hasOwnSlur(tuplet) && hasRestOver(tuplet));
     }
 
     /** [[TupletNumberInk]] of one tuplet relative to the stave's left edge and top line, in units, as VF.Tuplet.draw()

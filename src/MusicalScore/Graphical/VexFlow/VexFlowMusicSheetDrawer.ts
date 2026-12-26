@@ -135,6 +135,7 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
         this.crossStaffExpressionOffsets.clear();
         this.crossStaffExpressionShifts.clear();
         this.crossStaffWedgeOffsets.clear();
+        this.crossStaffWedgeEnds.clear();
         super.drawSheet(graphicalMusicSheet);
     }
 
@@ -192,6 +193,7 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
         this.crossStaffExpressionOffsets.clear();
         this.crossStaffExpressionShifts.clear();
         this.crossStaffWedgeOffsets.clear();
+        this.crossStaffWedgeEnds.clear();
         await super.drawSheetAsync(graphicalMusicSheet, yielder, onSystemDrawn, maxPageCount);
     }
 
@@ -227,6 +229,7 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
         this.crossStaffExpressionOffsets.clear();
         this.crossStaffExpressionShifts.clear();
         this.crossStaffWedgeOffsets.clear();
+        this.crossStaffWedgeEnds.clear();
     }
 
     public setZoom(zoom: number): void {
@@ -522,6 +525,10 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
     private crossStaffWedgeOffsets: Map<VexFlowContinuousDynamicExpression, number> =
         new Map<VexFlowContinuousDynamicExpression, number>();
 
+    /** The x of the closed and open ends of a wedge moved off a cross-staff beam, cut off its stems (absolute). */
+    private crossStaffWedgeEnds: Map<VexFlowContinuousDynamicExpression, { tipX: number, openX: number }> =
+        new Map<VexFlowContinuousDynamicExpression, { tipX: number, openX: number }>();
+
     /** The vertical moves of this drawing's wedges (for tests). */
     public get CrossStaffWedgeOffsets(): Map<VexFlowContinuousDynamicExpression, number> {
         return this.crossStaffWedgeOffsets;
@@ -673,15 +680,22 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
 
     /** The boxes in the system a moved text must not overlap: the other text expressions (as drawn), the wedges, lyrics,
      *  pedals and octave shifts. */
-    private otherBoxesOf(system: MusicSystem, self: GraphicalLabel, alsoSelf?: GraphicalLabel): ClearanceBox[] {
+    private otherBoxesOf(system: MusicSystem, self: GraphicalLabel, alsoSelf?: GraphicalLabel,
+                         selfWedge?: GraphicalContinuousDynamicExpression): ClearanceBox[] {
         const boxes: ClearanceBox[] = [];
         for (const staffLine of system.StaffLines) {
             const origin: PointF2D = staffLine.PositionAndShape.AbsolutePosition;
             for (const e of staffLine.AbstractExpressions) {
                 if (e instanceof GraphicalContinuousDynamicExpression && !e.IsVerbal) {
+                    if (e === selfWedge) {
+                        continue;
+                    }
+                    // (as drawn; for a wedge, another one not decided yet at its place)
+                    const dy: number = selfWedge ? this.crossStaffWedgeOffsets.get(e as VexFlowContinuousDynamicExpression) ?? 0 :
+                        this.crossStaffWedgeOffsetOf(e as VexFlowContinuousDynamicExpression);
                     for (const l of e.Lines) {
-                        boxes.push(new ClearanceBox(origin.x + Math.min(l.Start.x, l.End.x), origin.y + Math.min(l.Start.y, l.End.y) - 0.05,
-                                                    origin.x + Math.max(l.Start.x, l.End.x), origin.y + Math.max(l.Start.y, l.End.y) + 0.05));
+                        boxes.push(new ClearanceBox(origin.x + Math.min(l.Start.x, l.End.x), origin.y + dy + Math.min(l.Start.y, l.End.y) - 0.05,
+                                                    origin.x + Math.max(l.Start.x, l.End.x), origin.y + dy + Math.max(l.Start.y, l.End.y) + 0.05));
                     }
                     continue;
                 }
@@ -1996,11 +2010,39 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
         let dy: number = 0;
         try {
             dy = this.crossStaffWedgeOffset(wedge);
+            dy += this.wedgeOffsetOffBeams(wedge, dy);
         } catch (e) {
             console.warn("[OSMD] cross-staff wedge clearance failed", e);
         }
         this.crossStaffWedgeOffsets.set(wedge, dy);
         return dy;
+    }
+
+    /** The further move of the wedge, drawn dy from its place, off the cross-staff beams of its system
+     *  (CrossStaffExpressionClearance.wedgeOffset()); its ends are kept in crossStaffWedgeEnds. As in osmd-dart. */
+    private wedgeOffsetOffBeams(wedge: VexFlowContinuousDynamicExpression, dy: number): number {
+        if (wedge.IsVerbal || wedge.Lines.length !== 2 || !this.rules.CrossStaffTextClearance) {
+            return 0;
+        }
+        const [first, second] = wedge.Lines;
+        const opensRight: boolean = Math.abs(first.Start.y - second.Start.y) < Math.abs(first.End.y - second.End.y);
+        const system: MusicSystem = wedge.ParentStaffLine.ParentMusicSystem;
+        const clearance: CrossStaffExpressionClearance | undefined = this.crossStaffClearanceOf(system);
+        if (!clearance) {
+            return 0;
+        }
+        const origin: PointF2D = wedge.ParentStaffLine.PositionAndShape.AbsolutePosition;
+        const left: number = origin.x + Math.min(first.Start.x, first.End.x);
+        const right: number = origin.x + Math.max(first.Start.x, first.End.x);
+        const ys: number[] = wedge.Lines.flatMap(l => [l.Start.y, l.End.y]);
+        const move: { dy: number, tipX: number, openX: number } | undefined = clearance.wedgeOffset(
+            left, right, origin.y + dy + Math.min(...ys), origin.y + dy + Math.max(...ys), opensRight ? left : right,
+            this.otherBoxesOf(system, undefined, undefined, wedge));
+        if (!move) {
+            return 0;
+        }
+        this.crossStaffWedgeEnds.set(wedge, move);
+        return move.dy;
     }
 
     private crossStaffWedgeOffset(wedge: VexFlowContinuousDynamicExpression): number {
@@ -2073,11 +2115,19 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
                 return; // lazy horizontal: hairpin not yet fully in the frontier
             }
             const dy: number = this.crossStaffWedgeOffsetOf(graphicalExpression);
+            const ends: { tipX: number, openX: number } | undefined = this.crossStaffWedgeEnds.get(graphicalExpression);
             for (const line of graphicalExpression.Lines) {
                 const start: PointF2D = new PointF2D(graphicalExpression.ParentStaffLine.PositionAndShape.AbsolutePosition.x + line.Start.x,
                                                      graphicalExpression.ParentStaffLine.PositionAndShape.AbsolutePosition.y + line.Start.y + dy);
                 const end: PointF2D = new PointF2D(graphicalExpression.ParentStaffLine.PositionAndShape.AbsolutePosition.x + line.End.x,
                                                    graphicalExpression.ParentStaffLine.PositionAndShape.AbsolutePosition.y + line.End.y + dy);
+                if (ends) {
+                    const [first, second] = graphicalExpression.Lines;
+                    const opensRight: boolean = Math.abs(first.Start.y - second.Start.y) < Math.abs(first.End.y - second.End.y);
+                    const tipFirst: boolean = opensRight === start.x < end.x;
+                    start.x = tipFirst ? ends.tipX : ends.openX;
+                    end.x = tipFirst ? ends.openX : ends.tipX;
+                }
                 line.SVGElement = this.drawLine(start, end, line.colorHex ?? "#000000", line.Width);
                 // the null check for colorHex is not strictly necessary anymore, but the previous default color was red.
                 this.addSVGClass(line.SVGElement, "osmd-wedge");
