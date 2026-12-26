@@ -513,26 +513,15 @@ export class Articulation extends Modifier {
   }
 
   // Render articulation in position next to note.
-  draw() {
-    const {
-      note, index, position, glyph,
-      context: ctx,
-    } = this;
-
-    this.checkContext();
-
-    if (!note || index == null) {
-      throw new Vex.RERR('NoAttachedNote', "Can't draw Articulation without a note and index.");
-    }
-    // VexFlowPatch: drawn by the ornament beyond it (see stackedOutsideOrnament)
-    if (this.stackingOrnament()) return;
-    // VexFlowPatch: drawn by the first bowing of its row
-    if (this.inRowOf) return;
-
-    this.setRendered();
-
+  // Compute from the current tick contexts on every draw. The fermata
+  // must find the caesura even when the XML lists the fermata first.
+  getRenderX() {
+    const { note, position, index, glyph } = this;
     const stave = note.getStave();
-
+    if (this.type === 'a@a' && position === ABOVE) {
+      const pause = note.getModifiers().find(m => m instanceof Articulation && m.isCaesura());
+      if (pause) return pause.getRenderX();
+    }
     // Articulations are centered over/under the note head.
     let { x } = note.getModifierStartXY(position, index);
     // VexFlowPatch: breath mark support
@@ -598,7 +587,40 @@ export class Articulation extends Modifier {
     if (x_shift) {
       x += x_shift; // VexFlowPatch: support x_shift for breath_mark
     }
-    const y = this.getRenderY();
+    return x;
+  }
+
+  draw() {
+    const {
+      note, index, position, glyph,
+      context: ctx,
+    } = this;
+
+    this.checkContext();
+
+    if (!note || index == null) {
+      throw new Vex.RERR('NoAttachedNote', "Can't draw Articulation without a note and index.");
+    }
+    // VexFlowPatch: drawn by the ornament beyond it (see stackedOutsideOrnament)
+    if (this.stackingOrnament()) return;
+    // VexFlowPatch: drawn by the first bowing of its row
+    if (this.inRowOf) return;
+
+    this.setRendered();
+
+    const stave = note.getStave();
+
+    const x = this.getRenderX();
+    let y = this.getRenderY();
+    if (this.type === 'a@a' && position === ABOVE &&
+        note.getModifiers().some(m => m instanceof Articulation && m.isCaesura())) {
+      const space = stave.getSpacingBetweenLines();
+      const edge = stave.getYForLine(0) - 1.3 * space;
+      const head = note.getModifierStartXY(position, index);
+      // Don't lower it into a tall chord that is too close to the caesura.
+      y = x - head.x > glyph.getMetrics().width / 2 + 1.1 * space
+        ? edge + this.slurClearanceYShift : Math.min(y, edge);
+    }
 
     L(`Rendering articulation at (x: ${x}, y: ${y})`);
 
@@ -823,6 +845,14 @@ export class Articulation extends Modifier {
 
       y += (Math.abs(snappedLine - articLine) + tenutoOffLedgerLine(this.type, note, position, snappedLine)) *
         staffSpace * offsetDirection;
+    }
+    // An accent squeezed between the bottom line and the first ledger
+    // line touches the ledger. Use the next space inside the staff.
+    if (this.type === 'a>' && position === ABOVE && centred && isStaveNote(note) &&
+        note.getKeyProps().every(key => key.line < 0) &&
+        Math.abs(y - stave.getYForLine(4) - staffSpace / 2) < 0.01 &&
+        glyph.getMetrics().height > 0.8 * staffSpace) {
+      y -= staffSpace;
     }
     this.renderCentred = centred; // VexFlowPatch: (for drawnInk, see draw())
     return this.beyondInnerArticulations(y, centred, staffSpace);

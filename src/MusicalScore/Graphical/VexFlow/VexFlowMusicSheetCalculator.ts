@@ -2547,6 +2547,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         startMeasure.PositionAndShape.RelativePosition.x + startMeasure.PositionAndShape.BorderRight);
     }
 
+    let graceEndX: number;
     if (multiExpression.InstantaneousDynamic) {
       const graphicalInstantaneousDynamic: VexFlowInstantaneousDynamicExpression = new VexFlowInstantaneousDynamicExpression(
         multiExpression.InstantaneousDynamic,
@@ -2558,10 +2559,31 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       //   crescendo from it reached over the barline into m262; the wedge starts after it, see dynamicExpressionMap). Same as
       //   osmd-dart.
       let dynamicPosition: PointF2D = dynamicStartPosition;
+      // A single-note crescendo coinciding with fz can belong to the
+      // preceding grace group (Lehár, Vilia). Keep playback at the written time.
+      const fz: InstantaneousDynamicExpression = multiExpression.InstantaneousDynamic;
+      if (useStaffEntryBorderLeft && fz.DynamicExpression === "fz" &&
+          continuousDynamic.DynamicType === ContDynamicEnum.crescendo && continuousDynamic.Placement === fz.Placement &&
+          continuousDynamic.EndMultiExpression?.AbsoluteTimestamp.Equals(absoluteTimestamp)) {
+        const grace: GraphicalStaffEntry = startMeasure.staffEntries.find(se =>
+          se.getAbsoluteTimestamp().Equals(absoluteTimestamp) &&
+          se.graphicalVoiceEntries.some(gve => gve.parentVoiceEntry.IsGrace && !gve.parentVoiceEntry.GraceAfterMainNote));
+        // The model stores the wedge separately, so the order of directions
+        // at this beat is unavailable. Only consider a single-note swell.
+        if (grace && continuousDynamic.StopTimestamp?.gt(multiExpression.Timestamp)) {
+          const mainX: number = startMeasure.PositionAndShape.RelativePosition.x + grace.PositionAndShape.RelativePosition.x;
+          const left: number = mainX + graphicalInstantaneousDynamic.PositionAndShape.BorderMarginLeft;
+          const minEnd: number = dynamicStartPosition.x + this.rules.WedgeMinLength;
+          if (minEnd <= left - this.rules.WedgeHorizontalMargin / 2) {
+            dynamicPosition = new PointF2D(mainX, dynamicStartPosition.y);
+            graceEndX = Math.max(minEnd, left - this.rules.WedgeHorizontalMargin);
+          }
+        }
+      }
       if (useStaffEntryBorderLeft && staffLine.Measures.length > 0 && staffLine.Measures[0] !== startMeasure) {
         const minX: number = startMeasure.PositionAndShape.RelativePosition.x -
           graphicalInstantaneousDynamic.PositionAndShape.BorderMarginLeft;
-        if (dynamicStartPosition.x < minX) {
+        if (dynamicPosition.x < minX) {
           dynamicPosition = new PointF2D(minX, dynamicStartPosition.y);
         }
       }
@@ -2609,7 +2631,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
 
       if (!graphicalContinuousDynamic.IsVerbal && continuousDynamic.EndMultiExpression) {
         try {
-        this.calculateGraphicalContinuousDynamic(graphicalContinuousDynamic, dynamicStartPosition);
+        this.calculateGraphicalContinuousDynamic(graphicalContinuousDynamic, dynamicStartPosition, graceEndX);
         graphicalContinuousDynamic.updateSkyBottomLine();
         } catch (e) {
           // a wedge whose calculation fails isn't drawn, instead of failing the whole render

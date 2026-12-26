@@ -76,6 +76,15 @@ describe("Caesura", () => {
         }
     }
 
+    it("centres an upright fermata over a caesura on the same note", async () => {
+        const xml: string = new XMLSerializer().serializeToString(TestUtils.getScore("test_caesura.musicxml"));
+        await render(xml.replace("<articulations>", "<fermata type='upright'/><articulations>"));
+        const { note, ink } = caesuras()[0];
+        const fermata: Ink = note.getModifiers().find((m: any) => m.type === "a@a").drawnInk;
+        expect((fermata.left + fermata.right) / 2).to.be.closeTo((ink.left + ink.right) / 2, 0.01);
+        expect(fermata.bottom).to.be.lessThan(ink.top);
+    });
+
     it("draws each caesura as the two strokes, whatever its value and placement", async () => {
         await render(TestUtils.getScore("test_caesura.musicxml"));
         const drawn: Drawn[] = caesuras();

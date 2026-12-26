@@ -23,14 +23,22 @@ ${withDynamic ? "<direction placement=\"above\"><direction-type><dynamics><p/></
 <note><pitch><step>B</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><stem>down</stem></note>
 </measure></part></score-partwise>`;
 
-    async function render(withDynamic: boolean): Promise<StaffLine> {
+    async function render(withDynamic: boolean, withFermata: boolean = true): Promise<StaffLine> {
         const div: HTMLElement = TestUtils.getDivElement(document);
         div.style.width = "600px";
         const osmd: OpenSheetMusicDisplay = new OpenSheetMusicDisplay(div, { autoResize: false, backend: "svg" });
-        await osmd.load(score(withDynamic));
+        const source: string = score(withDynamic);
+        await osmd.load(withFermata ? source : source.replace(/<notations>.*<\/notations>/, ""));
         osmd.render();
         return osmd.GraphicSheet.MusicPages[0].MusicSystems[0].StaffLines[0];
     }
+
+    it("leaves space below the descender of p even above an empty top line", async () => {
+        const line: StaffLine = await render(true, false);
+        const dynamic = line.AbstractExpressions.find(e => e instanceof GraphicalInstantaneousDynamicExpression);
+        const box = dynamic.PositionAndShape;
+        expect(box.RelativePosition.y + box.BorderMarginBottom).to.be.at.most(-MusicSheetCalculator.dynamicOverInkClearance + 1e-6);
+    });
 
     it("keeps a clearance over the fermata's ink", async () => {
         const line: StaffLine = await render(true);
