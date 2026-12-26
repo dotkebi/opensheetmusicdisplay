@@ -506,7 +506,11 @@ export class InstrumentReader {
             for (const notations of xmlNode.elements("notations")) {
               notations.joinChildElements("ornaments");
             }
-            const notationsNode: IXmlElement = xmlNode.combinedElement("notations"); // select all notation nodes
+            // select all notation nodes. The <articulations> of a <notations print-object="no"> stay in it: combined into a
+            //   visible one before it, VoiceGenerator read and drew them as visible (Bach, Brandenburg Concerto No. 3 BWV 1048
+            //   I m137: the hidden caesura after the fermata). osmd_dart combines a copy.
+            const notationsNode: IXmlElement = xmlNode.combinedElement("notations", (notations, child) =>
+              child.nodeName.toLowerCase() === "articulations" && notations.getAttribute("print-object") === "no");
 
             const isGraceNote: boolean = xmlNode.element("grace") !== undefined || noteDivisions === 0 || isChord && lastNoteWasGrace;
             let graceNoteSlash: boolean = false;
