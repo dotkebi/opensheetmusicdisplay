@@ -50,6 +50,9 @@ export class MusicSystemBuilder {
     /** The width (units) of a measure ending its staff line that its words need
      *  (MusicSheetCalculator.lastMeasureWordsWidth()), set by the calculator. */
     public lastMeasureWordsWidth: (measures: GraphicalMeasure[]) => number;
+    /** The width (units) that tempo words with their metronome mark on one line need from the start of their measure
+     *  (MusicSheetCalculator.tempoRowsWidth()), set by the calculator. */
+    public tempoRowsWidth: (measure: GraphicalMeasure) => number;
     /** Gives the notes of a measure starting a system the accidentals they get there, and its new minimum width
      *  (MusicSheetCalculator.showAccidentalsAtSystemStart()), set by the calculator. */
     public showAccidentalsAtSystemStart: (sourceMeasure: SourceMeasure) => void;
@@ -1460,7 +1463,9 @@ export class MusicSystemBuilder {
      *  the last measure as wide as its words (lastMeasureWordsWidth()), from its barline: not from its first note, that took room
      *  from the words of the other measures. The system keeps its width. Undefined where the words fit already, or where the
      *  other measures would get narrower than nine tenths of their minimum width: a dense system keeps little more than that width
-     *  (Rachmaninoff, Cello Sonata Op.19 I, cello m78, 0.94), and its notes stay apart in that room. Same as osmd-dart. */
+     *  (Rachmaninoff, Cello Sonata Op.19 I, cello m78, 0.94), and its notes stay apart in that room.
+     *  Tempo words with their metronome mark on one line (tempoRowsWidth()) that start in the measure before the last one get
+     *  their room the same way (Rachmaninoff, Cello Sonata Op.19 I, cello m17). Same as osmd-dart. */
     protected lastMeasureScaleForWords(scalingFactor: number): { last: number, others: number } | undefined {
         const staffLines: StaffLine[] = this.currentSystemParams.currentSystem.StaffLines;
         if (!this.lastMeasureWordsWidth || staffLines.length === 0 || staffLines.some((line: StaffLine) =>
@@ -1474,13 +1479,27 @@ export class MusicSystemBuilder {
         if (last.minimumStaffEntriesWidth <= 0.1 || othersWidth <= 0.1) {
             return undefined;
         }
-        const needed: number = this.lastMeasureWordsWidth(lastMeasures) - last.beginInstructionsWidth -
-            last.firstNoteRoom - last.endInstructionsWidth;
-        if (needed <= last.minimumStaffEntriesWidth * scalingFactor) {
-            return undefined;
+        const lastFixWidth: number = last.beginInstructionsWidth + last.firstNoteRoom + last.endInstructionsWidth;
+        const neededForWords: number = this.lastMeasureWordsWidth(lastMeasures) - lastFixWidth;
+        let neededForRow: number = 0;
+        const beforeLast: GraphicalMeasure = staffLines[0].Measures[staffLines[0].Measures.length - 2];
+        const rowWidth: number = this.tempoRowsWidth?.(beforeLast) ?? 0;
+        const shareOfBeforeLast: number = beforeLast.minimumStaffEntriesWidth / othersWidth;
+        if (rowWidth > 0 && shareOfBeforeLast < 0.99) {
+            // the measure before the last one gets narrower with the others while the last one gets wider
+            neededForRow = (rowWidth - lastFixWidth - beforeLast.beginInstructionsWidth - beforeLast.firstNoteRoom -
+                beforeLast.endInstructionsWidth - shareOfBeforeLast * systemVarWidth * scalingFactor) / (1 - shareOfBeforeLast);
         }
-        const others: number = (systemVarWidth * scalingFactor - needed) / othersWidth;
-        return others < 0.9 ? undefined : { last: needed / last.minimumStaffEntriesWidth, others };
+        for (const needed of [Math.max(neededForWords, neededForRow), neededForWords]) {
+            if (needed <= last.minimumStaffEntriesWidth * scalingFactor) {
+                return undefined;
+            }
+            const others: number = (systemVarWidth * scalingFactor - needed) / othersWidth;
+            if (others >= 0.9) {
+                return { last: needed / last.minimumStaffEntriesWidth, others };
+            }
+        }
+        return undefined;
     }
 
     /** The scaling factors of the system's first measure and of its other measures, except the `last` if given (which has its own),

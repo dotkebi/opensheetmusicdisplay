@@ -2005,8 +2005,19 @@ export abstract class MusicSheetCalculator {
                                                             PlacementEnum.Above, this.rules.UnknownTextHeight);
                 width = Math.max(width, box.BorderMarginRight * MusicSheetCalculator.labelMarginFactor + this.rules.MeasureRightMargin -
                     box.BorderLeft);
-                // (with the metronome mark on their line, placeTempoRow(): Rachmaninoff, Cello Sonata Op.19 IV m137, m151)
-                const mark: InstantaneousTempoExpression = expression.sameDirectionMark as InstantaneousTempoExpression;
+            }
+        }
+        // (with the metronome mark on their line, placeTempoRow(): Rachmaninoff, Cello Sonata Op.19 IV m137, m151)
+        return Math.max(width, this.tempoRowsWidth(measures[0]));
+    }
+
+    /** The width (units) the widest tempo row of the column of `measure` (placeTempoRow()) needs from the start of its measure to the
+     *  end of the staff line, 0 without one. Given to the MusicSystemBuilder. Same as osmd-dart. */
+    public tempoRowsWidth(measure: GraphicalMeasure): number {
+        let width: number = 0;
+        for (const multiTempoExpression of measure?.parentSourceMeasure?.TempoExpressions ?? []) {
+            for (const entry of multiTempoExpression.EntriesList) {
+                const mark: InstantaneousTempoExpression = entry.Expression.sameDirectionMark as InstantaneousTempoExpression;
                 if (this.hasTempoRow(mark)) {
                     width = Math.max(width, this.rules.MeasureRightMargin +
                         this.measureTempoRow(mark, mark.wordsBefore.concat(mark.wordsAfter), this.metronomeMarkWidth(mark)).width);
@@ -3355,6 +3366,10 @@ export abstract class MusicSheetCalculator {
                 expression instanceof GraphicalUnknownExpression && expression.besideDynamic) {
                 continue;
             }
+            // (tempo words stay on the line of their metronome mark, placeTempoRow(); Rachmaninoff, Cello Sonata Op.19 I m107)
+            if (this.tempoRows.get((expression.SourceExpression as AbstractTempoExpression)?.sameDirectionMark)) {
+                continue;
+            }
             const left: number = textBox.RelativePosition.x + textBox.BorderMarginLeft;
             const right: number = textBox.RelativePosition.x + textBox.BorderMarginRight;
             if (right <= startX || left > endX) {
@@ -3642,6 +3657,7 @@ export abstract class MusicSheetCalculator {
         const musicSystemBuilder: MusicSystemBuilder = new MusicSystemBuilder();
         musicSystemBuilder.endWordsWidth = (sourceMeasure: SourceMeasure): number => this.endWordsWidth(sourceMeasure);
         musicSystemBuilder.lastMeasureWordsWidth = (measures: GraphicalMeasure[]): number => this.lastMeasureWordsWidth(measures);
+        musicSystemBuilder.tempoRowsWidth = (measure: GraphicalMeasure): number => this.tempoRowsWidth(measure);
         musicSystemBuilder.showAccidentalsAtSystemStart = (sourceMeasure: SourceMeasure): void => this.showAccidentalsAtSystemStart(sourceMeasure);
         musicSystemBuilder.initialize(this.graphicalMusicSheet, visibleMeasureList, numberOfStaffLines);
         this.musicSystems = musicSystemBuilder.buildMusicSystems();
@@ -3949,6 +3965,7 @@ export abstract class MusicSheetCalculator {
         const musicSystemBuilder: MusicSystemBuilder = new MusicSystemBuilder();
         musicSystemBuilder.endWordsWidth = (sourceMeasure: SourceMeasure): number => this.endWordsWidth(sourceMeasure);
         musicSystemBuilder.lastMeasureWordsWidth = (measures: GraphicalMeasure[]): number => this.lastMeasureWordsWidth(measures);
+        musicSystemBuilder.tempoRowsWidth = (measure: GraphicalMeasure): number => this.tempoRowsWidth(measure);
         musicSystemBuilder.showAccidentalsAtSystemStart = (sourceMeasure: SourceMeasure): void => this.showAccidentalsAtSystemStart(sourceMeasure);
         await step(() => musicSystemBuilder.initialize(this.graphicalMusicSheet, visibleMeasureList, numberOfStaffLines));
         await step(() => { this.musicSystems = musicSystemBuilder.buildMusicSystems(); }, 0.02);

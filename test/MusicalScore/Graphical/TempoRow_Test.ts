@@ -99,6 +99,28 @@ describe("Tempo words and metronome mark of one direction", () => {
         expect(Math.abs(drawn.baseline - texts.get("Allegro molto vivace e con fuoco, ma non troppo presto").baseline)).toBeGreaterThan(10);
     });
 
+    // Rachmaninoff, Cello Sonata Op.19 I m107
+    it("keeps the words on the line of their mark at the end of a dashed line", async () => {
+        const rit: string = "<direction placement=\"above\"><direction-type><words font-style=\"italic\">rit.</words></direction-type>" +
+            "<direction-type><dashes type=\"start\"/></direction-type></direction>";
+        const stop: string = "<direction><direction-type><dashes type=\"stop\"/></direction-type></direction>";
+        const xml: string = score(stop + direction(words("Con moto.") + mark))
+            .replace(note, rit + note.replace("<octave>4", "<octave>6")); // (the dashed line is higher than the words)
+        const { texts, note: drawn, osmd } = await render(xml);
+        expect((osmd.GraphicSheet.MusicPages[0].MusicSystems[0].StaffLines[0] as any).ExpressionDashes.length).toBeGreaterThan(0);
+        expect(Math.abs(drawn.baseline - texts.get("Con moto.").baseline)).toBeLessThan(0.1);
+        expect(texts.get("Con moto.").baseline).toBeGreaterThan(texts.get("rit.").baseline + 10);
+    });
+
+    // Rachmaninoff, Cello Sonata Op.19 I, cello m17
+    it("gives the line its room in the measure before the last one of a system", async () => {
+        const { texts, note: drawn, staffRight, osmd } =
+            await render(score(direction(words("Allegro molto vivace") + mark)), 510);
+        expect(osmd.GraphicSheet.MusicPages[0].MusicSystems.length).toBe(1);
+        expect(drawn.right).toBeLessThan(staffRight + 1);
+        expect(Math.abs(drawn.baseline - texts.get("Allegro molto vivace").baseline)).toBeLessThan(0.1);
+    });
+
     it("draws a mood upright only with font-style=\"normal\"", async () => {
         const mood: (style: string) => Promise<string> = async style => {
             const { osmd } = await render(score(`<direction placement="above"><direction-type><words${style}>agitato</words></direction-type></direction>`));
