@@ -2875,7 +2875,8 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       left = Math.min(left, column);
       right = Math.max(right, column + 1);
     });
-    return left < right ? (right - left) / unitInPixels : 0;
+    // (drawn between two pixels, the mark covers one more of the columns that metronomeMarkInk() measures)
+    return left < right ? (right - left + 1) / unitInPixels : 0;
   }
 
   /** Adds a metronome mark to a stave: a note equation, or note = BPM, followed by further marks at the same time on the

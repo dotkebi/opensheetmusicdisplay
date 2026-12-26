@@ -3367,7 +3367,7 @@ export abstract class MusicSheetCalculator {
                 continue;
             }
             // (tempo words stay on the line of their metronome mark, placeTempoRow(); Rachmaninoff, Cello Sonata Op.19 I m107)
-            if (this.tempoRows.get((expression.SourceExpression as AbstractTempoExpression)?.sameDirectionMark)) {
+            if (expression instanceof GraphicalInstantaneousTempoExpression && expression.besideMetronomeMark) {
                 continue;
             }
             const left: number = textBox.RelativePosition.x + textBox.BorderMarginLeft;
@@ -5905,6 +5905,7 @@ export abstract class MusicSheetCalculator {
                 if (entry.Expression instanceof InstantaneousTempoExpression) {
                     // registers itself in staffLine.AbstractExpressions, which is what isTempoMarkingAlreadyRendered() checks
                     const graphicalTempoExpr: GraphicalInstantaneousTempoExpression = new GraphicalInstantaneousTempoExpression(entry.Expression, graphLabel);
+                    graphicalTempoExpr.besideMetronomeMark = !!row?.labels.get(entry.Expression);
                     if (!graphicalTempoExpr.ParentStaffLine) {
                         log.warn("Adding staffline didn't work");
                         // I am actually fooling the linter here and use the created object. This method needs refactoring,
@@ -5917,7 +5918,7 @@ export abstract class MusicSheetCalculator {
                     //   The behavior difference rather affects playback (e.g. ritardando, which gradually changes tempo)
                     // The constructor registers the expression in staffLine.AbstractExpressions; pushing it there a second
                     //   time (as before) made the drawer draw the label twice.
-                    new GraphicalInstantaneousTempoExpression(entry.Expression, graphLabel);
+                    new GraphicalInstantaneousTempoExpression(entry.Expression, graphLabel).besideMetronomeMark = !!row?.labels.get(entry.Expression);
                 }
                 this.addExpressionDashes(entry.Expression, graphLabel.PositionAndShape, graphLabel.ColorXML, entry.Expression.Placement, staffLine,
                                          verticalIndex, measureIndex);
