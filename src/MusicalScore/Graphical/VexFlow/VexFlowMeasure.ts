@@ -926,11 +926,14 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 const top: number = box.AbsolutePosition.y + box.BorderTop;
                 const bottom: number = box.AbsolutePosition.y + box.BorderBottom;
                 // between two neighbours of the staves the line goes through (not over or under all of them)
-                const betweenStaves: boolean = staves.slice(first, last).some((line, index) =>
-                    top >= line.PositionAndShape.AbsolutePosition.y + line.StaffHeight &&
-                    bottom <= staves[first + index + 1].PositionAndShape.AbsolutePosition.y);
-                if (betweenStaves) {
-                    result.push({ from: top * unitInPixels, to: bottom * unitInPixels });
+                for (let j: number = first; j < last; j++) {
+                    const lowerStaffTop: number = staves[j + 1].PositionAndShape.AbsolutePosition.y;
+                    if (top >= staves[j].PositionAndShape.AbsolutePosition.y + staves[j].StaffHeight && bottom <= lowerStaffTop) {
+                        // SVG text can reach below its baseline. Leave the label's lower margin clear, up to the next staff.
+                        const resume: number = Math.min(lowerStaffTop, box.AbsolutePosition.y + box.BorderMarginBottom);
+                        result.push({ from: top * unitInPixels, to: resume * unitInPixels });
+                        break;
+                    }
                 }
             }
         }

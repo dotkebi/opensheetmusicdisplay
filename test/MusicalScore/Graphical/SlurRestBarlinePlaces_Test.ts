@@ -71,6 +71,10 @@ describe("Slurs, rests and barlines beside other ink", () => {
         const lower: any = (osmd.GraphicSheet.MeasureList[0][1] as VexFlowMeasure).getVFStave();
         expect(from).to.be.greaterThan(upper.getYForLine(4));
         expect(to).to.be.lessThan(lower.getYForLine(0));
+        // The SVG y is the baseline. Starting a connector there joins the bottom of italic letters to the line.
+        const word: SVGTextElement = Array.from(container.querySelectorAll<SVGTextElement>("g.osmd-words text"))
+            .find(label => label.textContent === "dolce");
+        expect(to).to.be.greaterThan(word.y.baseVal.getItem(0).value + 1);
         // drawn: no part of a barline in the gap at the barline's x
         const x: number = upper.getX() + upper.getWidth();
         const over: DOMRect[] = Array.from(container.querySelectorAll<SVGGraphicsElement>("svg rect")).map(rect => rect.getBBox())
