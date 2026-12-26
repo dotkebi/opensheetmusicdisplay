@@ -4867,7 +4867,8 @@ export abstract class MusicSheetCalculator {
     * @param graphicalContinuousDynamic Graphical continous dynamic to be calculated
     * @param startPosInStaffline Starting point in staff line
     */
-    public calculateGraphicalContinuousDynamic(graphicalContinuousDynamic: GraphicalContinuousDynamicExpression, startPosInStaffline: PointF2D): void {
+    public calculateGraphicalContinuousDynamic(graphicalContinuousDynamic: GraphicalContinuousDynamicExpression,
+                                               startPosInStaffline: PointF2D, graceEndX?: number): void {
         const isSoftAccent: boolean = graphicalContinuousDynamic.IsSoftAccent;
         const staffIndex: number = graphicalContinuousDynamic.ParentStaffLine.ParentStaff.idInMusicSheet;
         // TODO: Previously the staffIndex was passed down. BUT you can (and this function actually does this) get it from
@@ -5118,7 +5119,9 @@ export abstract class MusicSheetCalculator {
         // (a cut-off start's dynamic isn't drawn; a soft accent stays at its note: another one at the same time on the other side of
         //   the staff moved its start only, past its end, so that its halves lay over each other - Schumann, Op. 70, piano m42-43.
         //   Same as osmd-dart)
-        if (startCollideBox && !startIsClipped && !isSoftAccent) {
+        if (graceEndX !== undefined) {
+            endPosInStaffLine.x = graceEndX;
+        } else if (startCollideBox && !startIsClipped && !isSoftAccent) {
             if ((startCollideBox.DataObject as any).ParentStaffLine === staffLine) {
                 // TODO the dynamicExpressionMap doesn't distinguish between staffLines, so we may react to a different staffline otherwise
                 //   so the more fundamental solution would be to fix dynamicExpressionMap mapping across stafflines.
