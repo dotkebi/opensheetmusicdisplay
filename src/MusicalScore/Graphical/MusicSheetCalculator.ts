@@ -5553,7 +5553,10 @@ export abstract class MusicSheetCalculator {
             // Over ink above the staff (a fermata, a stem, a slur) the dynamic keeps dynamicOverInkClearance: its box sat on the
             //   ink's top, and a glyph's descender (the app's "p") touched a fermata (Parisotti, Paisiello Chi vuol la zingarella
             //   Canto m8; renderer leftovers 2, decision C-7). Same as osmd-dart.
-            const overInkClearance: number = skyLineValue < 0 ? MusicSheetCalculator.dynamicOverInkClearance : 0;
+            // At an otherwise clear top line the italic p/f descenders reach
+            // the line itself. Reserve the same gap there as above other ink.
+            const descends: boolean = /[pf]/.test(graphicalInstantaneousDynamic.InstantaneousDynamic.DynamicExpression);
+            const overInkClearance: number = skyLineValue < 0 || descends ? MusicSheetCalculator.dynamicOverInkClearance : 0;
 
             // if StaffLine part of multiStaff Instrument and not the first one, ideal yPosition middle of distance between Staves
             if (staffLine.isPartOfMultiStaffInstrument() && staffLine.ParentStaff !== staffLine.ParentStaff.ParentInstrument.Staves[0]) {

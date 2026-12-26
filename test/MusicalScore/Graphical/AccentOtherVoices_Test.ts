@@ -62,6 +62,12 @@ describe("Accent clear of the other voices", () => {
         return { y: drawnY, accented, other };
     }
 
+    it("moves a low note's accent off the first lower ledger line", async () => {
+        const low: string = lower.replace("<step>F</step><alter>1</alter><octave>3</octave>", "<step>D</step><octave>2</octave>");
+        const { y, accented } = accent(await render(score(low, "")));
+        expect(y).to.be.closeTo(accented.getStave().getYForLine(3.5), 0.01);
+    });
+
     it("puts the accent of the lower voice above the upper voice's chord and stem", async () => {
         const osmd: OpenSheetMusicDisplay = await render(score(lower, chord));
         const { y, other } = accent(osmd);
