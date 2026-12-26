@@ -23,6 +23,9 @@ export abstract class AbstractTempoExpression extends AbstractExpression {
      *  part's first staff without one), with or without a placement. Tells the part that wrote it, for tempos the parts
      *  give differently at one time. Undefined for expressions not read from MusicXML. */
     public writtenStaffIndex: number;
+    /** The metronome mark written in the same direction as these words, with which they are drawn on one line,
+     *  see InstantaneousTempoExpression.wordsBefore. Undefined for words written without one. */
+    public sameDirectionMark: AbstractTempoExpression;
 
     public get Label(): string {
         return this.label;

@@ -48,6 +48,8 @@ export class MoodExpression extends AbstractExpression {
     private label: string;
     private staffNumber: number;
     public fontStyle: FontStyles;
+    /** Whether its `<words>` ask for upright text (font-style="normal"). A mood without a font-style is drawn italic. */
+    public uprightXml: boolean = false;
 
     public static isInputStringMood(inputString: string): boolean {
         if (!inputString) {

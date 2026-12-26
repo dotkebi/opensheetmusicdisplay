@@ -112,6 +112,7 @@ export class ExpressionReader {
     /** The relative-x and halign of the <words> being read, for its UnknownExpression. */
     private wordsRelativeX: number;
     private wordsHalign: string;
+    private wordsUpright: boolean = false;
     private pendingOctaveShiftStops: Map<number, {measure: SourceMeasure, endTimestamp: Fraction}> = new Map();
     private lastWedge: ContinuousDynamicExpression;
     /** Wedge stops with an <offset> read in the current measure, closed at its end (resolvePendingWedgeStops()). */
@@ -478,12 +479,34 @@ export class ExpressionReader {
                 continue;
             }
         }
+        ExpressionReader.linkWordsOfMetronomeMark(currentMeasure.TempoExpressions.slice(tempoExpressionCount));
         if (this.explicitSoundTempo > 0 && currentMeasure.TempoExpressions.length === tempoExpressionCount) {
             // no tempo text or metronome mark was read: the sound tempo changes playback without a printed tempo
             this.directionTimestamp = this.soundTimestamp;
             this.createNewTempoExpressionIfNeeded(currentMeasure);
         }
         this.addPlaybackDynamic(dirNodes, currentMeasure);
+    }
+
+    /** Links the tempo words read from one direction with its metronome mark (InstantaneousTempoExpression.wordsBefore,
+     *  wordsAfter), given the tempo expressions read from the direction. Same as osmd-dart. */
+    private static linkWordsOfMetronomeMark(read: MultiTempoExpression[]): void {
+        const expressions: AbstractTempoExpression[] = [];
+        for (const multi of read) {
+            expressions.push(...multi.EntriesList.map(entry => entry.Expression).filter(expression => !expressions.includes(expression)));
+        }
+        const index: number = expressions.findIndex(e => e instanceof InstantaneousTempoExpression && e.isMetronomeMark);
+        if (index < 0) {
+            return;
+        }
+        const mark: InstantaneousTempoExpression = expressions[index] as InstantaneousTempoExpression;
+        const isWords: (e: AbstractTempoExpression) => boolean = e =>
+            !(e instanceof InstantaneousTempoExpression && e.isMetronomeMark) && e.Label?.trim().length > 0;
+        mark.wordsBefore = expressions.slice(0, index).filter(isWords);
+        mark.wordsAfter = expressions.slice(index + 1).filter(isWords);
+        for (const words of mark.wordsBefore.concat(mark.wordsAfter)) {
+            words.sameDirectionMark = mark;
+        }
     }
 
     /** A direction of words only with a <sound dynamics> ("più f" with the value of the step it asks for: Tchaikovsky Op.35
@@ -1231,6 +1254,7 @@ export class ExpressionReader {
         const relativeXText: string = wordsNode.attribute("relative-x")?.value;
         this.wordsRelativeX = relativeXText !== undefined && !isNaN(Number.parseFloat(relativeXText)) ? Number.parseFloat(relativeXText) : undefined;
         this.wordsHalign = wordsNode.attribute("halign")?.value;
+        this.wordsUpright = wordsNode.attribute("font-style")?.value === "normal";
         if (currentMeasure.Rules.IgnoreBracketsWords && (
             /^\(\s*\)$/.test(text) || /^\[\s*\]$/.test(text) // (*) and [*]
         )) { // regex: brackets with arbitrary white space in-between
@@ -1918,6 +1942,7 @@ export class ExpressionReader {
             currentMeasure.hasMoodExpressions = true;
             const moodExpression: MoodExpression = new MoodExpression(stringTrimmed, this.placement, this.staffNumber);
             moodExpression.fontStyle = fontStyle;
+            moodExpression.uprightXml = this.wordsUpright;
             moodExpression.ColorXML = fontColor;
             moodExpression.language = language;
             moodExpression.YPositionXml = yPositionXml;
