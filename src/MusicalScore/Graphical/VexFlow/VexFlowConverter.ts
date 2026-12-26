@@ -1617,6 +1617,12 @@ export class VexFlowConverter {
                         continue;
                     }
                     vfArt = new VF.Articulation("a@a");
+                    // Written after the caesura in the XML, it stands over it (Lehár, Vilia, piano m4) and is in front of it in
+                    //   the model (ArticulationReader.addFermata()); else it is the note's or rest's (Smetana, String Quartet
+                    //   No. 1 I m136; Schulhoff, String Quartet No. 1 m23). As osmd_dart.
+                    const marks: Articulation[] = gNote.sourceNote.ParentVoiceEntry.Articulations;
+                    (vfArt as any).overCaesura = marks.slice(marks.indexOf(articulation) + 1).some(mark =>
+                        mark.articulationEnum === ArticulationEnum.caesura && mark.printObject !== false);
                     break;
                 }
                 case ArticulationEnum.marcatodown: {

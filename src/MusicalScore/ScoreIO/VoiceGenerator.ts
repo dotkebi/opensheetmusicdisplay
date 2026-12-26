@@ -1,7 +1,7 @@
 import { LinkedVoice } from "../VoiceData/LinkedVoice";
 import { Voice } from "../VoiceData/Voice";
 import { MusicSheet } from "../MusicSheet";
-import { VoiceEntry, StemDirectionType } from "../VoiceData/VoiceEntry";
+import { ArticulationEnum, VoiceEntry, StemDirectionType } from "../VoiceData/VoiceEntry";
 import { Note, TremoloBetweenNotes, TremoloInfo } from "../VoiceData/Note";
 import { SourceMeasure } from "../VoiceData/SourceMeasure";
 import { SourceStaffEntry } from "../VoiceData/SourceStaffEntry";
@@ -24,6 +24,7 @@ import { Pitch } from "../../Common/DataObjects/Pitch";
 import { IXmlAttribute } from "../../Common/FileIO/Xml";
 import { CollectionUtil } from "../../Util/CollectionUtil";
 import { ArticulationReader } from "./MusicSymbolModules/ArticulationReader";
+import { Articulation } from "../VoiceData/Articulation";
 import { SlurReader } from "./MusicSymbolModules/SlurReader";
 import { VoiceLeadingGuideReader } from "./MusicSymbolModules/VoiceLeadingGuideReader";
 import { Notehead } from "../VoiceData/Notehead";
@@ -479,12 +480,20 @@ export class VoiceGenerator {
 
   private readArticulations(notationNode: IXmlElement, currentVoiceEntry: VoiceEntry, currentNote: Note): void {
     const articNode: IXmlElement = notationNode.element("articulations");
+    const marks: Articulation[] = currentVoiceEntry.Articulations;
+    // of an earlier <notations> (not of another chord note that has the same two signs)
+    let caesuraBefore: boolean = marks.some(a => a.articulationEnum === ArticulationEnum.caesura && a.printObject) &&
+      !marks.some(a => a.articulationEnum === ArticulationEnum.fermata);
     if (articNode) {
       this.articulationReader.addArticulationExpression(articNode, currentVoiceEntry, true, notationNode.element("level"));
     }
     const fermaNode: IXmlElement = notationNode.element("fermata");
     if (fermaNode) {
-      this.articulationReader.addFermata(fermaNode, currentVoiceEntry, notationNode.elements("other-notation"));
+      // a fermata written after the caesura stands over it, one written before it is the note's (see addFermata())
+      const names: string[] = notationNode.elements().map(node => node.name);
+      caesuraBefore ||= articNode?.element("caesura") !== undefined &&
+        names.indexOf("articulations") < names.indexOf("fermata");
+      this.articulationReader.addFermata(fermaNode, currentVoiceEntry, notationNode.elements("other-notation"), caesuraBefore);
     }
     const tecNode: IXmlElement = notationNode.element("technical");
     if (tecNode) {
