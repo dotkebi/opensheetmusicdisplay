@@ -6715,7 +6715,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
    * clearing its own staff only, ran under the beam across the stems; decision Q1 10-08, A), the staff line of those
    * notes: the slur is one curve over them and the beam as a slur between the staves (CrossStaffCurve, innerLine).
    * Undefined for an ordinary slur: its voice's notes between on its own staff or on a staff below, placed below or
-   * not placed (below the left hand is right as it is), or its notes in different systems (two pieces as usual). Only
+   * not placed (below the left hand is right as it is), or its notes in different systems (see sameStaffFirstPiece()). Only
    * a note beamed with a note of the slur's staff counts — the voice itself crossing over: a voice number used on both
    * staves for two lines at once (Parisotti E03 m12: the left hand's D3-D2 under the right hand's C4s of "voice 2") or
    * a figure beamed staff by staff (Myrthen 3 m2: the left hand's run, the right hand's own beam, the source's slur
@@ -6761,6 +6761,46 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       }
     }
     return undefined;
+  }
+
+  /**
+   * The first piece of a slur as in sameStaffSlurInnerLine() whose end note is in a later system: a slur from its start
+   * note to its voice's last note in the start note's system, one curve over the notes on the staff above that goes on to
+   * the end of the system (GraphicalSlur.toSystemEnd). As an ordinary piece it cleared its own staff only and ran under the
+   * beam, across the stems (Rachmaninoff, Cello Sonata Op.19 IV, piano m22: over the C5 in a system, under it at a system
+   * break). Undefined for any other slur, and where the voice's last note there is on another staff. Same as osmd-dart.
+   */
+  private sameStaffFirstPiece(slur: Slur): Slur {
+    if (!slur.StartNote || !slur.EndNote || slur.isCrossed() || !this.rules.SlurPlacementFromXML ||
+        slur.PlacementXml !== PlacementEnum.Above) {
+      return undefined;
+    }
+    const systemOf: (note: Note) => MusicSystem = (note: Note): MusicSystem =>
+      this.rules.GNote(note)?.parentVoiceEntry?.parentStaffEntry?.parentMeasure?.ParentStaffLine?.ParentMusicSystem;
+    const system: MusicSystem = systemOf(slur.StartNote);
+    if (!system || systemOf(slur.EndNote) === system) {
+      return undefined;
+    }
+    const to: number = slur.EndNote.getAbsoluteTimestamp().RealValue;
+    let last: Note = undefined;
+    let lastTime: number = slur.StartNote.getAbsoluteTimestamp().RealValue;
+    for (const voiceEntry of slur.StartNote.ParentVoiceEntry.ParentVoice.VoiceEntries) {
+      const note: Note = voiceEntry.IsGrace ? undefined : voiceEntry.Notes.find(n => !n.isRest() && n.PrintObject);
+      const time: number = note?.getAbsoluteTimestamp().RealValue;
+      if (note && time > lastTime && time < to && systemOf(note) === system) {
+        last = note;
+        lastTime = time;
+      }
+    }
+    if (!last || last.ParentStaff !== slur.StartNote.ParentStaff) {
+      return undefined;
+    }
+    const piece: Slur = new Slur();
+    piece.StartNote = slur.StartNote;
+    piece.EndNote = last;
+    piece.PlacementXml = slur.PlacementXml;
+    piece.LineType = slur.LineType;
+    return this.sameStaffSlurInnerLine(piece) ? piece : undefined;
   }
 
   /**
@@ -7164,7 +7204,17 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
                         // a slur on one staff over its voice's notes on the staff above: one curve over them and the
                         //   beam, as between staves (see sameStaffSlurInnerLine())
                         const innerLine: StaffLine = this.sameStaffSlurInnerLine(slur);
-                        if (innerLine) {
+                        const systemPiece: Slur = innerLine ? undefined : this.sameStaffFirstPiece(slur);
+                        if (systemPiece) {
+                          // (goes on in the next system as an ordinary slur: the open one here isn't in the staff line)
+                          staffLine.GraphicalSlurs.splice(staffLine.GraphicalSlurs.indexOf(gSlur), 1);
+                          openGraphicalSlurs.push(gSlur);
+                          const pieceGSlur: GraphicalSlur = new GraphicalSlur(systemPiece, this.rules);
+                          staffLine.addSlurToStaffline(pieceGSlur);
+                          pieceGSlur.toSystemEnd = true;
+                          pieceGSlur.staffEntries = [graphicalStaffEntry];
+                          this.crossStaffCurveOf(pieceGSlur, graphicalStaffEntry, this.sameStaffSlurInnerLine(systemPiece));
+                        } else if (innerLine) {
                           gSlur.staffEntries = [graphicalStaffEntry];
                           this.crossStaffCurveOf(gSlur, graphicalStaffEntry, innerLine);
                         } else {

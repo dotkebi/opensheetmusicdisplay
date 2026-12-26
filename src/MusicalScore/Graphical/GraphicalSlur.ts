@@ -290,6 +290,10 @@ export class GraphicalSlur extends GraphicalCurve {
         if (this.calculateInnerChordCurve(slurStartNote, slurEndNote)) {
             return;
         }
+        this.IsUnderTie = this.calculateUnderTieCurve(slurStartNote, slurEndNote, staffLine);
+        if (this.IsUnderTie) {
+            return;
+        }
         this.IsUnderOtherVoice = this.calculateUnderOtherVoiceCurve(slurStartNote, slurEndNote, staffLine);
         if (this.IsUnderOtherVoice) {
             return;
@@ -1390,6 +1394,97 @@ export class GraphicalSlur extends GraphicalCurve {
         this.bezierEndControlPt = new PointF2D(endX - curveWidth / 4, endY - (endY - startY) / 4 + controlOffset);
         this.bezierEndPt = new PointF2D(endX, endY);
         return true;
+    }
+
+    /** Whether the last calculateCurve() drew the slur under a tie of another voice (see [[calculateUnderTieCurve]]).
+     *  For diagnostics and tests. */
+    public IsUnderTie: boolean = false;
+    /** Space (in units) an [[calculateUnderTieCurve]] slur keeps from the tie over it. */
+    private static readonly underTieGap: number = 0.5;
+    /** The least height (in units) of such a slur over the line from its start to its end. */
+    private static readonly underTieMinHeight: number = 0.4;
+
+    /**
+     * A slur above between two chords of a lower voice, stems down, under a held note of another voice that is higher and tied
+     * on past the slur's end: the print draws it inside the tie, close to its own notes (Rachmaninoff, Cello Sonata Op.19 IV,
+     * piano m70 and m252: the slur D5/F#5 - E5/G5 under the tie of the whole note A5). Around the tie, which the sky line has, it
+     * rose steeply beside the whole note and fell through the tie to its end. Only without other notes or rests between or
+     * over the slur's notes, and with room under the tie; else as before. Same as osmd-dart.
+     */
+    private calculateUnderTieCurve(slurStartNote: GraphicalNote, slurEndNote: GraphicalNote, staffLine: StaffLine): boolean {
+        if (this.placement !== PlacementEnum.Above || !slurStartNote || !slurEndNote || this.graceStart || this.graceEnd ||
+            this.isCrossStaffPiece || this.isVoltaPiece || this.crossStaffCurve || this.pieceSide !== undefined || this.slur.isCrossed() ||
+            this.staffEntries.length !== 2) {
+            return false;
+        }
+        const startEntry: GraphicalVoiceEntry = slurStartNote.parentVoiceEntry;
+        const endEntry: GraphicalVoiceEntry = slurEndNote.parentVoiceEntry;
+        const printed: (note: GraphicalNote) => boolean = note => note.sourceNote.PrintObject;
+        if ([startEntry, endEntry].some(entry => entry.parentVoiceEntry.IsGrace ||
+            entry.parentVoiceEntry.StemDirection !== StemDirectionType.Down) ||
+            endEntry.parentStaffEntry.graphicalVoiceEntries.some(entry => entry !== endEntry && entry.notes.some(printed))) {
+            return false;
+        }
+        const top: (entry: GraphicalVoiceEntry) => number = entry =>
+            Math.min(...entry.notes.filter(printed).map(note => GraphicalSlur.noteYInStaffLine(note))) - 0.5;
+        const others: GraphicalNote[] = startEntry.parentStaffEntry.graphicalVoiceEntries.filter(entry => entry !== startEntry)
+            .flatMap(entry => entry.notes.filter(printed));
+        // the lowest note over the slur's first chord: it has to be tied on past the slur's end
+        const over: GraphicalNote[] = others.filter(note => GraphicalSlur.noteYInStaffLine(note) < top(startEntry));
+        if (over.length === 0 || others.some(note => note.sourceNote.isRest())) {
+            return false;
+        }
+        const held: GraphicalNote = over.reduce((a, b) => GraphicalSlur.noteYInStaffLine(b) > GraphicalSlur.noteYInStaffLine(a) ? b : a);
+        const tie: Tie = held.sourceNote.NoteTie;
+        const next: Note = tie?.Notes[tie.Notes.indexOf(held.sourceNote) + 1];
+        if (!next || !slurEndNote.sourceNote.getAbsoluteTimestamp().lt(next.getAbsoluteTimestamp()) ||
+            tie.getTieDirection(held.sourceNote) === PlacementEnum.Below) {
+            return false;
+        }
+        const width: number = GraphicalSlur.headToHeadNoteheadWidth;
+        const headOffset: number = GraphicalSlur.headToHeadYOffset + this.rules.SlurNoteHeadYOffset - 0.5; // over the top of a notehead
+        const heldRight: number = GraphicalSlur.noteheadLeftInStaffLine(held) +
+            ((held as VexFlowGraphicalNote).vfnote?.[0] as any)?.getGlyphWidth?.() / unitInPixels;
+        const centre: (entry: GraphicalVoiceEntry) => number = entry =>
+            Math.min(...entry.notes.filter(printed).map(note => GraphicalSlur.noteheadLeftInStaffLine(note))) + width / 2;
+        const startX: number = Math.max(centre(startEntry), heldRight + 0.3);
+        const endX: number = centre(endEntry);
+        const startY: number = top(startEntry) - headOffset;
+        const endY: number = top(endEntry) - headOffset;
+        const curveWidth: number = endX - startX;
+        if (!(curveWidth > 2 * width)) {
+            return false;
+        }
+        // the tie's inner edge, as VF.StaveTie draws it: from beside the held notehead to the next one or the end of the staff
+        const nextMeasure: GraphicalMeasure = staffLine.Measures.find(measure =>
+            measure.parentSourceMeasure === next.SourceMeasure);
+        const nextNote: GraphicalNote = nextMeasure?.staffEntries.map(entry => entry.findGraphicalNoteFromNote(next)).find(note => note);
+        const tieLeft: number = heldRight + 0.3;
+        const tieRight: number = nextNote ? GraphicalSlur.noteheadLeftInStaffLine(nextNote) - 0.3 : staffLine.PositionAndShape.Size.width;
+        const tieY: number = GraphicalSlur.noteYInStaffLine(held) - 0.7;
+        const [inner]: number[] = (VF.StaveTie as any).curveControlPoints((tieRight - tieLeft) * unitInPixels);
+        const tieAt: (x: number) => number = x => {
+            const t: number = Math.max(0, Math.min(1, (x - tieLeft) / (tieRight - tieLeft)));
+            return tieY - 2 * t * (1 - t) * inner / unitInPixels;
+        };
+        for (let height: number = Math.max(0.6, Math.min(1.3, 0.08 * curveWidth)); height >= GraphicalSlur.underTieMinHeight; height -= 0.05) {
+            let clear: boolean = true;
+            for (let i: number = 0; i <= 20 && clear; i++) {
+                const t: number = i / 20;
+                const share: number = 3 * t * (1 - t) * (1 - t) * 0.25 + 3 * t * t * (1 - t) * 0.75 + t * t * t;
+                const y: number = startY + share * (endY - startY) - 3 * t * (1 - t) * height / 0.75;
+                clear = y >= tieAt(startX + share * curveWidth) + GraphicalSlur.underTieGap;
+            }
+            if (clear) {
+                const control: number = height / 0.75;
+                this.bezierStartPt = new PointF2D(startX, startY);
+                this.bezierStartControlPt = new PointF2D(startX + curveWidth / 4, startY + (endY - startY) / 4 - control);
+                this.bezierEndControlPt = new PointF2D(endX - curveWidth / 4, endY - (endY - startY) / 4 - control);
+                this.bezierEndPt = new PointF2D(endX, endY);
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Whether the last calculateCurve() drew the slur under the other voice's notes (see [[calculateUnderOtherVoiceCurve]]).

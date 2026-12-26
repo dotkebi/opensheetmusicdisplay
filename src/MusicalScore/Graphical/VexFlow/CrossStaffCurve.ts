@@ -179,6 +179,15 @@ export class CrossStaffCurve {
     private static readonly MinClearance: number = 0.1;
     /** The most an arch over the end staff's notes may rise from the line between its ends (arch()). */
     private static readonly archMaxReach: number = 6;
+    /** twoArches(), in staff spaces: the least width of each arch, how far before the end staff's first note they join, the most their
+     *  control points at the join lie from it, and what a tuplet number run through, a turn of one radian within a
+     *  staff space and a space between the end and its usual place at the end note count as length. */
+    private static readonly twoArchesMinWidth: number = 3;
+    private static readonly twoArchesJoinReach: number = 8;
+    private static readonly twoArchesHandle: number = 6;
+    private static readonly twoArchesNumberCost: number = 40;
+    private static readonly twoArchesTurnCost: number = 20;
+    private static readonly twoArchesEndCost: number = 5;
     /** The places of an arch's control points tried along the line between its ends, as fractions of it from their
      *  ends: near an end, the arch turns steeply into it. */
     private static readonly ControlFractions: number[] = [0.02, 0.1, 0.2, 0.3, 0.4];
@@ -472,6 +481,17 @@ export class CrossStaffCurve {
                 best = facingEnd;
             }
         }
+        // a slur from the upper staff down to the lower one, placed below (up to the upper, above), that no single arch clears and that
+        //   passes notes of another voice on the end staff before its own there: its hull ran straight from corner to corner across
+        //   both; the print keeps it between the staves under the start staff's notes, then takes it down past the end staff's to go
+        //   under them to its end note (Rachmaninoff, Cello Sonata Op.19 I, piano m72-73: under the right hand's triplets B4 A4 B4 to
+        //   E4, left of the left hand's C4, under its triplets to the D3; the print breaks its system between the two). As in osmd-dart.
+        if (best?.hull && !sameStaff && !betweenStaves && below === startIsUpper) {
+            const doubled: SlurFit = this.twoArches(rules, geometry, startLine, otherLine, start, end, below);
+            if (doubled) {
+                best = doubled;
+            }
+        }
         if (!best) {
             return false;
         }
@@ -539,6 +559,151 @@ export class CrossStaffCurve {
             }
         }
         return bestFit;
+    }
+
+    /** A slur in two arches: along the start staff between the staves, then past the end staff before its first note of the slur's
+     *  voices and along its notes on their far side to the end note, one line through the place where they join (calculateSlur()).
+     *  The place, the slope there and the arches are searched on a grid for the shortest curve that has the start staff's notes on
+     *  its inner side, the end staff's before the join on its outer and those after it on its inner, rather off the tuplet numbers;
+     *  undefined without one, or without a note on the end staff before the join. */
+    private twoArches(rules: EngravingRules, geometry: CrossStaffCurveGeometry, startLine: StaffLine, endLine: StaffLine,
+                      start: CrossStaffCurveNote, end: CrossStaffCurveNote, below: boolean): SlurFit {
+        const gap: number = rules.SlurNoteHeadYOffset;
+        const side: number = below ? 1 : -1;
+        const startAtStem: boolean = start.stem === -side;
+        const endAtStem: boolean = end.stem === -side;
+        const p0: PointF2D = CrossStaffCurve.endPointOf(start, below, gap, true, startAtStem);
+        const p3: PointF2D = CrossStaffCurve.endPointOf(end, below, gap, false, endAtStem);
+        const minWidth: number = CrossStaffCurve.twoArchesMinWidth;
+        const crossed: number = Math.min(...this.voiceNotesBetween(geometry, endLine).map(note => note.headLeft));
+        const toX: number = Math.min(crossed, p3.x - minWidth);
+        const fromX: number = Math.max(p0.x + minWidth, toX - CrossStaffCurve.twoArchesJoinReach);
+        if (!isFinite(crossed) || fromX > toX) {
+            return undefined;
+        }
+        // the space between the staves
+        const startEdge: number = geometry.origin(startLine).y + (below ? rules.StaffHeight : 0);
+        const endEdge: number = geometry.origin(endLine).y + (below ? 0 : rules.StaffHeight);
+        const across: Segment[] = [[p0, p0, p3, p3]];
+        const startNotes: CrossStaffCurveNote[] = this.notesUnder(geometry, across, startLine);
+        const endNotes: CrossStaffCurveNote[] = this.notesUnder(geometry, across, endLine);
+        const byX: (a: PointF2D, b: PointF2D) => number = (a, b) => a.x - b.x;
+        const inner: PointF2D[] = startNotes.flatMap(note => CrossStaffCurve.noteObstacles(note, below));
+        const outer: PointF2D[] = endNotes.filter(note => note.headLeft < crossed - 0.1)
+            .flatMap(note => CrossStaffCurve.noteObstacles(note, !below));
+        inner.push(...endNotes.filter(note => note.headLeft >= crossed - 0.1).flatMap(note => CrossStaffCurve.noteObstacles(note, below)));
+        inner.sort(byX);
+        outer.sort(byX);
+        // whether the line has the points (left to right) on its inner side, or on its outer (sign -1), by the clearance
+        const holds: (line: PointF2D[], points: PointF2D[], sign: number, clearance: number) => boolean = (line, points, sign, clearance) => {
+            let i: number = 1;
+            for (const p of points) {
+                if (p.x <= line[0].x + 0.1) {
+                    continue;
+                }
+                if (p.x >= line[line.length - 1].x - 0.1) {
+                    break;
+                }
+                while (line[i].x < p.x) {
+                    i++;
+                }
+                const [a, b] = [line[i - 1], line[i]];
+                const y: number = a.y + (b.y - a.y) * (p.x - a.x) / Math.max(1e-9, b.x - a.x);
+                if (sign * side * (y - p.y) < clearance) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        if (outer.every(point => point.x < p0.x)) {
+            return undefined;
+        }
+        const numbers: [PointF2D, PointF2D][] = this.tupletNumberBoxes(geometry, [startLine, endLine]);
+        const cost: (segment: Segment) => number = segment => {
+            const samples: PointF2D[] = CrossStaffCurve.sampleOf([segment], 32);
+            if (samples.some((p, i) => i > 0 && p.x < samples[i - 1].x) || !holds(samples, inner, 1, CrossStaffCurve.ObstacleClearance) ||
+                !holds(samples, outer, -1, CrossStaffCurve.ObstacleClearance)) {
+                return undefined;
+            }
+            let length: number = 0;
+            // (its sharpest turn, over a staff space)
+            let turn: number = 0;
+            let before: number = undefined;
+            for (let i: number = 1; i < samples.length; i++) {
+                const step: number = CrossStaffCurve.distance(samples[i - 1], samples[i]);
+                const angle: number = Math.atan2(samples[i].y - samples[i - 1].y, samples[i].x - samples[i - 1].x);
+                if (before !== undefined) {
+                    turn = Math.max(turn, Math.abs(angle - before) / Math.max(1, step));
+                }
+                before = angle;
+                length += step;
+            }
+            const through: number = numbers.filter(([a, b]) => samples.some((p, i) => i > 0 && p.x > a.x && samples[i - 1].x < b.x &&
+                Math.max(p.y, samples[i - 1].y) > a.y && Math.min(p.y, samples[i - 1].y) < b.y)).length;
+            return length + through * CrossStaffCurve.twoArchesNumberCost + turn * CrossStaffCurve.twoArchesTurnCost;
+        };
+        let best: number = Number.POSITIVE_INFINITY;
+        let result: Segment[] = undefined;
+        for (let x: number = toX; x >= fromX; x -= 1) {
+            for (const along of [0.4, 0.7, 1]) {
+                const join: PointF2D = new PointF2D(x, startEdge + along * (endEdge - startEdge));
+                for (const slope of [0.7, 1.2, 2]) {
+                    const unit: number = Math.sqrt(1 + slope * slope);
+                    // (each arch by itself: they share the join and the slope there only)
+                    const least: (isStart: boolean) => [number, Segment] = isStart => {
+                        let found: [number, Segment] = undefined;
+                        // (the end may stand off the end note, where a low note right before it leaves no room to come up to it: so the print)
+                        for (const off of isStart ? [0] : [0, 1, 2]) {
+                            const [from, to] = isStart ? [p0, join] : [join, new PointF2D(p3.x, p3.y + side * off)];
+                            const width: number = to.x - from.x;
+                            for (const handle of [0.15, 0.3, 0.45]) {
+                                // (the control point at the join, along the slope there)
+                                const reach: number = Math.min(handle * width, CrossStaffCurve.twoArchesHandle / unit);
+                                for (const place of [0.02, 0.1, 0.25, 0.4]) {
+                                    for (const out of [0.5, 1, 1.5, 2, 3, 4, 6, 8, 10, 12, 15]) {
+                                        const segment: Segment = isStart ?
+                                            [from, new PointF2D(from.x + place * width, from.y + side * out),
+                                             new PointF2D(to.x - reach, to.y - side * slope * reach), to] :
+                                            [from, new PointF2D(from.x + reach, from.y + side * slope * reach),
+                                             new PointF2D(to.x - place * width, to.y + side * out), to];
+                                        const length: number = cost(segment);
+                                        const tried: number = length + off * CrossStaffCurve.twoArchesEndCost;
+                                        if (length !== undefined && (!found || tried < found[0])) {
+                                            found = [tried, segment];
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        return found;
+                    };
+                    const second: [number, Segment] = least(false);
+                    const first: [number, Segment] = second && second[0] < best ? least(true) : undefined;
+                    if (first && first[0] + second[0] < best) {
+                        best = first[0] + second[0];
+                        result = [first[1], second[1]];
+                    }
+                }
+            }
+        }
+        return result && { segments: result, hull: false, uncleared: 0, startAtStem, endAtStem };
+    }
+
+    /** The boxes of the tuplet numbers of the slur's measures on the staff lines (top left, bottom right), a fifth of a space
+     *  out. */
+    private tupletNumberBoxes(geometry: CrossStaffCurveGeometry, lines: StaffLine[]): [PointF2D, PointF2D][] {
+        const result: [PointF2D, PointF2D][] = [];
+        for (const measure of this.participants) {
+            if (lines.indexOf(measure.ParentStaffLine) < 0) {
+                continue;
+            }
+            const origin: PointF2D = geometry.origin(measure.ParentStaffLine);
+            for (const ink of (measure as VexFlowMeasure).TupletNumberInk ?? []) {
+                result.push([new PointF2D(origin.x + ink.left - 0.2, origin.y + ink.top - 0.2),
+                             new PointF2D(origin.x + ink.right + 0.2, origin.y + ink.bottom + 0.2)]);
+            }
+        }
+        return result;
     }
 
     /** The slur's curve on one side: the best of its end pairs (calculateSlur()), or for a steep one from its notes'
@@ -1494,7 +1659,7 @@ export class CrossStaffCurve {
      *  control points, as VexFlowMusicSheetDrawer.drawSlur(); a tie's 0.27, VexFlow's StaveTie), tapering to 0.05 at
      *  its ends. */
     public outline(thickness: number): PointF2D[] {
-        const centre: PointF2D[] = this.sample(Math.max(8, Math.floor(48 / this.segments.length)));
+        const centre: PointF2D[] = this.sample(this.segments.length <= 2 ? 48 : Math.max(8, Math.floor(48 / this.segments.length)));
         const total: number[] = [0];
         for (let i: number = 1; i < centre.length; i++) {
             total.push(total[total.length - 1] + CrossStaffCurve.distance(centre[i - 1], centre[i]));

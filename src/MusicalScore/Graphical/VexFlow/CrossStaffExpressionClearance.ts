@@ -187,6 +187,20 @@ export class CrossStaffExpressionClearance {
      *  0.11 from a beam's stem, its f's hook joined to it) */
     public static readonly NoteGap: number = 0.2;
 
+    /** Of a wedge (wedgeOffset()): the farthest move off a beam clear of the stems and curves too, and over a curve; its
+     *  distance from the beam; how much its closed end may be cut off a stem, its open end's distance from a stem beside it
+     *  and the least length left, in staff spaces. */
+    public static readonly WedgeMaxMove: number = 1.5;
+    public static readonly WedgeMaxMoveOverCurve: number = 3;
+    public static readonly WedgeGap: number = 0.25;
+    public static readonly WedgeMaxTipCut: number = 2.5;
+    public static readonly WedgeStemGap: number = 0.3;
+    public static readonly WedgeMinLength: number = 3;
+
+    /** The beam lines, the stems and the curves of the ink. */
+    private bars: Ink[] = [];
+    private stemInk: Ink[] = [];
+    private curveInk: Ink[] = [];
     private readonly ink: Ink[];
     private readonly barlines: Ink[];
     private readonly stems: number[];
@@ -213,13 +227,17 @@ export class CrossStaffExpressionClearance {
                         barlines: [number, number, number][] = [],
                         tremolos: { ink: PointF2D[][], stems: number[] } = { ink: [], stems: [] }): CrossStaffExpressionClearance {
         const ink: Ink[] = tremolos.ink.map(points => new Ink(points));
+        const bars: Ink[] = [];
+        const stemInk: Ink[] = [];
+        const curveInk: Ink[] = [];
         const stems: number[] = [...tremolos.stems];
         for (const curve of curves) {
             if (curve.segments.length === 0) {
                 continue;
             }
-            ink.push(new Ink(curve.outline(curve.isTie ? 0.27 : 0.3)));
+            curveInk.push(new Ink(curve.outline(curve.isTie ? 0.27 : 0.3)));
         }
+        ink.push(...curveInk);
         for (const beam of beams) {
             const tips: number[][] = [];
             for (const note of (beam as any).notes as any[]) {
@@ -239,21 +257,26 @@ export class CrossStaffExpressionClearance {
                 tips.push([x, tip, up ? tip + thickness : tip - thickness]);
                 const top: number = Math.min(tip, base);
                 const bottom: number = Math.max(tip, base);
-                ink.push(new Ink([new PointF2D(x - 0.07, top), new PointF2D(x + 0.07, top),
-                                  new PointF2D(x + 0.07, bottom), new PointF2D(x - 0.07, bottom)]));
+                stemInk.push(new Ink([new PointF2D(x - 0.07, top), new PointF2D(x + 0.07, top),
+                                      new PointF2D(x + 0.07, bottom), new PointF2D(x - 0.07, bottom)]));
             }
             for (let i: number = 0; i + 1 < tips.length; i++) {
                 const a: number[] = tips[i];
                 const b: number[] = tips[i + 1];
-                ink.push(new Ink([new PointF2D(a[0], a[1]), new PointF2D(b[0], b[1]),
-                                  new PointF2D(b[0], b[2]), new PointF2D(a[0], a[2])]));
+                bars.push(new Ink([new PointF2D(a[0], a[1]), new PointF2D(b[0], b[1]),
+                                   new PointF2D(b[0], b[2]), new PointF2D(a[0], a[2])]));
             }
         }
+        ink.push(...stemInk, ...bars);
         // VexFlow's single barline: one pixel right of its x
         const barlineInk: Ink[] = barlines.map(([x, top, bottom]) =>
             new Ink([new PointF2D(x - 0.05, top), new PointF2D(x + 0.1, top),
                      new PointF2D(x + 0.1, bottom), new PointF2D(x - 0.05, bottom)]));
-        return new CrossStaffExpressionClearance(ink, barlineInk, stems, lines, sampling);
+        const clearance: CrossStaffExpressionClearance = new CrossStaffExpressionClearance(ink, barlineInk, stems, lines, sampling);
+        clearance.bars = bars;
+        clearance.stemInk = stemInk;
+        clearance.curveInk = curveInk;
+        return clearance;
     }
 
     /** Whether the box touches the beams' and curves' ink. */
@@ -372,5 +395,82 @@ export class CrossStaffExpressionClearance {
             }
         }
         return none;
+    }
+
+    /**
+     * The move of a wedge (from left to right, its opening from top to bottom, closed at tipX, left or right; absolute
+     * units) off the cross-staff beams, whose lines the layout doesn't know (Rachmaninoff, Cello Sonata Op.19 II, piano m92
+     * and m94: the crescendos under the right hand on the beam of the sixths rising from the left hand): up or down, the
+     * nearest place WedgeGap off the beam lines and clear of the staves' notes and of the others, also of the stems, the
+     * closed end cut off a stem near it if need be (tipX), and of the curves; where there is none within WedgeMaxMove, over a
+     * curve: the print has the one of m92 between the beam and the right hand's first note, across the slur from the beam's
+     * start, and the one of m94 after the stem of the fourth note, under the end of the beam. Else off the beam lines alone,
+     * over stems. The open end keeps WedgeStemGap from a stem it ended at (openX). Undefined when the wedge is clear of the
+     * beam lines or nowhere would be. Same as osmd-dart.
+     */
+    public wedgeOffset(left: number, right: number, top: number, bottom: number, tipX: number,
+                       others: ClearanceBox[]): { dy: number, tipX: number, openX: number } | undefined {
+        const c: typeof CrossStaffExpressionClearance = CrossStaffExpressionClearance;
+        const closedLeft: boolean = tipX === left;
+        const open: number = closedLeft ? right : left;
+        // (the open end as drawn ends a pixel or so before the stem of the note at the wedge's stop)
+        for (const stem of this.stems) {
+            const beside: number = closedLeft ? stem - open : open - stem;
+            if (beside > -c.WedgeStemGap && beside < c.WedgeStemGap && right - left > c.WedgeMinLength + 2 * c.WedgeStemGap) {
+                if (closedLeft) {
+                    right = stem - c.WedgeStemGap;
+                } else {
+                    left = stem + c.WedgeStemGap;
+                }
+                break;
+            }
+        }
+        const middle: number = (top + bottom) / 2;
+        // the wedge as narrow boxes from its closed end (cut by cut) to its open one
+        const slices: (dy: number, cut: number) => ClearanceBox[] = (dy, cut) => {
+            const from: number = closedLeft ? left + cut : left;
+            const to: number = closedLeft ? right : right - cut;
+            const count: number = Math.max(1, Math.ceil((to - from) / 0.4));
+            const boxes: ClearanceBox[] = [];
+            for (let i: number = 0; i < count; i++) {
+                const a: number = from + (to - from) * i / count;
+                const b: number = from + (to - from) * (i + 1) / count;
+                const half: number = (bottom - top) / 2 * (closedLeft ? b - from : to - a) / (to - from);
+                boxes.push(new ClearanceBox(a, middle + dy - half, b, middle + dy + half));
+            }
+            return boxes;
+        };
+        const touches: (ink: Ink[], boxes: ClearanceBox[], gap: number) => boolean = (ink, boxes, gap) =>
+            boxes.some(box => ink.some(i => i.intersects(new ClearanceBox(box.left, box.top - gap, box.right, box.bottom + gap))));
+        const placed: ClearanceBox[] = slices(0, 0);
+        if (!touches(this.bars, placed, c.Clearance)) {
+            return undefined;
+        }
+        const inTheWay: ClearanceBox[] = others.filter(other => !placed.some(box => other.overlaps(box)));
+        const free: (boxes: ClearanceBox[], overCurves: boolean, overStems: boolean) => boolean = (boxes, overCurves, overStems) =>
+            !touches(this.bars, boxes, c.WedgeGap) && (overStems || !touches(this.stemInk, boxes, 0)) &&
+            (overCurves || !touches(this.curveInk, boxes, c.Clearance)) &&
+            boxes.every(box => !inTheWay.some(other => other.overlaps(box)) && this.clearOfStaves(box));
+        const cuts: number[] = [0];
+        for (const stem of this.stems) {
+            const cut: number = closedLeft ? stem + c.WedgeGap - left : right - stem + c.WedgeGap;
+            if (cut > 0 && cut <= c.WedgeMaxTipCut && right - left - cut >= c.WedgeMinLength) {
+                cuts.push(cut);
+            }
+        }
+        cuts.sort((a, b) => a - b);
+        for (const [overCurves, overStems] of [[false, false], [true, false], [true, true]]) {
+            const steps: number = Math.round((overCurves && !overStems ? c.WedgeMaxMoveOverCurve : c.WedgeMaxMove) / c.Step);
+            for (let k: number = 1; k <= steps; k++) {
+                for (const dy of [k * c.Step, -k * c.Step]) {
+                    for (const cut of cuts) {
+                        if (free(slices(dy, cut), overCurves, overStems)) {
+                            return { dy, tipX: closedLeft ? left + cut : right - cut, openX: closedLeft ? right : left };
+                        }
+                    }
+                }
+            }
+        }
+        return undefined;
     }
 }
