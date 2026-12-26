@@ -76,13 +76,61 @@ describe("Caesura", () => {
         }
     }
 
-    it("centres an upright fermata over a caesura on the same note", async () => {
+    /** The fixture with a fermata at the n-th caesura's note, written before or after its articulations. */
+    function withFermata(n: number, before: boolean): string {
         const xml: string = new XMLSerializer().serializeToString(TestUtils.getScore("test_caesura.musicxml"));
-        await render(xml.replace("<articulations>", "<fermata type='upright'/><articulations>"));
-        const { note, ink } = caesuras()[0];
-        const fermata: Ink = note.getModifiers().find((m: any) => m.type === "a@a").drawnInk;
-        expect((fermata.left + fermata.right) / 2).to.be.closeTo((ink.left + ink.right) / 2, 0.01);
-        expect(fermata.bottom).to.be.lessThan(ink.top);
+        const fermata: string = "<fermata type='upright'/>";
+        let i: number = 0;
+        return xml.replace(/<articulations>.*?<\/articulations>/g, articulations =>
+            ++i !== n ? articulations : before ? fermata + articulations : articulations + fermata);
+    }
+
+    function fermataAt(caesura: Drawn): Ink {
+        return caesura.note.getModifiers().find((m: any) => m.type === "a@a").drawnInk;
+    }
+
+    // Vilia (Lehár), piano m4 and m64
+    for (const n of [1, 4]) {
+        it(`centres a fermata written after the caesura over it (m${n}, a ${n === 1 ? "note" : "rest"})`, async () => {
+            await render(withFermata(n, false));
+            const caesura: Drawn = caesuras()[n - 1];
+            const fermata: Ink = fermataAt(caesura);
+            expect((fermata.left + fermata.right) / 2).to.be.closeTo((caesura.ink.left + caesura.ink.right) / 2, 0.01);
+            expect(fermata.bottom).to.be.lessThan(caesura.ink.top);
+        });
+    }
+
+    // Smetana, String Quartet No. 1 I m136 (notes); Schulhoff, String Quartet No. 1 m23 (measure rests)
+    for (const n of [1, 4, 7]) {
+        it(`leaves a fermata written before the caesura where it is without one (m${n}, a ${n === 1 ? "note" : "rest"})`, async () => {
+            await render(withFermata(n, true));
+            const caesura: Drawn = caesuras()[n - 1];
+            const beside: Ink = fermataAt(caesura);
+            const top: number = beside.bottom - caesura.stave.getYForLine(0);
+            expect(caesuras().length).to.equal(7);
+            await render(withFermata(n, true).replace(/(<fermata[^>]*>)<articulations>.*?<\/articulations>/, "$1"));
+            const note: any = notesByMeasure()[n - 1].find(it => it.getModifiers().some((m: any) => m.type === "a@a"));
+            const alone: Ink = note.getModifiers().find((m: any) => m.type === "a@a").drawnInk;
+            expect(beside.left).to.be.closeTo(alone.left, 0.01);
+            expect(top).to.be.closeTo(alone.bottom - note.getStave().getYForLine(0), 0.01);
+        });
+    }
+
+    it("tells the two apart in separate <notations> too, whether the caesura is hidden or not", async () => {
+        const split: (xml: string) => string = xml => xml
+            .replace("<fermata type='upright'/><articulations>", "<fermata type='upright'/></notations><notations><articulations>")
+            .replace("</articulations><fermata", "</articulations></notations><notations><fermata");
+        const offset: () => number = () => {
+            const note: any = notesByMeasure()[0][0];
+            const ink: Ink = note.getModifiers().find((m: any) => m.type === "a@a").drawnInk;
+            return (ink.left + ink.right) / 2 - note.getModifierStartXY(3, 0).x;
+        };
+        await render(split(withFermata(1, true)));
+        expect(offset()).to.be.closeTo(0, 1);
+        await render(split(withFermata(1, false)));
+        expect(offset()).to.be.greaterThan(10);
+        await render(split(withFermata(1, false)).replace("<notations>", "<notations print-object='no'>"));
+        expect(offset()).to.be.closeTo(0, 1);
     });
 
     it("draws each caesura as the two strokes, whatever its value and placement", async () => {

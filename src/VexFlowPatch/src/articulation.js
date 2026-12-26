@@ -512,16 +512,19 @@ export class Articulation extends Modifier {
       : baseY;
   }
 
-  // Render articulation in position next to note.
-  // Compute from the current tick contexts on every draw. The fermata
-  // must find the caesura even when the XML lists the fermata first.
+  // The caesura a fermata stands over (overCaesura: see VexFlowConverter).
+  caesuraBelow() {
+    return this.overCaesura && this.type === 'a@a' && this.position === ABOVE
+      ? this.note.getModifiers().find(m => m instanceof Articulation && m.isCaesura())
+      : undefined;
+  }
+
+  // Compute from the current tick contexts on every draw.
   getRenderX() {
     const { note, position, index, glyph } = this;
     const stave = note.getStave();
-    if (this.type === 'a@a' && position === ABOVE) {
-      const pause = note.getModifiers().find(m => m instanceof Articulation && m.isCaesura());
-      if (pause) return pause.getRenderX();
-    }
+    const pause = this.caesuraBelow();
+    if (pause) return pause.getRenderX();
     // Articulations are centered over/under the note head.
     let { x } = note.getModifierStartXY(position, index);
     // VexFlowPatch: breath mark support
@@ -590,6 +593,7 @@ export class Articulation extends Modifier {
     return x;
   }
 
+  // Render articulation in position next to note.
   draw() {
     const {
       note, index, position, glyph,
@@ -612,8 +616,7 @@ export class Articulation extends Modifier {
 
     const x = this.getRenderX();
     let y = this.getRenderY();
-    if (this.type === 'a@a' && position === ABOVE &&
-        note.getModifiers().some(m => m instanceof Articulation && m.isCaesura())) {
+    if (this.caesuraBelow()) {
       const space = stave.getSpacingBetweenLines();
       const edge = stave.getYForLine(0) - 1.3 * space;
       const head = note.getModifierStartXY(position, index);

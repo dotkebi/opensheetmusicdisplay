@@ -157,7 +157,14 @@ export class ArticulationReader {
 
             // don't add the same articulation twice
             if (!currentVoiceEntry.hasArticulation(newArticulation)) {
-              currentVoiceEntry.Articulations.push(newArticulation);
+              // (a caesura of a later <notations> than the note's fermata: see addFermata())
+              const fermata: number = articulationEnum !== ArticulationEnum.caesura ? -1 :
+                currentVoiceEntry.Articulations.findIndex(other => other.articulationEnum === ArticulationEnum.fermata);
+              if (fermata >= 0) {
+                currentVoiceEntry.Articulations.splice(fermata, 0, newArticulation);
+              } else {
+                currentVoiceEntry.Articulations.push(newArticulation);
+              }
             }
           }
         } catch (ex) {
@@ -176,7 +183,8 @@ export class ArticulationReader {
    * @param otherNotationNodes the `<other-notation>` elements of the fermata's `<notations>`: an empty pair of
    *   parentheses among them ("( )", on the fermata's side when it has a placement) puts the fermata in parentheses
    */
-  public addFermata(xmlNode: IXmlElement, currentVoiceEntry: VoiceEntry, otherNotationNodes: IXmlElement[] = []): void {
+  public addFermata(xmlNode: IXmlElement, currentVoiceEntry: VoiceEntry, otherNotationNodes: IXmlElement[] = [],
+                    overCaesura: boolean = false): void {
     // fermata appears as separate tag in XML
     let articulationEnum: ArticulationEnum = ArticulationEnum.fermata;
     if (xmlNode.attributes().length > 0 && xmlNode.attribute("type")) {
@@ -192,7 +200,15 @@ export class ArticulationReader {
     const fermata: Articulation = new Articulation(articulationEnum, placement);
     const isBelow: boolean = articulationEnum === ArticulationEnum.invertedfermata || placement === PlacementEnum.Below;
     fermata.parentheses = otherNotationNodes.some(node => ArticulationReader.isEmptyParentheses(node, isBelow));
-    currentVoiceEntry.Articulations.push(fermata);
+    // The model holds a fermata over the caesura in front of it, and the note's own fermata behind it (as every fermata was
+    //   before the two were told apart: the OSB files of osmd_dart written until then keep their meaning).
+    const caesura: number = overCaesura ?
+      currentVoiceEntry.Articulations.findIndex(other => other.articulationEnum === ArticulationEnum.caesura) : -1;
+    if (caesura >= 0) {
+      currentVoiceEntry.Articulations.splice(caesura, 0, fermata);
+    } else {
+      currentVoiceEntry.Articulations.push(fermata);
+    }
   }
 
   /** Whether an `<other-notation>` is an empty pair of parentheses, "( )" (white space between them, e.g. an
