@@ -142,6 +142,8 @@ interface IMetronomePlacement {
   existingPosition: boolean;
   /** Whether the mark is placed below its staff (InstantaneousTempoExpression.metronomeBelow). */
   below: boolean;
+  /** Whether the mark has been placed on one line with the words of its direction (moveMetronomeMark()). */
+  inRow?: boolean;
 }
 
 /** Where a pedal stop between two staff entries is drawn: fraction of the way from entry to after (or to the
@@ -2733,21 +2735,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     }
     const skyline: number[] = vfMeasure.ParentStaffLine.SkyLine;
 
-    if (metronomeExpression.metronomeNoteGroupLeft && metronomeExpression.metronomeNoteGroupRight) {
-      // Complex metronome mark (note equation, e.g. swing notation)
-      const noteEquation: any = this.buildNoteEquationForVexFlow(
-        metronomeExpression.metronomeNoteGroupLeft,
-        metronomeExpression.metronomeNoteGroupRight
-      );
-      (vfStave as any).setTempo({ noteEquation }, yShift * unitInPixels);
-    } else {
-      // Simple metronome mark: note = BPM, followed by further marks at the same time on the same line
-      const tempo: any = VexFlowMusicSheetCalculator.staveTempoOfMetronomeMark(metronomeExpression);
-      tempo.parenthesis = metronomeExpression.metronomeParentheses;
-      tempo.following = metronomeExpression.followingMetronomeMarks.map(
-        following => VexFlowMusicSheetCalculator.staveTempoOfMetronomeMark(following));
-      vfStave.setTempo(tempo, yShift * unitInPixels);
-    }
+    this.setTempoOfStave(vfStave, metronomeExpression, yShift * unitInPixels);
 
     const index: number = vfStave.getModifiers().length - 1;
     const mark: VF.StaveTempo = vfStave.getModifiers()[index] as VF.StaveTempo;
@@ -2769,7 +2757,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     // Measure first, so that the existing reservation below is not treated as notation under this mark.
     this.prepareMetronomePlacement(vfMeasure, metronomeExpression, mark, index, xShift, yShift);
     vfMeasure.hasMetronomeMark = true;
-    if (skyline && timestamp.RealValue <= 0 && !below) {
+    if (skyline && timestamp.RealValue <= 0 && !below && !this.hasTempoRow(metronomeExpression)) {
       // Retain the established space above a mark at the beginning of a measure.
       skyline[0] = Math.min(skyline[0], -4.5 + yShift);
     }
@@ -2840,6 +2828,76 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       existingPosition: atMeasureStart && offset === 0 && !below, below});
   }
 
+  protected metronomeMarkInk(mark: InstantaneousTempoExpression, staffLine: StaffLine, measure: GraphicalMeasure):
+    IMetronomeBounds & {baseline: number} | undefined {
+    const placement: IMetronomePlacement = this.metronomePlacements.find(p => p.expression === mark);
+    if (!placement || placement.measure !== measure || measure.ParentStaffLine !== staffLine) {
+      return undefined;
+    }
+    const {left, right, top, bottom} = placement.bounds;
+    const stave: VF.Stave = placement.measure.getVFStave();
+    return {left: left / unitInPixels, right: right / unitInPixels, top: top / unitInPixels, bottom: bottom / unitInPixels,
+      baseline: (stave.getYForTopText(1) - stave.getYForLine(0) + placement.yShift) / unitInPixels};
+  }
+
+  protected moveMetronomeMark(mark: InstantaneousTempoExpression, left: number, baseline: number): void {
+    const placement: IMetronomePlacement = this.metronomePlacements.find(p => p.expression === mark);
+    const stave: VF.Stave = placement.measure.getVFStave();
+    const bounds: IMetronomeBounds = placement.bounds;
+    const xOffset: number = left * unitInPixels - bounds.left;
+    const yShift: number = baseline * unitInPixels - (stave.getYForTopText(1) - stave.getYForLine(0));
+    const yOffset: number = yShift - placement.yShift;
+    placement.mark.setShiftX((placement.mark as any).shift_x + xOffset);
+    placement.mark.setShiftY(yShift);
+    placement.yShift = yShift;
+    bounds.left += xOffset;
+    bounds.right += xOffset;
+    bounds.top += yOffset;
+    bounds.bottom += yOffset;
+    placement.existingPosition = false;
+    placement.inRow = true;
+  }
+
+  protected metronomeMarkWidth(metronomeExpression: InstantaneousTempoExpression): number {
+    const stave: VF.Stave = new VF.Stave(0, 0, 1000);
+    this.setTempoOfStave(stave, metronomeExpression, 0);
+    const mark: VF.StaveTempo = stave.getModifiers()[stave.getModifiers().length - 1] as VF.StaveTempo;
+    VexFlowConverter.setVexFlowTextFontFamily((mark as any).font, this.rules);
+    const context: GeometricSkyBottomLineContext = new GeometricSkyBottomLineContext(1200, 300, this.rules.GeometricSkyBottomLineCaches);
+    context.translate(100, 100);
+    stave.setContext(context as any);
+    mark.draw(stave, 0);
+    const tops: number[] = [];
+    context.copyExtentsInto(tops, []);
+    let left: number = Infinity;
+    let right: number = -Infinity;
+    tops.forEach((_top: number, column: number): void => {
+      left = Math.min(left, column);
+      right = Math.max(right, column + 1);
+    });
+    // (drawn between two pixels, the mark covers one more of the columns that metronomeMarkInk() measures)
+    return left < right ? (right - left + 1) / unitInPixels : 0;
+  }
+
+  /** Adds a metronome mark to a stave: a note equation, or note = BPM, followed by further marks at the same time on the
+   *  same line. */
+  private setTempoOfStave(vfStave: VF.Stave, metronomeExpression: InstantaneousTempoExpression, yShift: number): void {
+    if (metronomeExpression.metronomeNoteGroupLeft && metronomeExpression.metronomeNoteGroupRight) {
+      // Complex metronome mark (note equation, e.g. swing notation)
+      const noteEquation: any = this.buildNoteEquationForVexFlow(
+        metronomeExpression.metronomeNoteGroupLeft,
+        metronomeExpression.metronomeNoteGroupRight
+      );
+      (vfStave as any).setTempo({ noteEquation }, yShift);
+      return;
+    }
+    const tempo: any = VexFlowMusicSheetCalculator.staveTempoOfMetronomeMark(metronomeExpression);
+    tempo.parenthesis = metronomeExpression.metronomeParentheses;
+    tempo.following = metronomeExpression.followingMetronomeMarks.map(
+      following => VexFlowMusicSheetCalculator.staveTempoOfMetronomeMark(following));
+    vfStave.setTempo(tempo, yShift);
+  }
+
   protected metronomeMarkBoxes(staffLine: StaffLine): IMetronomeBounds[] {
     return this.metronomePlacements
       .filter((placement: IMetronomePlacement): boolean => !placement.below && placement.measure.ParentStaffLine === staffLine)
@@ -2855,6 +2913,9 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     const occupiedByStaffLine: Map<StaffLine, IMetronomeBounds[]> = new Map<StaffLine, IMetronomeBounds[]>();
     const padding: number = this.rules.TempoYSpacing * unitInPixels;
     for (const placement of this.metronomePlacements) {
+      if (placement.inRow) {
+        continue; // placed with its words
+      }
       const staffLine: StaffLine = placement.measure.ParentStaffLine;
       if (placement.below) {
         // Below the staff: no tempo text to stack with. Reserve the mark's bottom in the bottom line over its extent,
@@ -2880,6 +2941,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
             bottom: (box.RelativePosition.y + box.BorderBottom) * unitInPixels
           });
         }
+        occupied.push(...this.metronomePlacements.filter(p => p.inRow && p.measure.ParentStaffLine === staffLine).map(p => p.bounds));
         occupied.sort((a: IMetronomeBounds, b: IMetronomeBounds): number => b.bottom - a.bottom);
         occupiedByStaffLine.set(staffLine, occupied);
       }

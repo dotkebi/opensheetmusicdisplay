@@ -289,12 +289,20 @@ export class ArticulationReader {
     }
 
     // The fingerings and the thumb position sign (thumb-position: kept as the other-technical of its SMuFL glyph and drawn like a
-    //   fingering, VexFlowThumbPositionGlyph), from the top down (see getFingeringMarks()), with the place of a harmonic sign
-    //   (an articulation, see above) among them. As osmd_dart.
+    //   fingering, VexFlowThumbPositionGlyph), from the top down (see getFingeringMarks()), with the place of a harmonic
+    //   or bow sign (an articulation, see above) among them. As osmd_dart.
     let lastFingering: TechnicalInstruction;
     const signs: Set<string> = new Set<string>();
     const marks: IXmlElement[] = this.getFingeringMarks(technicalNode);
     for (const node of marks) {
+      if (this.isBowMark(node)) {
+        // (also without fingerings here: they can be in another <technical> or at another note of the chord)
+        const bow: OtherTechnical = new OtherTechnical(node.name === "down-bow" ? OtherTechnical.DownBow : OtherTechnical.UpBow, "",
+                                                       this.getPlacement(node.attribute("placement")));
+        bow.FingeringsAbove = this.countFingerings(currentVoiceEntry, currentNote);
+        currentNote.OtherTechnicals.push(bow);
+        continue;
+      }
       const isThumb: boolean = node.name === "thumb-position";
       if (isThumb || this.isHarmonicMark(node)) {
         // (one thumb sign, and as many harmonic signs as articulations)
@@ -303,8 +311,7 @@ export class ArticulationReader {
         if (!signs.has(key) && (isThumb || marks.length > 1)) {
           signs.add(key);
           const sign: OtherTechnical = new OtherTechnical(isThumb ? OtherTechnical.ThumbPosition : OtherTechnical.Harmonic, "", placement);
-          sign.FingeringsAbove = currentVoiceEntry.TechnicalInstructions.filter((instruction: TechnicalInstruction) =>
-            instruction.type === TechnicalInstructionType.Fingering && instruction.sourceNote === currentNote).length;
+          sign.FingeringsAbove = this.countFingerings(currentVoiceEntry, currentNote);
           currentNote.OtherTechnicals.push(sign);
         }
         continue;
@@ -343,15 +350,44 @@ export class ArticulationReader {
     }
   }
 
+  private countFingerings(voiceEntry: VoiceEntry, note: Note): number {
+    return voiceEntry.TechnicalInstructions.filter((instruction: TechnicalInstruction) =>
+      instruction.type === TechnicalInstructionType.Fingering && instruction.sourceNote === note).length;
+  }
+
+  private isBowMark(node: IXmlElement): boolean {
+    return node.name === "down-bow" || node.name === "up-bow";
+  }
+
   private isHarmonicMark(node: IXmlElement): boolean {
     return node.name === "harmonic" || node.name === "open-string";
   }
 
-  /** The `<fingering>`s, `<thumb-position>`s and printed harmonic signs of a `<technical>` from the top down: in document order, unless their relative-y
-   *  (without a default-y) puts a later one higher. */
+  /** The `<fingering>`s, `<thumb-position>`s and printed harmonic and bow signs of a `<technical>` from the top down: in document
+   *  order, unless the relative-y (without a default-y) of one that isn't a bow puts it higher than another one that isn't. A bow
+   *  keeps its place in the document: the relative-y of the marks beside it only orders those (Popper, High School of Cello
+   *  Playing Op. 73, No. 24 m54: up-bow, harmonic, fingering relative-y="12" is the bow over the "2" over the ring). */
   private getFingeringMarks(technicalNode: IXmlElement): IXmlElement[] {
+    const nodes: IXmlElement[] = technicalNode.elements();
+    const marks: IXmlElement[] = this.getFingeringMarksWithoutBows(nodes);
+    let before: number = 0; // the marks before a bow in the document
+    const seen: Set<string> = new Set<string>(); // (the first bow of its name is the articulation)
+    for (const node of nodes) {
+      if (this.isBowMark(node)) {
+        if (node.attribute("print-object")?.value !== "no" && !seen.has(node.name)) {
+          marks.splice(before++, 0, node);
+        }
+        seen.add(node.name);
+      } else if (marks.includes(node)) {
+        before++;
+      }
+    }
+    return marks;
+  }
+
+  private getFingeringMarksWithoutBows(nodes: IXmlElement[]): IXmlElement[] {
     const seen: Set<string> = new Set<string>(); // (the first harmonic of its name is the articulation, see addTechnicalArticulations())
-    const marks: IXmlElement[] = technicalNode.elements().filter((node: IXmlElement) => {
+    const marks: IXmlElement[] = nodes.filter((node: IXmlElement) => {
       if (!this.isHarmonicMark(node)) {
         return node.name === "fingering" || node.name === "thumb-position";
       }

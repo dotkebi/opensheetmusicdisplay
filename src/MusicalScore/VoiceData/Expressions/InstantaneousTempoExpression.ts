@@ -76,6 +76,11 @@ export class InstantaneousTempoExpression extends AbstractTempoExpression {
      *  (Mozart, Bassoon Concerto K.191 I m161: "(♩ = 104)" under the bassoon). Only the attribute counts: a mark
      *  without one stays above the system, also where Placement defaults to below (a part with more than one staff). */
     public metronomeBelow: boolean = false;
+    /** The tempo words written before and after a metronome mark in its `<direction>`, in document order: "Allegro ♩ = 120",
+     *  "Adagio [" ♩ = 50 "]", ♩ = 100 "-140". They are drawn on one line with the mark (MusicSheetCalculator.tempoRowOf()).
+     *  Words of another direction at the same time are not among them. */
+    public wordsBefore: AbstractTempoExpression[] = [];
+    public wordsAfter: AbstractTempoExpression[] = [];
     /** Whether a metronome mark is drawn (false for MusicXML print-object="no"). A hidden mark still sets the tempo. */
     public printObject: boolean = true;
     /** The read placement while a layout draws the mark above the system, see placeAboveSystemForLayout(). */

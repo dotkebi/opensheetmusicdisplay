@@ -153,7 +153,9 @@ export class MultiExpression {
            if (entry.expression instanceof ContinuousDynamicExpression) {
             fontStyle = FontStyles.Italic;
            } else if (entry.expression instanceof MoodExpression) {
-            fontStyle = FontStyles.Italic;
+            // (font-style="normal" is upright: Glazunov, Chant du Ménestrel Op. 71 m57 "agitato")
+            fontStyle = !entry.expression.uprightXml ? FontStyles.Italic :
+                entry.expression.fontStyle === FontStyles.Bold ? FontStyles.Bold : FontStyles.Regular;
            } else if (entry.expression instanceof UnknownExpression) {
             const unknownExpression: UnknownExpression = (entry.expression as UnknownExpression);
             fontStyle = unknownExpression.fontStyle ?? FontStyles.Regular;

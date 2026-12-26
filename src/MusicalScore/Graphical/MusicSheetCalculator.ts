@@ -1,6 +1,7 @@
 import { OtherTechnical } from "../VoiceData/OtherTechnical";
 import { CrossStaffBeam } from "./VexFlow/CrossStaffBeam";
 import { CrossStaffChord } from "./VexFlow/CrossStaffChord";
+import { FingeringSignGlyph, VexFlowBowGlyph } from "./VexFlow/VexFlowBowGlyph";
 import { VexFlowHarmonicGlyph } from "./VexFlow/VexFlowHarmonicGlyph";
 import { VexFlowThumbPositionGlyph } from "./VexFlow/VexFlowThumbPositionGlyph";
 import { CrossStaffExpressionClearance } from "./VexFlow/CrossStaffExpressionClearance";
@@ -101,6 +102,11 @@ interface XLayoutInputs {
 /**
  * Class used to do all the calculations in a MusicSheet, which in the end populates a GraphicalMusicSheet.
  */
+/** The labels of the words drawn on one line with a metronome mark, see MusicSheetCalculator.placeTempoRow(). */
+interface ITempoRow {
+    labels: Map<AbstractTempoExpression, GraphicalLabel>;
+}
+
 export abstract class MusicSheetCalculator {
     /** Wall-clock breakdown from the latest successful async layout. The
      *  values include cooperative yields and are intended for opt-in profile
@@ -2001,6 +2007,23 @@ export abstract class MusicSheetCalculator {
                     box.BorderLeft);
             }
         }
+        // (with the metronome mark on their line, placeTempoRow(): Rachmaninoff, Cello Sonata Op.19 IV m137, m151)
+        return Math.max(width, this.tempoRowsWidth(measures[0]));
+    }
+
+    /** The width (units) the widest tempo row of the column of `measure` (placeTempoRow()) needs from the start of its measure to the
+     *  end of the staff line, 0 without one. Given to the MusicSystemBuilder. Same as osmd-dart. */
+    public tempoRowsWidth(measure: GraphicalMeasure): number {
+        let width: number = 0;
+        for (const multiTempoExpression of measure?.parentSourceMeasure?.TempoExpressions ?? []) {
+            for (const entry of multiTempoExpression.EntriesList) {
+                const mark: InstantaneousTempoExpression = entry.Expression.sameDirectionMark as InstantaneousTempoExpression;
+                if (this.hasTempoRow(mark)) {
+                    width = Math.max(width, this.rules.MeasureRightMargin +
+                        this.measureTempoRow(mark, mark.wordsBefore.concat(mark.wordsAfter), this.metronomeMarkWidth(mark)).width);
+                }
+            }
+        }
         return width;
     }
 
@@ -3343,6 +3366,10 @@ export abstract class MusicSheetCalculator {
                 expression instanceof GraphicalUnknownExpression && expression.besideDynamic) {
                 continue;
             }
+            // (tempo words stay on the line of their metronome mark, placeTempoRow(); Rachmaninoff, Cello Sonata Op.19 I m107)
+            if (expression instanceof GraphicalInstantaneousTempoExpression && expression.besideMetronomeMark) {
+                continue;
+            }
             const left: number = textBox.RelativePosition.x + textBox.BorderMarginLeft;
             const right: number = textBox.RelativePosition.x + textBox.BorderMarginRight;
             if (right <= startX || left > endX) {
@@ -3630,6 +3657,7 @@ export abstract class MusicSheetCalculator {
         const musicSystemBuilder: MusicSystemBuilder = new MusicSystemBuilder();
         musicSystemBuilder.endWordsWidth = (sourceMeasure: SourceMeasure): number => this.endWordsWidth(sourceMeasure);
         musicSystemBuilder.lastMeasureWordsWidth = (measures: GraphicalMeasure[]): number => this.lastMeasureWordsWidth(measures);
+        musicSystemBuilder.tempoRowsWidth = (measure: GraphicalMeasure): number => this.tempoRowsWidth(measure);
         musicSystemBuilder.showAccidentalsAtSystemStart = (sourceMeasure: SourceMeasure): void => this.showAccidentalsAtSystemStart(sourceMeasure);
         musicSystemBuilder.initialize(this.graphicalMusicSheet, visibleMeasureList, numberOfStaffLines);
         this.musicSystems = musicSystemBuilder.buildMusicSystems();
@@ -3937,6 +3965,7 @@ export abstract class MusicSheetCalculator {
         const musicSystemBuilder: MusicSystemBuilder = new MusicSystemBuilder();
         musicSystemBuilder.endWordsWidth = (sourceMeasure: SourceMeasure): number => this.endWordsWidth(sourceMeasure);
         musicSystemBuilder.lastMeasureWordsWidth = (measures: GraphicalMeasure[]): number => this.lastMeasureWordsWidth(measures);
+        musicSystemBuilder.tempoRowsWidth = (measure: GraphicalMeasure): number => this.tempoRowsWidth(measure);
         musicSystemBuilder.showAccidentalsAtSystemStart = (sourceMeasure: SourceMeasure): void => this.showAccidentalsAtSystemStart(sourceMeasure);
         await step(() => musicSystemBuilder.initialize(this.graphicalMusicSheet, visibleMeasureList, numberOfStaffLines));
         await step(() => { this.musicSystems = musicSystemBuilder.buildMusicSystems(); }, 0.02);
@@ -5819,7 +5848,9 @@ export abstract class MusicSheetCalculator {
                 //   is one given a little later in a lower part (Donizetti, La lontananza, full score m1: the piano's "Andante"
                 //   an eighth after the voice's). The same marking in another measure of the system, or at another moment in the
                 //   same part, is drawn.
-                if (this.isTempoMarkingAlreadyRendered(staffLine, entry.Expression, sourceMeasure)) {
+                const placedRow: ITempoRow = this.tempoRows.get(entry.Expression.sameDirectionMark);
+                const inPlacedRow: boolean = !!placedRow?.labels.has(entry.Expression);
+                if (!inPlacedRow && this.isTempoMarkingAlreadyRendered(staffLine, entry.Expression, sourceMeasure)) {
                     continue;
                 }
                 let textAlignment: TextAlignmentEnum = this.rules.TempoExpressionTextAlignment;
@@ -5841,12 +5872,15 @@ export abstract class MusicSheetCalculator {
                     relative.x = Math.max(relative.x, tempoMeasure.PositionAndShape.RelativePosition.x -
                         this.wordsLabelExtent(entry.label, fontStyle, entry.Expression.Placement, this.rules.UnknownTextHeight)[0]);
                 }
+                // words written in one direction with a metronome mark go on one line with it: "Allegro ♩ = 120"
+                const row: ITempoRow = inPlacedRow ? placedRow :
+                    this.placeTempoRow(entry.Expression, sourceMeasure, staffLine, tempoMeasure, relative.x, textAlignment);
                 // tempo words below their staff at the time of a dynamic there go beside it, as other words: "p rit.", "p a tempo",
                 //   "mf calando" (Glazunov, Élégie Op.44 m34, m35, m71)
-                const besideDynamic: GraphicalLabel = onOwnStaff && entry.Expression.Placement === PlacementEnum.Below ?
+                const besideDynamic: GraphicalLabel = !row && onOwnStaff && entry.Expression.Placement === PlacementEnum.Below ?
                     this.placeWordsBesideSameTimeDynamic(multiTempoExpression, staffLine, tempoMeasure, entry.label, fontStyle,
                                                          PlacementEnum.Below, this.rules.UnknownTextHeight, dashesEndX) : undefined;
-                const graphLabel: GraphicalLabel = besideDynamic ?? this.calculateLabel(staffLine,
+                const graphLabel: GraphicalLabel = row?.labels.get(entry.Expression) ?? besideDynamic ?? this.calculateLabel(staffLine,
                                                                        relative,
                                                                        entry.label,
                                                                        fontStyle,
@@ -5871,6 +5905,7 @@ export abstract class MusicSheetCalculator {
                 if (entry.Expression instanceof InstantaneousTempoExpression) {
                     // registers itself in staffLine.AbstractExpressions, which is what isTempoMarkingAlreadyRendered() checks
                     const graphicalTempoExpr: GraphicalInstantaneousTempoExpression = new GraphicalInstantaneousTempoExpression(entry.Expression, graphLabel);
+                    graphicalTempoExpr.besideMetronomeMark = !!row?.labels.get(entry.Expression);
                     if (!graphicalTempoExpr.ParentStaffLine) {
                         log.warn("Adding staffline didn't work");
                         // I am actually fooling the linter here and use the created object. This method needs refactoring,
@@ -5883,12 +5918,145 @@ export abstract class MusicSheetCalculator {
                     //   The behavior difference rather affects playback (e.g. ritardando, which gradually changes tempo)
                     // The constructor registers the expression in staffLine.AbstractExpressions; pushing it there a second
                     //   time (as before) made the drawer draw the label twice.
-                    new GraphicalInstantaneousTempoExpression(entry.Expression, graphLabel);
+                    new GraphicalInstantaneousTempoExpression(entry.Expression, graphLabel).besideMetronomeMark = !!row?.labels.get(entry.Expression);
                 }
                 this.addExpressionDashes(entry.Expression, graphLabel.PositionAndShape, graphLabel.ColorXML, entry.Expression.Placement, staffLine,
                                          verticalIndex, measureIndex);
             }
         }
+    }
+
+    /** The words and metronome marks written in one direction that this layout draws on one line, by their mark; undefined
+     *  for a mark whose words don't go on its line (placeTempoRow()). Cleared for each layout. */
+    protected tempoRows: Map<AbstractTempoExpression, ITempoRow> = new Map();
+
+    /** Whether the words of `mark` go on its line in this layout, apart from the room for it (placeTempoRow()): the mark is
+     *  drawn above the staff, and none of the words is followed by a dashed line, which starts right after its word. */
+    protected hasTempoRow(mark: InstantaneousTempoExpression): boolean {
+        const words: AbstractTempoExpression[] = mark ? mark.wordsBefore.concat(mark.wordsAfter) : [];
+        return words.length > 0 && this.rules.MetronomeMarksDrawn && mark.printObject && !mark.metronomeBelow &&
+            (this.rules.RenderFirstTempoExpression || mark.parentMeasure?.MeasureNumber > 1) &&
+            !words.some(w => w.DashesEndTimestamp || /[\r\n]/.test(w.Label.trim()));
+    }
+
+    /** The gap (units) between two neighbors of a tempo row: a word space, less at a bracket around the mark ("Adagio [" ♩ = 50
+     *  "]") and before what goes on with its number (♩ = 100 "-140"). undefined stands for the mark. */
+    private static tempoRowGap(before: AbstractTempoExpression, after: AbstractTempoExpression): number {
+        const tight: boolean = /[([{]$/.test(before?.Label.trim() ?? "") || /^[)\]}.,;:\-–—\d]/.test(after?.Label.trim() ?? "");
+        return tight ? 0.25 : 0.9;
+    }
+
+    /** The boxes of the words of a tempo row (`mark` with `words` before and after it), the left edges of its elements
+     *  from the row's left edge, and its width up to the margin of its last element. */
+    private measureTempoRow(mark: InstantaneousTempoExpression, words: AbstractTempoExpression[],
+                            markWidth: number): {lefts: Map<AbstractTempoExpression, number>, width: number} {
+        const lefts: Map<AbstractTempoExpression, number> = new Map();
+        const elements: AbstractTempoExpression[] = [
+            ...mark.wordsBefore.filter(w => words.includes(w)), mark, ...mark.wordsAfter.filter(w => words.includes(w))];
+        let x: number = 0;
+        let width: number = 0;
+        elements.forEach((element: AbstractTempoExpression, index: number): void => {
+            if (index > 0) {
+                const previous: AbstractTempoExpression = elements[index - 1];
+                x += MusicSheetCalculator.tempoRowGap(previous === mark ? undefined : previous, element === mark ? undefined : element);
+            }
+            lefts.set(element, x);
+            if (element === mark) {
+                x += markWidth;
+                width = x;
+            } else {
+                const box: BoundingBox = this.wordsLabelBox(element.Label.trim(), this.tempoWordsFontStyle(element), PlacementEnum.Above,
+                                                            this.rules.UnknownTextHeight);
+                width = x + (box.BorderMarginRight - box.BorderMarginLeft) * MusicSheetCalculator.labelMarginFactor / 2 +
+                    (box.BorderRight - box.BorderLeft) / 2;
+                x += box.BorderRight - box.BorderLeft;
+            }
+        });
+        return {lefts, width};
+    }
+
+    private tempoWordsFontStyle(words: AbstractTempoExpression): FontStyles {
+        return words.fontStyle ?? words.ParentMultiTempoExpression.getFontstyleOfFirstEntry();
+    }
+
+    /** The width (units) a metronome mark is drawn with. Implemented where the marks are drawn. */
+    protected metronomeMarkWidth(mark: InstantaneousTempoExpression): number {
+        return 0;
+    }
+
+    /** The drawn box of a metronome mark on `staffLine` in `measure` in this layout, relative to the staff line, and its baseline;
+     *  undefined if the mark isn't drawn there. Implemented where the marks are drawn. */
+    protected metronomeMarkInk(mark: InstantaneousTempoExpression, staffLine: StaffLine, measure: GraphicalMeasure):
+        {left: number, right: number, top: number, bottom: number, baseline: number} | undefined {
+        return undefined;
+    }
+
+    /** Draws a metronome mark with its left edge at `left` and its baseline at `baseline` (units, relative to its staff line),
+     *  as part of a tempo row. */
+    protected moveMetronomeMark(mark: InstantaneousTempoExpression, left: number, baseline: number): void {
+        return;
+    }
+
+    /** Places `first`, the first drawn words of a metronome mark's direction, on one line with the mark and the other words
+     *  of the direction, in document order, on one baseline: "Allegro ♩ = 120" (Glazunov, Chant du Ménestrel m1; Rachmaninoff,
+     *  Cello Sonata Op.19), "Adagio [♩ = 50]". The line starts where the words alone would (x with their alignment) and is moved
+     *  left where it would end after the staff line, but not left of its measure. Undefined if it has no room there, if the
+     *  mark goes on another staff line, or if `first` was written without a mark: the words and the mark are then placed
+     *  separately, one above the other. Same as osmd-dart. */
+    private placeTempoRow(first: AbstractTempoExpression, sourceMeasure: SourceMeasure, staffLine: StaffLine, measure: GraphicalMeasure,
+                          x: number, textAlignment: TextAlignmentEnum): ITempoRow {
+        const mark: InstantaneousTempoExpression = first.sameDirectionMark as InstantaneousTempoExpression;
+        if (!mark || this.tempoRows.has(mark)) {
+            return undefined;
+        }
+        this.tempoRows.set(mark, undefined);
+        const ink: {left: number, right: number, top: number, bottom: number, baseline: number} =
+            this.hasTempoRow(mark) && measure?.ParentStaffLine === staffLine ? this.metronomeMarkInk(mark, staffLine, measure) : undefined;
+        if (!ink) {
+            return undefined;
+        }
+        const words: AbstractTempoExpression[] = mark.wordsBefore.concat(mark.wordsAfter).filter(w => w === first ||
+            (w.ParentMultiTempoExpression.InstantaneousTempo || w.ParentMultiTempoExpression.ContinuousTempo) &&
+            !this.isTempoMarkingAlreadyRendered(staffLine, w, sourceMeasure));
+        const {lefts, width} = this.measureTempoRow(mark, words, ink.right - ink.left);
+        let left: number = lefts.get(first) > 0 ? ink.left :
+            x + (textAlignment === TextAlignmentEnum.CenterBottom ?
+                this.wordsLabelExtent(first.Label.trim(), this.tempoWordsFontStyle(first), PlacementEnum.Above, this.rules.UnknownTextHeight)[0] : 0);
+        const minLeft: number = measure === staffLine.Measures[0] ? staffLine.PositionAndShape.BorderMarginLeft :
+            measure.PositionAndShape.RelativePosition.x;
+        left = Math.max(minLeft, Math.min(left, staffLine.PositionAndShape.Size.width - this.rules.MeasureRightMargin - width));
+        if (left + width > staffLine.PositionAndShape.Size.width + 0.01) {
+            return undefined;
+        }
+
+        const calculator: SkyBottomLineCalculator = staffLine.SkyBottomLineCalculator;
+        const markLeft: number = left + lefts.get(mark);
+        const markRight: number = markLeft + ink.right - ink.left;
+        let baseline: number = calculator.getSkyLineMinInRange(markLeft, markRight) - this.rules.TempoYSpacing - (ink.bottom - ink.baseline);
+        // the baseline of a label above the bottom of its box, as MusicSheetDrawer.drawLabel() draws it
+        const labelBaseline: number = -Math.ceil(this.rules.UnknownTextHeight * 10 * 1.2) / 10 + this.rules.UnknownTextHeight;
+        const labels: Map<AbstractTempoExpression, GraphicalLabel> = new Map();
+        for (const w of words) {
+            // (a line break at the end of the words, "più quieto\n", is not a second line here)
+            const label: GraphicalLabel = this.createExpressionLabel(staffLine, w.Label.trim(), this.tempoWordsFontStyle(w), PlacementEnum.Above,
+                                                                     this.rules.UnknownTextHeight, TextAlignmentEnum.LeftBottom);
+            const box: BoundingBox = label.PositionAndShape;
+            const labelLeft: number = left + lefts.get(w);
+            baseline = Math.min(baseline, labelBaseline - this.rules.TempoYSpacing +
+                calculator.getSkyLineMinForLabel(labelLeft + box.BorderMarginLeft, labelLeft + box.BorderMarginRight));
+            labels.set(w, label);
+        }
+        labels.forEach((label: GraphicalLabel, w: AbstractTempoExpression): void => {
+            const box: BoundingBox = label.PositionAndShape;
+            box.RelativePosition = new PointF2D(left + lefts.get(w), baseline - labelBaseline);
+            calculator.updateSkyLineWithLabel(box.RelativePosition.x + box.BorderMarginLeft, box.RelativePosition.x + box.BorderMarginRight,
+                                              box.RelativePosition.y + box.BorderMarginTop);
+        });
+        this.moveMetronomeMark(mark, markLeft, baseline);
+        calculator.updateSkyLineInRange(markLeft, markRight, baseline + ink.top - ink.baseline - this.rules.TempoYSpacing);
+        const row: ITempoRow = {labels};
+        this.tempoRows.set(mark, row);
+        return row;
     }
 
     /** The placement the first entry of multiTempoExpression is drawn with in this layout, also before
@@ -7982,7 +8150,7 @@ export abstract class MusicSheetCalculator {
                         const fingerings: TechnicalInstruction[] = [];
                         const signs: TechnicalInstruction[] = [];
                         const technicalTexts: TechnicalInstruction[] = [];
-                        // how many of its note's fingerings are above a thumb or harmonic sign
+                        // how many of its note's fingerings are above a thumb, harmonic or bow sign
                         const fingeringsAbove: Map<TechnicalInstruction, number> = new Map<TechnicalInstruction, number>();
                         // the x of each fingering (relative to the staff line, like staffEntryPositionX): the centre of the column of note
                         //   heads its note is drawn in (GraphicalVoiceEntry.noteHeadsCenterX), not the staff entry's x, which is the middle of
@@ -8012,20 +8180,30 @@ export abstract class MusicSheetCalculator {
                             // the thumb position signs of the voice entry's notes, in its column, outside its fingerings (placed
                             //   after them): one on each side the XML places them on (a double stop's lower note has its thumb
                             //   below: it was drawn above, or not at all next to the upper note's), on the rules' side without a
-                            //   placement. Likewise the harmonic signs outside a fingering or thumb sign (VexFlowHarmonicGlyph).
+                            //   placement. Likewise the harmonic and bow signs outside a fingering or thumb sign
+                            //   (VexFlowHarmonicGlyph.outsideFingerings()).
                             //   As osmd_dart.
                             const signSides: Set<string> = new Set<string>();
-                            const harmonicLabels: OtherTechnical[] =
+                            const labelSigns: OtherTechnical[] =
                                 VexFlowHarmonicGlyph.outsideFingerings(voiceEntry.parentVoiceEntry, measure, this.rules);
-                            for (const note of voiceEntry.notes) {
+                            const signNotes: GraphicalNote[] = voiceEntry.notes.slice();
+                            if (labelSigns.some((sign: OtherTechnical) => sign.IsBow)) {
+                                // in the XML's order (the graphical notes are sorted by pitch): a bow at the chord's first note is
+                                //   outside the signs of the others
+                                const sourceNotes: Note[] = voiceEntry.parentVoiceEntry.Notes;
+                                signNotes.sort((a: GraphicalNote, b: GraphicalNote) =>
+                                    sourceNotes.indexOf(a.sourceNote) - sourceNotes.indexOf(b.sourceNote));
+                            }
+                            for (const note of signNotes) {
                                 for (const technical of note.sourceNote.OtherTechnicals) {
-                                    if (!technical.IsThumbPosition && !harmonicLabels.includes(technical)) {
+                                    if (!technical.IsThumbPosition && !labelSigns.includes(technical)) {
                                         continue;
                                     }
                                     const sign: TechnicalInstruction = new TechnicalInstruction();
                                     sign.type = TechnicalInstructionType.Fingering;
-                                    sign.value = technical.IsThumbPosition ? VexFlowThumbPositionGlyph.LabelText : VexFlowHarmonicGlyph.LabelText;
-                                    sign.placement = technical.Placement === PlacementEnum.Above || technical.Placement === PlacementEnum.Below ?
+                                    sign.value = VexFlowBowGlyph.labelTextOf(technical);
+                                    sign.placement = technical.IsBow ? VexFlowHarmonicGlyph.sideOf(technical) :
+                                        technical.Placement === PlacementEnum.Above || technical.Placement === PlacementEnum.Below ?
                                         technical.Placement : this.getFingeringPlacement(measure, sign);
                                     const key: string = sign.value + sign.placement;
                                     if (signSides.has(key)) {
@@ -8069,7 +8247,7 @@ export abstract class MusicSheetCalculator {
                         const placements: PlacementEnum[] = fingerings.map((fingering: TechnicalInstruction) =>
                             this.getFingeringPlacement(measure, fingering));
                         const sides: Set<PlacementEnum> = new Set(placements);
-                        // the signs and texts outside the fingerings of their side: the thumb and harmonic signs, then the texts
+                        // the signs and texts outside the fingerings of their side: the thumb, harmonic and bow signs, then the texts
                         const outside: TechnicalInstruction[] = [...signs, ...technicalTexts];
                         for (const mark of outside) {
                             sides.add(mark.placement); // also without fingerings on that side
@@ -8112,8 +8290,8 @@ export abstract class MusicSheetCalculator {
      * the notes outward on the sky or bottom line, and adds them to the staff entry's FingeringEntries.
      * @param fingerings the fingerings on that side, in XML order
      * @param positionsX the x of each fingering, relative to the staff line (see calculateFingerings())
-     * @param outside the thumb position and harmonic signs and other-technical texts on that side, placed after (outside) the
-     *   fingerings, but a sign at its place among those of its note
+     * @param outside the thumb position, harmonic and bow signs and other-technical texts on that side, placed after (outside) the
+     *   fingerings, but a sign at its place among those of its note (a bow outside those of its chord)
      * @param fingeringsAbove how many of its note's fingerings are above a sign
      */
     private placeFingerings(fingerings: TechnicalInstruction[], placement: PlacementEnum, positionsX: Map<TechnicalInstruction, number>,
@@ -8179,8 +8357,10 @@ export abstract class MusicSheetCalculator {
                     instruction.sourceNote === mark.sourceNote);
             const furtherOut: TechnicalInstruction[] = own.filter((fingering: TechnicalInstruction) =>
                 allOfNote.indexOf(fingering) < above === (placement === PlacementEnum.Above));
+            const isBow: boolean = mark.value === VexFlowBowGlyph.DownBow.LabelText || mark.value === VexFlowBowGlyph.UpBow.LabelText;
             const last: number = Math.max(...fingerings.map((other: TechnicalInstruction, index: number) =>
-                other.sourceNote === mark.sourceNote ? index : -1));
+                other.sourceNote === mark.sourceNote ||
+                isBow && other.sourceNote.ParentVoiceEntry === mark.sourceNote.ParentVoiceEntry ? index : -1));
             fingerings.splice(furtherOut.length > 0 ?
                 Math.min(...furtherOut.map((fingering: TechnicalInstruction) => fingerings.indexOf(fingering))) : last + 1, 0, mark);
         }
@@ -8224,13 +8404,13 @@ export abstract class MusicSheetCalculator {
                 gLabel.PositionAndShape.BorderTop -= arcRoom;
                 gLabel.PositionAndShape.BorderMarginTop -= arcRoom;
             }
-            const isThumb: boolean = fingering.value === VexFlowThumbPositionGlyph.LabelText;
-            const isSign: boolean = isThumb || fingering.value === VexFlowHarmonicGlyph.LabelText;
+            const sign: FingeringSignGlyph = VexFlowBowGlyph.signOfLabel(fingering.value);
+            const isSign: boolean = sign !== undefined;
             if (isSign) {
                 // the sign's box, not the text's (it is drawn as a glyph)
                 const box: BoundingBox = gLabel.PositionAndShape;
-                const halfWidth: number = (isThumb ? VexFlowThumbPositionGlyph.Width : VexFlowHarmonicGlyph.Width) / 2;
-                const height: number = isThumb ? VexFlowThumbPositionGlyph.Height : VexFlowHarmonicGlyph.Height;
+                const halfWidth: number = sign.Width / 2;
+                const height: number = sign.Height;
                 const above: boolean = placement === PlacementEnum.Above;
                 box.BorderLeft = box.BorderMarginLeft = -halfWidth;
                 box.BorderRight = box.BorderMarginRight = halfWidth;
@@ -9443,6 +9623,7 @@ export abstract class MusicSheetCalculator {
                 }
             }
         }
+        this.tempoRows.clear();
         // Measure marks against notation, lay out text, then resolve their actual mutual collisions.
         if (this.rules.MetronomeMarksDrawn) {
             // A direction may be stored outside the drawing range while its display anchor is inside it.
