@@ -224,9 +224,11 @@ export class IXmlElement {
      * with all the children of consequent child elements with the same node name.
      * for example two <notations> tags will be combined for better processing
      * @param elementName
+     * @param staysApart the child elements of a consequent element that aren't combined: the first element would take them
+     *   without the attributes of their own one
      * @returns {IXmlElement}
      */
-    public combinedElement(elementName: string): IXmlElement {
+    public combinedElement(elementName: string, staysApart?: (parent: Element, child: Node) => boolean): IXmlElement {
         let firstNode: Element;
         const combine: (otherNode: Element) => void = (otherNode: Element): void => {
             if (!firstNode) {
@@ -236,6 +238,9 @@ export class IXmlElement {
             const childNodes: NodeList = otherNode.childNodes;
             for (let j: number = 0, numChildNodes: number = childNodes.length; j < numChildNodes; j += 1) {
                 const childNode: Node = childNodes[j];
+                if (staysApart?.(otherNode, childNode)) {
+                    continue;
+                }
                 nodesOfCombinedElements.add(firstNode.appendChild(childNode.cloneNode(true)));
             }
         };

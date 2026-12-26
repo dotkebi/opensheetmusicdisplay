@@ -3,6 +3,7 @@ import { TestUtils } from "../../Util/TestUtils";
 import { OpenSheetMusicDisplay } from "../../../src/OpenSheetMusicDisplay/OpenSheetMusicDisplay";
 import { VexFlowMeasure } from "../../../src/MusicalScore/Graphical/VexFlow/VexFlowMeasure";
 import { VexFlowVoiceEntry } from "../../../src/MusicalScore/Graphical/VexFlow/VexFlowVoiceEntry";
+import { ArticulationEnum } from "../../../src/MusicalScore/VoiceData/VoiceEntry";
 
 /**
  * A caesura (MusicXML <articulations><caesura/>) was read (ArticulationEnum.caesura) and drawn nowhere. It is drawn as two
@@ -131,6 +132,19 @@ describe("Caesura", () => {
         expect(offset()).to.be.greaterThan(10);
         await render(split(withFermata(1, false)).replace("<notations>", "<notations print-object='no'>"));
         expect(offset()).to.be.closeTo(0, 1);
+    });
+
+    // Bach, Brandenburg Concerto No. 3 BWV 1048 I m137
+    it("doesn't draw a caesura of a hidden <notations> after a visible one", async () => {
+        const xml: Document = new DOMParser().parseFromString(withFermata(1, true).replace("<fermata type='upright'/><articulations>",
+            "<fermata type='upright'/></notations><notations print-object='no'><articulations>"), "text/xml");
+        for (let i: number = 0; i < 2; i++) { // the same document again, too
+            await render(xml);
+            expect(caesuras().map(c => c.measure)).to.deep.equal([2, 3, 4, 5, 6, 7]);
+            const marks: any[] = osmd.Sheet.SourceMeasures[0].VerticalSourceStaffEntryContainers[0].StaffEntries[0].VoiceEntries[0].Articulations;
+            expect(marks.map(mark => [ArticulationEnum[mark.articulationEnum], mark.printObject]))
+                .to.have.deep.members([["fermata", true], ["caesura", false]]);
+        }
     });
 
     it("draws each caesura as the two strokes, whatever its value and placement", async () => {
