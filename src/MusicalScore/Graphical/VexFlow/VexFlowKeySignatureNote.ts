@@ -16,7 +16,15 @@ export class VexFlowKeySignatureNote extends VF.KeySigNote {
         const carrier: VF.GhostNote = new VF.GhostNote("q");
         carrier.addModifier(subgroup, 0);
         // GhostNote deliberately skips modifier-context formatting.
-        carrier.setExtraLeftPx(subgroup.getWidth());
+        if (instructions[0] instanceof VF.BarNote) {
+            // A barline inside the measure takes the room it has before a note of another staff (its modifier): VexFlow adds the
+            //   extra room to the modifiers' room, and the barline stood that much further left, at the note before it.
+            const context: any = new VF.ModifierContext();
+            context.state.left_shift = subgroup.getWidth();
+            (carrier as any).modifierContext = context;
+        } else {
+            carrier.setExtraLeftPx(subgroup.getWidth());
+        }
         carrier.setWidth(subgroup.getWidth());
         return carrier;
     }

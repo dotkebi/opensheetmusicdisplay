@@ -31,6 +31,14 @@ export interface BarlineFermata {
     inverted: boolean;
 }
 
+/** A barline inside a measure (MusicXML <barline location="middle">) at a staff (index in the music sheet). */
+export interface MiddleBarline {
+    /** Relative to the measure. */
+    timestamp: Fraction;
+    staffIndex: number;
+    style: SystemLinesEnum;
+}
+
 export class SourceMeasure {
     /**
      * The data entries and data lists will be filled with null values according to the total number of staves,
@@ -63,6 +71,14 @@ export class SourceMeasure {
      */
     public endingBarStyleXml: string;
     public endingBarStyleEnum: SystemLinesEnum;
+    /** The style of the barline the measure begins with (MusicXML <barline location="left"><bar-style>), None without one or
+     *  with a <repeat>, which the repetition instructions hold. Only heavy-light is drawn (Joachim, Hebräische Melodien Op.9
+     *  III m130, the viola part), see beginsWithHeavyBarline(). Same as osmd-dart. */
+    public beginningBarStyleEnum: SystemLinesEnum = SystemLinesEnum.None;
+    /** The barlines inside the measure (MusicXML <barline location="middle">), for each staff of the part: a section that
+     *  begins with an upbeat (Brahms, Viola Sonata Op.120 No.2 II m140). Drawn by VexFlowMeasure, only between the measure's
+     *  beginning and its end. Same as osmd-dart. */
+    public middleBarlines: MiddleBarline[] = [];
     /** The fermatas on the ending barline (MusicXML <barline location="right"><fermata>, a hold on the barline beside the
      *  notes' own fermatas): the upright one at the part's first staff, the inverted one at its last (Saint-Saëns, Oboe
      *  Sonata Op. 166 II m6/63; Enesco, Concertstück m73). Drawn by VexFlowMeasure.drawBarlineFermatas(). */
@@ -589,6 +605,11 @@ export class SourceMeasure {
 
     public beginsWithRepetition(): boolean {
         return this.beginsWithLineRepetition() || this.beginsWithWordRepetition();
+    }
+
+    /** Whether the measure begins with a thick and a thin line without the dots of a repeat. */
+    public beginsWithHeavyBarline(): boolean {
+        return this.beginningBarStyleEnum === SystemLinesEnum.BoldThin && !this.beginsWithLineRepetition();
     }
 
     public beginsWithLineRepetition(): boolean {

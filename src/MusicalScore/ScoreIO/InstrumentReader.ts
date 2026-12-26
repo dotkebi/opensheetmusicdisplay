@@ -29,7 +29,7 @@ import {SlurReader} from "./MusicSymbolModules/SlurReader";
 import {VoiceLeadingGuideReader} from "./MusicSymbolModules/VoiceLeadingGuideReader";
 import {StemDirectionType, VoiceEntry} from "../VoiceData/VoiceEntry";
 import {NoteType, NoteTypeHandler} from "../VoiceData/NoteType";
-import { SystemLinesEnumHelper } from "../Graphical/SystemLinesEnum";
+import { SystemLinesEnum, SystemLinesEnumHelper } from "../Graphical/SystemLinesEnum";
 import { ReaderPluginManager } from "./ReaderPluginManager";
 import { Note, TremoloInfo } from "../VoiceData/Note";
 import { WavyLine } from "../VoiceData/Expressions/ContinuousExpressions/WavyLine";
@@ -778,6 +778,22 @@ export class InstrumentReader {
             const location: IXmlAttribute = xmlNode.attribute("location");
             const locationValue: string = location?.value ?? "right"; // right is assumed by default in MusicXML spec, see #1522
             const isEndingBarline: boolean = (xmlNodeIndex === xmlMeasureListArr.length - 1);
+            if (!isEndingBarline && (locationValue === "left" || locationValue === "middle")) {
+              // Same as osmd-dart.
+              const style: string = xmlNode.element("bar-style")?.value;
+              if (style && style !== "none") {
+                const styleEnum: SystemLinesEnum = SystemLinesEnumHelper.xmlBarlineStyleToSystemLinesEnum(style);
+                if (locationValue === "middle") {
+                  for (let staff: number = 0; staff < this.instrument.Staves.length; staff++) {
+                    this.currentMeasure.middleBarlines.push({
+                      timestamp: currentFraction.clone(), staffIndex: this.inSourceMeasureInstrumentIndex + staff, style: styleEnum
+                    });
+                  }
+                } else if (!xmlNode.element("repeat")) {
+                  this.currentMeasure.beginningBarStyleEnum = styleEnum;
+                }
+              }
+            }
             if (isEndingBarline || locationValue === "right") {
               const stringValue: string = xmlNode.element("bar-style")?.value;
               // TODO apparently we didn't anticipate bar-style not existing (the ? above was missing). how to handle?
@@ -807,7 +823,6 @@ export class InstrumentReader {
                 }
               }
             }
-            // TODO do we need to process bars with left location too?
           } else if (xmlNode.name === "sound") {
             // (*) MetronomeReader.readTempoInstruction(xmlNode, this.musicSheet, this.currentXmlMeasureIndex);
             this.repetitionInstructionReader?.handleMeasureSoundRepetitionInstructions(xmlNode);
