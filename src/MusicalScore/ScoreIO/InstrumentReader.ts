@@ -617,6 +617,10 @@ export class InstrumentReader {
             if (note) {
               this.pizzicatoNotes.push([note, musicTimestamp, xmlNode.attribute("pizzicato")?.value === "yes"]);
             }
+            if (note && !printObject) {
+              note.PlayHidden = xmlNode.elements("notations").some(notations => notations.elements("other-notation").some(
+                other => other.value.trim() === Note.PlayHiddenXmlToken));
+            }
             if (note && (this.ossiaStaves.has(noteStaff - 1) || this.isOssiaPart())) {
               // an ossia (alternative) staff is not played with the other staves (see isOssiaPart)
               note.IsPlaybackCueNote = true;
@@ -704,6 +708,9 @@ export class InstrumentReader {
                expressionReader = this.expressionReaders[staffIndex];
              }
              if (expressionReader) {
+               [expressionReader.GraceNotesBefore, expressionReader.GraceNoteFollows] =
+                 InstrumentReader.graceNotesAround(xmlMeasureListArr, xmlNode);
+               expressionReader.FineIsText = this.repetitionInstructionReader?.FineIsText;
                if (directionTypeNodes.some(dt => dt.element("octave-shift"))) {
                  expressionReader.readExpressionParameters(
                    xmlNode, this.instrument, this.divisions, currentFraction, previousFraction, this.currentMeasure.MeasureNumber, true
@@ -1830,6 +1837,20 @@ export class InstrumentReader {
     return this.currentMeasure?.VerticalSourceStaffEntryContainers.some(container => container.StaffEntries[staffIndex]) ?? false;
   }
 
+  /** The number of grace notes (chords as one) right before the direction, and whether the next note is one, too. Same as osmd-dart. */
+  private static graceNotesAround(nodes: IXmlElement[], direction: IXmlElement): [number, boolean] {
+    const index: number = nodes.indexOf(direction);
+    const isGrace: (node: IXmlElement) => boolean = node => node?.name === "note" && !!node.element("grace");
+    const moves: (node: IXmlElement) => boolean = node => ["note", "backup", "forward"].includes(node.name);
+    let before: number = 0;
+    for (let i: number = index - 1; i >= 0 && (isGrace(nodes[i]) || !moves(nodes[i])); i--) {
+      if (isGrace(nodes[i]) && !nodes[i].element("chord")) {
+        before++;
+      }
+    }
+    return [before, isGrace(nodes.slice(index + 1).find(moves))];
+  }
+
   /** The direction's `<offset>` in divisions, 0 without one. */
   private static readOffsetDivisions(directionNode: IXmlElement): number {
     const value: number = Number(directionNode.element("offset")?.value?.trim());
@@ -2273,8 +2294,13 @@ export class InstrumentReader {
    * notes — a triplet eighth carries the <duration> of a full eighth — which overflows the measure and
    * makes OSMD play and space the notes as if they weren't a tuplet. We detect that (the written
    * duration equals the note's dotted type duration instead of the smaller reduced value) and apply the
-   * time-modification ratio (normal-notes / actual-notes) ourselves. When this heuristic would misfire
-   * on an already-correct note the ratio is necessarily ~1, so the correction is then a no-op.
+   * time-modification ratio (normal-notes / actual-notes) ourselves.
+   *
+   * In a part with a time signature of its own (4/4 against 12/8 of the piano), every duration is scaled to
+   * the other part's measure: a triplet eighth of 4/4 lasts 3/2 * 2/3 of an eighth, which also equals its type
+   * duration, but is already reduced. The notes without a time-modification show that scale (see
+   * writtenDurationScale()), and the ratio isn't applied again (Vieuxtemps, Élégie Op. 30 m97: the viola's
+   * triplets were played in 2/3 of their time).
    * @param xmlNode
    * @returns {Fraction}
    */
@@ -2303,10 +2329,38 @@ export class InstrumentReader {
           ratioNumerator *= 3;
           ratioDenominator *= 2;
         }
+        if (Math.abs(this.writtenDurationScale() * ratioNumerator / ratioDenominator - 1) < 1e-6) {
+          return xmlDuration;
+        }
         return Fraction.multiply(xmlDuration, new Fraction(ratioNumerator, ratioDenominator));
       }
     }
     return xmlDuration;
+  }
+
+  /**
+   * How long the notes without a time-modification last compared to their type: 1, or e.g. 3/2 where the part's 4/4
+   * measures are written as long as another part's 12/8 ones. Read from the current measure, or if it has no such note,
+   * from the closest measure before it with the same time signature and divisions.
+   */
+  private writtenDurationScale(): number {
+    for (let index: number = this.currentXmlMeasureIndex; index >= 0; index--) {
+      const nodes: IXmlElement[] = this.xmlMeasureList[index].elements();
+      for (const node of nodes) {
+        if (node.name !== "note" || node.element("time-modification") || node.element("grace") || node.element("cue")) {
+          continue;
+        }
+        const typeDuration: number = this.getDottedNoteDurationFromTypeNode(node).RealValue;
+        const duration: number = Number.parseInt(node.element("duration")?.value, 10) / (this.divisions * 4);
+        if (typeDuration > 0 && duration > 0) {
+          return duration / typeDuration;
+        }
+      }
+      if (nodes.some((node: IXmlElement) => node.name === "attributes" && (node.element("time") || node.element("divisions")))) {
+        break;
+      }
+    }
+    return 1;
   }
 
   /**

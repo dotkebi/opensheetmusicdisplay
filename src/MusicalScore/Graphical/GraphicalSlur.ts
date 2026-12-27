@@ -935,7 +935,7 @@ export class GraphicalSlur extends GraphicalCurve {
                 }
             }
         }
-        lift = this.allowedLift(lift, numberLift, ownNumberLift);
+        lift = Math.max(this.allowedLift(lift, numberLift, ownNumberLift), this.liftOverGraceGroups(staffLine, startNote, endNote));
         this.TupletNumberLiftApplied = lift;
         if (lift === 0) {
             return;
@@ -1026,6 +1026,58 @@ export class GraphicalSlur extends GraphicalCurve {
             lift = Math.max(lift, over / (3 * t * (1 - t)));
         }
         return lift;
+    }
+
+    /** How far (in units) liftOverGraceGroups() moves the control points at most, and of the slur's width. */
+    private static readonly graceGroupMaxLift: number = 5;
+    private static readonly graceGroupMaxLiftOfWidth: number = 0.8;
+
+    /**
+     * How far both control points move outward for the curve to clear the grace notes before the slur's end note, with their
+     * beam and their arc to that note, or, for a slur from the grace note of such an arc to a later note, that arc. They
+     * share the end (start) note's staff entry, so the sky (bottom) line points of the curve leave them out: it ran through
+     * the beam (Vieuxtemps, Élégie Op.30, viola part m21: G♭5 over the grace F5 G5 A5 to G♭5) or into the arc (m34); the
+     * print arches the slur over them. 0 when the curve clears them or would need a loop. As osmd-dart.
+     */
+    private liftOverGraceGroups(staffLine: StaffLine, startNote: GraphicalNote, endNote: GraphicalNote): number {
+        const ranges: number[][] = [];
+        const entryX: (note: GraphicalNote) => number = note => {
+            const entry: GraphicalStaffEntry = note.parentVoiceEntry.parentStaffEntry;
+            return entry.parentMeasure.PositionAndShape.RelativePosition.x + entry.PositionAndShape.RelativePosition.x;
+        };
+        if (startNote && endNote && !endNote.sourceNote.ParentVoiceEntry?.IsGrace) {
+            const end: GraphicalStaffEntry = endNote.parentVoiceEntry.parentStaffEntry;
+            const xs: number[] = end.graphicalVoiceEntries.filter(gve => gve.parentVoiceEntry.IsGrace && !gve.parentVoiceEntry.GraceAfterMainNote &&
+                gve.parentVoiceEntry.ParentVoice === endNote.sourceNote.ParentVoiceEntry.ParentVoice)
+                .map(gve => entryX(endNote) + gve.PositionAndShape.RelativePosition.x);
+            if (xs.length > 1 && startNote.parentVoiceEntry.parentStaffEntry !== end) {
+                ranges.push([Math.min(...xs), Math.max(...xs) + 0.5]);
+            }
+        }
+        if (startNote && GraphicalSlur.graceArcOnSide(startNote, undefined, this.placement) &&
+            entryX(startNote) < this.bezierEndPt.x) {
+            ranges.push([this.bezierStartPt.x, entryX(startNote)]);
+        }
+        if (ranges.length === 0) {
+            return 0;
+        }
+        const above: boolean = this.placement === PlacementEnum.Above;
+        const outward: number = above ? -1 : 1;
+        const line: number[] = above ? staffLine.SkyLine : staffLine.BottomLine;
+        const staffEdge: number = above ? 0 : staffLine.StaffHeight;
+        const samplingUnit: number = staffLine.SkyBottomLineCalculator.SamplingUnit;
+        let lift: number = 0;
+        for (let i: number = 8; i <= 56; i++) { // (not near the ends, which hardly move: there the two may meet)
+            const t: number = i / 64;
+            const point: PointF2D = this.calculateCurvePointAtIndex(t);
+            const value: number = line[Math.floor(point.x * samplingUnit)] * outward;
+            if (!(value > staffEdge) || !ranges.some(([left, right]: number[]) => point.x >= left && point.x <= right)) {
+                continue;
+            }
+            lift = Math.max(lift, (value + GraphicalSlur.ornamentClearance - point.y * outward) / (3 * t * (1 - t)));
+        }
+        return lift > Math.min(GraphicalSlur.graceGroupMaxLift,
+                               GraphicalSlur.graceGroupMaxLiftOfWidth * (this.bezierEndPt.x - this.bezierStartPt.x)) ? 0 : lift;
     }
 
     /**
@@ -1212,7 +1264,7 @@ export class GraphicalSlur extends GraphicalCurve {
                 }
             }
         }
-        drop = this.allowedLift(drop, numberDrop, ownNumberDrop);
+        drop = Math.max(this.allowedLift(drop, numberDrop, ownNumberDrop), this.liftOverGraceGroups(staffLine, startNote, endNote));
         this.TupletNumberLiftApplied = drop;
         if (drop === 0) {
             return;
@@ -2564,7 +2616,7 @@ export class GraphicalSlur extends GraphicalCurve {
         return {startX, startY, endX, endY};
     }
 
-    /** Whether a grace note group draws its arc to its main note on the side from the note (its first grace note: start
+    /** Whether a grace note group draws its arc to its main note on the side from the note (the arc's grace note: start
      *  undefined) or to it (its main note, for the slur from start, not one of the group's grace notes). That arc is no
      *  GraphicalSlur, so a slur from the same note (or to it) on the same side is the outer one, by
      *  SlursStartingAtSameStaffEntryYOffset as from a note with two slurs: from the arc's grace note, a slur below to a later
@@ -2588,7 +2640,7 @@ export class GraphicalSlur extends GraphicalCurve {
                     continue;
                 }
                 groups.push(...main.getModifiers().filter((modifier: any) => modifier.getCategory() === "gracenotegroups" &&
-                    modifier.getGraceNotes()[0] === vfNote));
+                    modifier.getSlurNote() === vfNote));
             }
         } else {
             if (note.sourceNote?.ParentVoiceEntry?.IsGrace) {
@@ -2603,7 +2655,7 @@ export class GraphicalSlur extends GraphicalCurve {
             if (!group.show_slur || graceNotes.length === 0) {
                 return false;
             }
-            const direction: number = group.slur_direction || graceNotes[0].getStemDirection();
+            const direction: number = group.slur_direction || group.getSlurNote().getStemDirection();
             return (direction > 0) === (side === PlacementEnum.Below);
         });
     }

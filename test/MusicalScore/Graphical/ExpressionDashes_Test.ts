@@ -144,7 +144,9 @@ describe("Expression dashes", () => {
         const line: StaffLine = staffLines(osmd)[0];
         expect(line.ExpressionDashes.length).to.equal(1);
         const measure3: GraphicalMeasure = line.Measures.find(m => m.MeasureNumber === 3);
-        expect(line.ExpressionDashes[0].Start.x, "from the word in m2").to.be.lessThan(measure3.PositionAndShape.RelativePosition.x);
+        const start: number = line.ExpressionDashes[0].Start.x;
+        expect(start, "from the start of m3").to.be.greaterThan(measure3.PositionAndShape.RelativePosition.x);
+        expect(start, "from the start of m3").to.be.lessThan(staffEntryX(line, 3, 0));
         expect(line.ExpressionDashes[0].End.x, "into m3").to.be.greaterThan(staffEntryX(line, 3, 0));
     });
 

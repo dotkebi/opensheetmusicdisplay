@@ -317,11 +317,12 @@ export abstract class MusicSheetCalculator {
             //track number of multirests
             let beginMultiRestMeasure: SourceMeasure = undefined;
             let multiRestCount: number = 0;
+            const visibleStaves: Staff[] = musicSheet.Staves.filter(staff => staff.isVisible());
             //go through all source measures again. Need to calc auto-multi-rests
             for (let idx: number = 0, len: number = musicSheet.SourceMeasures.length; idx < len; ++idx) {
                 const sourceMeasure: SourceMeasure = musicSheet.SourceMeasures[idx];
                 // console.log(sourceMeasure.MeasureNumber + " can be reduced: " + sourceMeasure.canBeReducedToMultiRest());
-                const canBeReduced: boolean = !sourceMeasure.isReducedToMultiRest && sourceMeasure.canBeReducedToMultiRest();
+                const canBeReduced: boolean = !sourceMeasure.isReducedToMultiRest && sourceMeasure.canBeReducedToMultiRest(visibleStaves);
                 const drawRangeBoundary: boolean = drawRangeBoundaries.includes(idx);
                 if (multiRestCount > 0 && canBeReduced && drawRangeBoundary) {
                     // (also when the sequence ends here for another reason: then multiRestsFitDrawRange() makes them again needlessly)
@@ -2055,6 +2056,13 @@ export abstract class MusicSheetCalculator {
     private keepWordsBeforeStrongBarline(measure: GraphicalMeasure, staffLine: StaffLine, x: number, timestamp: Fraction,
                                          text: string, fontStyle: FontStyles, placement: PlacementEnum, fontHeight: number): number {
         const measureX: number = measure.PositionAndShape.RelativePosition.x;
+        if (!timestamp.lt(measure.parentSourceMeasure.Duration) && !/[\p{L}\p{N}]/u.test(text)) {
+            // a sign without words at the end of the measure marks its barline, before which it is printed (Vieuxtemps, Elegie Op.30,
+            //   piano m110, m113: the "(†)" around the three measures a violinist leaves out stood in m111 and m114)
+            const barline: SystemLinesEnum = MusicSheetCalculator.endingBarline(measure.parentSourceMeasure);
+            return measureX + measure.PositionAndShape.Size.width - this.wordsLabelExtent(text, fontStyle, placement, fontHeight)[1] -
+                (MusicSheetCalculator.isStrongBarline(barline) ? MusicSheetCalculator.wordsBarlineMargin(barline) : 0.5);
+        }
         // (the room after a time signature ends to the right of the first note's left edge: words there start at the note, not
         //   after it, as if at the next one; Rachmaninoff, Cello Sonata Op.19 II m1, m69: the pizz. over the first eighth)
         const firstNote: GraphicalStaffEntry = measure.staffEntries.find(
@@ -3129,6 +3137,23 @@ export abstract class MusicSheetCalculator {
                 let endX: number = lastMeasure.PositionAndShape.RelativePosition.x + lastMeasure.PositionAndShape.Size.width - distance;
                 if (i === staffLines.length - 1) {
                     endX = Math.min(endX, this.expressionDashesEndX(expression, line, pending.staffIndex) - distance);
+                }
+                // from the time of its start on, if that is after the text (AbstractExpression.DashesStartMeasure), but with room
+                //   for two dashes. Same as osmd-dart.
+                const startLine: StaffLine = expression.DashesStartMeasure ? this.graphicalMusicSheet
+                    .MeasureList[sourceMeasures.indexOf(expression.DashesStartMeasure)]?.[pending.staffIndex]?.ParentStaffLine : undefined;
+                if (startLine && staffLines.indexOf(startLine) > i) {
+                    continue;
+                }
+                if (startLine === line) {
+                    const startMeasureIndex: number = sourceMeasures.indexOf(expression.DashesStartMeasure);
+                    // (from the barline before its measure on, if from the measure's start)
+                    const timeX: number = expression.DashesStartTimestamp.RealValue > 0 ? this.getRelativePositionInStaffLineFromTimestamp(
+                        Fraction.plus(expression.DashesStartMeasure.AbsoluteTimestamp, expression.DashesStartTimestamp),
+                        pending.staffIndex, line, line.isPartOfMultiStaffInstrument()).x :
+                        this.graphicalMusicSheet.MeasureList[startMeasureIndex][pending.staffIndex].PositionAndShape.RelativePosition.x + distance;
+                    startX = Math.max(startX, Math.min(
+                        timeX, endX - 2 * this.rules.ExpressionDashesDashLength - this.rules.ExpressionDashesDashGap));
                 }
                 if (endX - startX < this.rules.ExpressionDashesDashLength) {
                     continue;
@@ -6266,6 +6291,15 @@ export abstract class MusicSheetCalculator {
         return undefined;
     }
 
+    /** Whether a staff above staffIndex has the word of multiTempoExpression as text at that time, but for a period. */
+    private static hasTempoWordAsTextAboveAt(multiTempoExpression: MultiTempoExpression, staffIndex: number): boolean {
+        const word: (label: string) => string = (label: string): string => (label ?? "").trim().replace(/\.$/, "").toLowerCase();
+        const own: string = word(multiTempoExpression.EntriesList[0].Expression.Label);
+        return multiTempoExpression.SourceMeasureParent.StaffLinkedExpressions.slice(0, staffIndex).some(expressions =>
+            expressions.some(expression => expression.Timestamp.Equals(multiTempoExpression.Timestamp) &&
+                expression.UnknownList.some(text => word(text.Label) === own)));
+    }
+
     /** The MeasureList staff index of a tempo change (e.g. "rit.", "a tempo", "accel.") placed at a lower staff
      *  (<staff> 2 or higher) of its instrument, placed below its first staff (placement="below", as "rit." under
      *  a solo part), or placed above the first staff of an instrument below the top visible staff topStaffIndex (a
@@ -6299,6 +6333,12 @@ export abstract class MusicSheetCalculator {
             if (ownStaffIndex !== undefined && partTopIndex !== undefined && partTopIndex > topStaffIndex &&
                 expression.Placement !== PlacementEnum.Below &&
                 !MusicSheetCalculator.hasTempoExpressionAboveAt(multiTempoExpression, partTopIndex)) {
+                return ownStaffIndex;
+            }
+            // below its own staff, if a staff above has the same word as text ("Andante." with a period is not read as a tempo): above
+            //   the system it stood over that word again (Telemann, Viola Concerto TWV 51:G9 III m1, IV m1: solo and basso)
+            if (ownStaffIndex !== undefined && ownStaffIndex > topStaffIndex && expression.Placement === PlacementEnum.Below &&
+                MusicSheetCalculator.hasTempoWordAsTextAboveAt(multiTempoExpression, ownStaffIndex)) {
                 return ownStaffIndex;
             }
             return undefined;
@@ -8116,6 +8156,24 @@ export abstract class MusicSheetCalculator {
     }
 
     /**
+     * Whether a fingering without a placement is of the lower (stem down) of two voices that both have one at this time, on an
+     * instrument with one staff. It goes below the staff then, by its own voice, as printed: over the upper voice's fingering (and
+     * its trill) nothing said which digit is whose (Hoffmeister, Viola Concerto in D I m214: 1 and 3 over the third tr). A
+     * piano's staves keep each hand's fingerings on one side. Same as osmd-dart.
+     */
+    private isFingeringOfLowerVoice(gse: GraphicalStaffEntry, fingering: TechnicalInstruction): boolean {
+        const own: VoiceEntry = fingering.sourceNote?.ParentVoiceEntry;
+        if (fingering.placement === PlacementEnum.Above || fingering.placement === PlacementEnum.Below || !own || own.IsGrace ||
+            own.WantedStemDirection !== StemDirectionType.Down || gse.sourceStaffEntry?.ParentStaff?.ParentInstrument?.Staves.length !== 1) {
+            return false;
+        }
+        return gse.graphicalVoiceEntries.some(({ parentVoiceEntry: other }: GraphicalVoiceEntry) =>
+            other !== own && !other.IsGrace && other.WantedStemDirection === StemDirectionType.Up &&
+            other.TechnicalInstructions.some((instruction: TechnicalInstruction) =>
+                instruction.type === TechnicalInstructionType.Fingering && instruction.placement !== PlacementEnum.Below));
+    }
+
+    /**
      * Creates the labels of the fingerings above or below the notes (GraphicalStaffEntry.FingeringEntries), or removes
      * the ones of the layout before when they aren't drawn anymore (EngravingRules.RenderFingerings off, e.g. by
      * osmd.setOptions({drawFingerings: false}) after a render), or are drawn left or right of the notes instead.
@@ -8247,7 +8305,8 @@ export abstract class MusicSheetCalculator {
                         }
                         // the fingerings above and those below are stacked separately, each group from the staff outward
                         const placements: PlacementEnum[] = fingerings.map((fingering: TechnicalInstruction) =>
-                            this.getFingeringPlacement(measure, fingering));
+                            this.isFingeringOfLowerVoice(gse, fingering) ? PlacementEnum.Below :
+                                this.getFingeringPlacement(measure, fingering));
                         const sides: Set<PlacementEnum> = new Set(placements);
                         // the signs and texts outside the fingerings of their side: the thumb, harmonic and bow signs, then the texts
                         const outside: TechnicalInstruction[] = [...signs, ...technicalTexts];
@@ -8425,7 +8484,11 @@ export abstract class MusicSheetCalculator {
             //   a note head with its stem up, see getSkyLineMinInRange())
             let skybottomFurthest: number = undefined;
             if (placement === PlacementEnum.Above) {
-                skybottomFurthest = skybottomcalculator.getSkyLineMinInRange(marginLeft, marginRight);
+                // (a note with its stem down has none at its right: there that sample is only the next note's. Hoffmeister, Viola
+                //   Concerto in D I m214: the 1 of the G4 went up beside the fingering over the tr of the A4 after it.)
+                const stemDown: boolean = fingering.sourceNote?.ParentVoiceEntry?.WantedStemDirection === StemDirectionType.Down;
+                skybottomFurthest = stemDown ? skybottomcalculator.getSkyLineMinForLabel(marginLeft, marginRight) :
+                    skybottomcalculator.getSkyLineMinInRange(marginLeft, marginRight);
             } else {
                 skybottomFurthest = skybottomcalculator.getBottomLineMaxInRange(marginLeft, marginRight);
             }
