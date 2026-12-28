@@ -1091,7 +1091,9 @@ export class VoiceGenerator {
             const voiceEntry: VoiceEntry = nextStaffEntry.VoiceEntries[idx];
             if (voiceEntry.ParentVoice === this.voice) {
               const candidateNote: Note = voiceEntry.Notes[0]; // undefined if the entry's note was left out as erroneous
-              if (candidateNote?.Length.lte(new Fraction(1, 8))) {
+              // a note in a beam of its own isn't the open beam's end: it would be in both beams
+              //   (Saint-Saëns, Violin Concerto No. 3 I m565: eighths beamed 3 + 3, the first beam without an end)
+              if (candidateNote && !candidateNote.NoteBeam && candidateNote.Length.lte(new Fraction(1, 8))) {
                 CollectionUtil.getLastElement(this.openBeams).addNoteToBeam(candidateNote);
                 this.endBeam();
               } else {
