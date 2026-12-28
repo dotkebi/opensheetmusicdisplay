@@ -35,6 +35,8 @@ interface OpenDashes {
     expressionReadAfter?: boolean;
     /** Whether expression is a word of a measure before the dashes' (see wordExpressionBeforeDashesMeasure()). */
     expressionInEarlierMeasure?: boolean;
+    /** Whether expression is a word before the dashes in their measure. */
+    expressionBefore?: boolean;
     /** A <bracket> line (not <dashes>): it follows a word of its own time only, and has its line type and the hooks of its ends. */
     bracket?: boolean;
     lineType?: string;
@@ -87,6 +89,12 @@ export class ExpressionReader {
     private explicitSoundTempo: number;
     private soundDynamic: number;
     private soundDynamicTimestamp: Fraction;
+    /** Whether a "Fine" in the direction to read is plain text (RepetitionInstructionReader.FineIsText). */
+    public FineIsText: boolean = false;
+    /** The number of grace notes right before the direction to read, and whether another one follows it (set by the
+     *  InstrumentReader), see ContinuousDynamicExpression.GraceNotesBeforeStart. */
+    public GraceNotesBefore: number = 0;
+    public GraceNoteFollows: boolean = false;
     private divisions: number;
     private offsetDivisions: number;
     private staffNumber: number;
@@ -1297,7 +1305,7 @@ export class ExpressionReader {
         if (text.length > 0) {
             // The caller has already added the divisions offset, also for words without default-x.
             this.directionTimestamp = Fraction.createFromFraction(inSourceMeasureCurrentFraction);
-            if (this.checkIfWordsNodeIsRepetitionInstruction(text)) {
+            if (!this.FineIsText && this.checkIfWordsNodeIsRepetitionInstruction(text)) {
                 return;
             }
             this.fillMultiOrTempoExpression(text, currentMeasure, inSourceMeasureCurrentFraction, fontStyle, fontColor, defaultYXml, tempoFontStyle, language,
@@ -1735,6 +1743,9 @@ export class ExpressionReader {
                     }
                     multiExpression.StartingContinuousDynamic = continuousDynamicExpression;
                     continuousDynamicExpression.StartMultiExpression = multiExpression;
+                    if (this.GraceNotesBefore > 0 && this.GraceNoteFollows && this.offsetDivisions === 0) {
+                        continuousDynamicExpression.GraceNotesBeforeStart = this.GraceNotesBefore;
+                    }
                     if (this.activeInstantaneousDynamic !== undefined &&
                         this.activeInstantaneousDynamic.StaffNumber === continuousDynamicExpression.StaffNumber) {
                         this.activeInstantaneousDynamic = undefined;
@@ -1764,6 +1775,10 @@ export class ExpressionReader {
                     for (const openCont of this.openContinuousDynamicExpressions) {
                         if (openCont.NumberXml === numberXml) {
                             // if (openCont.NumberXml === numberXml) { // was there supposed to be another check here? someone wrote the same check twice.
+                            if (this.GraceNotesBefore > openCont.GraceNotesBeforeStart && this.offsetDivisions === 0 &&
+                                openCont.parentMeasure === currentMeasure && openCont.StartMultiExpression.Timestamp.Equals(this.directionTimestamp)) {
+                                openCont.GraceNotesBeforeStop = this.GraceNotesBefore;
+                            }
                             openCont.EndOffsetFraction = endOffset;
                             openCont.StopTimestamp = stopTimestamp && inSourceMeasureCurrentFraction.lt(stopTimestamp) ?
                                 stopTimestamp.clone() : undefined;
@@ -2081,6 +2096,7 @@ export class ExpressionReader {
                 for (const word of this.wordExpressionsOfMeasure) {
                     if (word.placement === dashes.placement && word.timestamp.lte(dashes.startTimestamp)) {
                         dashes.expression = word.expression;
+                        dashes.expressionBefore = !word.timestamp.Equals(dashes.startTimestamp);
                     }
                 }
                 // Engravers put the line after a word at the end of a measure, so its dashes can start in the next measure
@@ -2142,6 +2158,9 @@ export class ExpressionReader {
         }
         dashes.expression.DashesEndMeasure = dashes.endMeasure;
         dashes.expression.DashesEndTimestamp = dashes.endTimestamp;
+        const startsLater: boolean = dashes.expressionBefore || dashes.expressionInEarlierMeasure;
+        dashes.expression.DashesStartMeasure = startsLater ? dashes.startMeasure : undefined;
+        dashes.expression.DashesStartTimestamp = startsLater ? dashes.startTimestamp : undefined;
         dashes.expression.DashesStartInLaterMeasure = dashes.expressionInEarlierMeasure;
         dashes.expression.DashesLineType = dashes.lineType;
         dashes.expression.DashesStartHook = dashes.startHook;

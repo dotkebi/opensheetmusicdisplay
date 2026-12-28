@@ -17,7 +17,7 @@ import { GraphicalTie } from "../GraphicalTie";
 import { Tie } from "../../VoiceData/Tie";
 import { SourceMeasure } from "../../VoiceData/SourceMeasure";
 import { SourceStaffEntry } from "../../VoiceData/SourceStaffEntry";
-import { MultiExpression } from "../../VoiceData/Expressions/MultiExpression";
+import { MultiExpression, MultiExpressionEntry } from "../../VoiceData/Expressions/MultiExpression";
 import { AlignmentType, RepetitionInstruction, RepetitionInstructionEnum } from "../../VoiceData/Instructions/RepetitionInstruction";
 import { Beam } from "../../VoiceData/Beam";
 import { ClefInstruction } from "../../VoiceData/Instructions/ClefInstruction";
@@ -1207,6 +1207,9 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
    *  mark (20), two waves and a half (20) and the space the line ends in front of the note (5, VexFlowPatch vibratobracket.js
    *  stopBeforeNextNoteX()). As osmd-dart's _trillLineRoomPx. */
   private static readonly trillLineRoomPx: number = 45;
+  /** The same up to the end of the justify width, for the last note of a measure (Hoffmeister, Viola Concerto in D I m84): the
+   *  line ends 10 before the barline, which is 2 before that end. As osmd-dart's _trillLineRoomAtEndPx. */
+  private static readonly trillLineRoomAtEndPx: number = 52;
 
   /** Asks the formatter for the room that the wavy lines of the measure's trills need after their notes (VexFlowPatch
    *  formatter.js makeRoomAfterNotes()): a narrow measure's Nachschlag stood right after the trill mark, and the line was left
@@ -1220,6 +1223,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         const note: any = (gve as VexFlowVoiceEntry).vfStaveNote;
         if (note && gve.parentVoiceEntry.OrnamentContainer?.GetOrnament === OrnamentEnum.Trill) {
           note.osmdRoomAfter = VexFlowMusicSheetCalculator.trillLineRoomPx;
+          note.osmdRoomAtEnd = VexFlowMusicSheetCalculator.trillLineRoomAtEndPx;
         }
       }
     }
@@ -1889,6 +1893,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         pairs.push(...this.expressionPairs(measure, slots));
       }
       wedgePairs.push(...this.wedgeLengthPairs(measure, slots));
+      wedgePairs.push(...this.wordsBeforeBarlinePairs(measure, staffIndex, measures, candidateWidth));
       endWedgePairs.push(...this.wedgeLengthPairs(measure, slots, true));
       wedgePairs.push(...this.pedalMarkPairs(measure, staffIndex, measures));
     }
@@ -2099,6 +2104,50 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         later: { below: wedge.below, endTimestamp: stop, isLabel: true, left: stopLeft, right: 0, text: "", timestamp: stop },
         measure, need,
       });
+    }
+    return pairs;
+  }
+
+  /** The verbal dynamics ("cresc.", "poco cresc.") between two staves of an instrument that start in the first half of the measure,
+   *  each with the measure's end: the barline between the staves went through the word (Vieuxtemps, Elegie Op.30, piano m112). A
+   *  word later in the measure, or longer than the measure (width), may go on over the barline, as printed. Same as osmd-dart. */
+  private wordsBeforeBarlinePairs(measure: VexFlowMeasure, staffIndex: number, column: GraphicalMeasure[], width: number): ExpressionPair[] {
+    const source: SourceMeasure = measure.parentSourceMeasure;
+    const duration: number = source?.Duration.RealValue ?? 0;
+    const staves: Staff[] = column.filter(m => m?.isVisible() && m.ParentStaff.ParentInstrument === measure.ParentStaff.ParentInstrument)
+      .map(m => m.ParentStaff);
+    const index: number = staves.indexOf(measure.ParentStaff);
+    const pairs: ExpressionPair[] = [];
+    for (const multiExpression of source?.StaffLinkedExpressions[staffIndex] ?? []) {
+      const timestamp: number = multiExpression.Timestamp.RealValue;
+      if (staves.length < 2 || timestamp > duration / 2) {
+        continue;
+      }
+      const labels: [string, PlacementEnum, number][] = []; // with the right border
+      for (const group of multiExpression.getEntryGroupsByPlacement()) {
+        const words: MultiExpressionEntry[] = group.filter(entry => MultiExpression.isWordsEntry(entry));
+        if (words.some(entry => MultiExpression.isMoodOrUnknownEntry(entry))) {
+          const text: string = MusicSheetCalculator.combinedWordsText(words);
+          const placement: PlacementEnum = MultiExpression.getPlacementOfEntry(words[0]);
+          const [fontStyle, fontHeight] = this.wordsLabelStyle(text, words);
+          labels.push([text, placement, this.wordsLabelExtent(text, fontStyle, placement, fontHeight)[1]]);
+        }
+      }
+      const dynamic: ContinuousDynamicExpression = multiExpression.StartingContinuousDynamic;
+      if (dynamic?.Label && dynamic.StartMultiExpression === multiExpression && !multiExpression.wordsCarryStartingContinuousDynamic()) {
+        labels.push([dynamic.Label, dynamic.Placement,
+          VexFlowContinuousDynamicExpression.createVerbalLabel(dynamic, this.rules).PositionAndShape.BorderRight]);
+      }
+      for (const [text, placement, right] of labels) {
+        const below: boolean = placement === PlacementEnum.Below;
+        if (/\b(cresc|decr|dim)/i.test(text) && staves[index + (below ? 1 : -1)] && right <= width) {
+          pairs.push({
+            earlier: { below, endTimestamp: timestamp, isLabel: true, left: 0, right, text, timestamp },
+            later: { below, endTimestamp: duration, isLabel: true, left: 0, right: 0, text: "", timestamp: duration },
+            measure, need: 0.5,
+          });
+        }
+      }
     }
     return pairs;
   }
@@ -2634,7 +2683,10 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       if (!graphicalContinuousDynamic.IsVerbal && continuousDynamic.EndMultiExpression) {
         try {
         // (after a dynamic at its start it begins right of that)
-        const wedgeStart: PointF2D = graphicalContinuousDynamic.IsSoftAccent || multiExpression.InstantaneousDynamic ? dynamicStartPosition :
+        const graceStartX: number = this.graceNoteX(startMeasure, multiExpression, continuousDynamic.GraceNotesBeforeStart, false);
+        graceEndX = this.graceNoteX(startMeasure, multiExpression, continuousDynamic.GraceNotesBeforeStop - 1, true) ?? graceEndX;
+        const wedgeStart: PointF2D = graceStartX !== undefined ? new PointF2D(graceStartX, dynamicStartPosition.y) :
+          graphicalContinuousDynamic.IsSoftAccent || multiExpression.InstantaneousDynamic ? dynamicStartPosition :
           this.wedgeStartPosition(continuousDynamic, multiExpression, startMeasure, staffIndex, dynamicStartPosition);
         this.calculateGraphicalContinuousDynamic(graphicalContinuousDynamic, wedgeStart, graceEndX);
         graphicalContinuousDynamic.updateSkyBottomLine();
@@ -2648,6 +2700,18 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         log.warn("This continuous dynamic is not covered. measure" + multiExpression.SourceMeasureParent.MeasureNumber);
       }
     }
+  }
+
+  /** The left (right) edge of the head of the grace note with the given index at the time of start, relative to the staff line, for a
+   *  wedge from (to) it (ContinuousDynamicExpression.GraceNotesBeforeStart); undefined without it. Same as osmd-dart. */
+  private graceNoteX(measure: GraphicalMeasure, start: MultiExpression, index: number, right: boolean): number {
+    const entry: GraphicalStaffEntry = index >= 0 ? measure.staffEntries.find(se => se.relInMeasureTimestamp.Equals(start.Timestamp)) : undefined;
+    const grace: GraphicalVoiceEntry = entry?.graphicalVoiceEntries.filter(gve => gve.parentVoiceEntry.IsGrace)[index];
+    if (!grace) {
+      return undefined;
+    }
+    return measure.PositionAndShape.RelativePosition.x + entry.PositionAndShape.RelativePosition.x +
+      grace.PositionAndShape.RelativePosition.x + (right ? 0.5 : -0.5);
   }
 
   /**
@@ -6054,8 +6118,11 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
 
   /** How far a fermata goes on, away from its note, to clear the end of a tie of the note on its side (0: none): the tie ends
    *  beside the note head, at the fermata's tip (Schumann, Die beiden Grenadiere, piano m82: the tie into G2 all but touched the
-   *  inverted fermata under the last chord). Same as osmd-dart. */
-  private static fermataMoveBeyondTies(ink: { fermata: any, above: boolean, top: number, bottom: number }, measure: VexFlowMeasure): number {
+   *  inverted fermata under the last chord). Or to clear the arc of the grace notes before the note on that side, no
+   *  GraphicalSlur either, which ends beside the head too (Vieuxtemps, Élégie Op.30, viola part m49: from the grace F6 through
+   *  the fermata over G5). Same as osmd-dart. */
+  private static fermataMoveBeyondTies(ink: { fermata: any, above: boolean, left: number, right: number, top: number, bottom: number },
+                                       measure: VexFlowMeasure): number {
     const note: any = ink.fermata.getNote?.();
     const lines: number[] = note?.getKeyProps?.().map((key: any) => key.line);
     if (!lines) {
@@ -6075,6 +6142,19 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         const tieEnd: number = 5 - lines[index] + side * tie.render_options.y_shift / unitInPixels;
         move = Math.max(move, ink.above ? ink.bottom + clearance - tieEnd
           : tieEnd + clearance - ink.top);
+      }
+    }
+    // (not in the first pass of a layout, before the sky and bottom lines are there: the arc is the last layout's)
+    for (const group of measure.ParentStaffLine.SkyLine ? note.modifiers ?? [] : []) {
+      const arc: { direction: number, width: number, y: (t: number) => number } = group.arc;
+      if (!arc || arc.direction !== side || !(arc.width > 0)) {
+        continue;
+      }
+      // the part of the arc under (over) the fermata, which stands over the head the arc ends at or just after
+      const from: number = Math.max(0, 1 - 1.5 * (ink.right - ink.left) / arc.width);
+      for (let i: number = 0; i <= 16; i++) {
+        const y: number = arc.y(from + (1 - from) * i / 16);
+        move = Math.max(move, ink.above ? ink.bottom + GraphicalSlur.ornamentClearance - y : y + GraphicalSlur.ornamentClearance - ink.top);
       }
     }
     return move;

@@ -9,6 +9,11 @@ export class AbstractExpression {
     public DashesEndMeasure: SourceMeasure;
     /** Timestamp within DashesEndMeasure where the dashed line ends. */
     public DashesEndTimestamp: Fraction;
+    /** The measure, and the timestamp in it, where the dashed line starts if that is after the text (Vieuxtemps, Elegie Op.30 viola
+     *  m42: "Sul C" on the first beat, its dashes from the third; Schumann, Fuenf Stuecke im Volkston Op.102 I m49-50: "cresc.",
+     *  its dashes from the next measure): the line is not drawn before it. Undefined: from the end of the text on. */
+    public DashesStartMeasure: SourceMeasure;
+    public DashesStartTimestamp: Fraction;
     /** Whether the dashed line starts in a measure after the text's ("cresc." at the end of a measure, its dashes from the next
      *  one). For playback, the line then doesn't end the change of a verbal dynamic, which goes on to the next dynamic. */
     public DashesStartInLaterMeasure: boolean;

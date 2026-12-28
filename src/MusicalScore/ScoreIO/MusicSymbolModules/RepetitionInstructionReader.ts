@@ -14,6 +14,9 @@ export class RepetitionInstructionReader {
    *  at the start of the measure, not as the sign alone at its time (see addInstruction()). */
   private codasOfWords: Set<RepetitionInstruction> = new Set();
   public xmlMeasureList: IXmlElement[][];
+  private jumpBackRead: boolean = undefined; // see hasJumpBack()
+  /** Whether the direction read last is a Fine that nothing goes back to play up to: its words are plain text. */
+  public FineIsText: boolean = false;
   private musicSheet: MusicSheet;
   private currentMeasureIndex: number;
   /** The words read for each D.C. or D.S. instruction, and whether a <sound> decided its kind (see keepOneJumpOfWords()). */
@@ -195,6 +198,7 @@ export class RepetitionInstructionReader {
                                                         hasCodaSign: boolean = false): boolean {
     const wordsNode: IXmlElement = directionTypeNode.element("words");
     const measureIndex: number = this.currentMeasureIndex;
+    this.FineIsText = false;
     if (wordsNode) {
       // An exporter may split the words where their formatting changes.
       const words: string = directionTypeNode.elements("words").map((node: IXmlElement): string => node.value).join("").trim();
@@ -247,6 +251,12 @@ export class RepetitionInstructionReader {
         (other.type === type || RepetitionInstructionReader.isJump(type) && RepetitionInstructionReader.isJump(other.type)));
       const atBarlineBefore: boolean = relativeMeasurePosition === 0 && measureIndex > 0 && jumpSoundType !== undefined &&
         !readFromSoundHere && this.isStatedAtMeasureStart(jumpSoundType);
+      if (atBarlineBefore && type === RepetitionInstructionEnum.Fine && !this.hasJumpBack()) {
+        // nothing goes back to play up to it: the word at the end of the piece, drawn where it is written, not at the end of the
+        //   measure before (Vieuxtemps, Elegie Op.30, piano m123: "FINE" under the first beat of the last measure)
+        this.FineIsText = true;
+        return false;
+      }
       const newInstruction: RepetitionInstruction = new RepetitionInstruction(atBarlineBefore ? measureIndex - 1 : measureIndex, type);
       newInstruction.Words = drawnWords;
       newInstruction.WordsFont = drawnWords !== undefined ? RepetitionInstructionReader.wordsFont(wordsNode) : undefined;
@@ -555,6 +565,17 @@ export class RepetitionInstructionReader {
       default:
         return undefined;
     }
+  }
+
+  /** Whether a D.C. or D.S. (words or sound) is in any part of the score. Same as osmd-dart. */
+  private hasJumpBack(): boolean {
+    this.jumpBackRead ??= this.xmlMeasureList.some(measures => measures?.some(measure => measure.elements().some(node => {
+      const sounds: IXmlElement[] = node.name === "direction" ? node.elements("sound") : node.name === "sound" ? [node] : [];
+      return sounds.some(sound => RepetitionInstructionReader.isJump(RepetitionInstructionReader.repetitionInstructionFromSound(sound))) ||
+        node.name === "direction" && node.elements("direction-type").some(type =>
+          /\bd\s*\.\s*[cs]\b|\bda\s+capo\b|\bdal\s+segno\b/i.test(type.elements("words").map(words => words.value).join("")));
+    })));
+    return this.jumpBackRead;
   }
 
   /** Whether a sound element at the start of the current measure (before its first note or forward), in any part,

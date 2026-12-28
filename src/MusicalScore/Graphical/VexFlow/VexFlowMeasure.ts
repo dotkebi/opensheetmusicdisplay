@@ -1012,6 +1012,17 @@ export class VexFlowMeasure extends GraphicalMeasure {
     }
 
     /**
+     * Whether a single cue note is on the line of a head of another shape: drawn in one column, the filled head of the main note
+     * covered the open one of the cue, which read as a second stem (Hoffmeister, Viola Concerto in D I m90: the soloist's quarter
+     * A4 and the tutti's cue half A4; the edition has them side by side). A cue with the same head shares it. As osmd-dart.
+     */
+    private static isUnisonOfOtherHead(cue: any, main: any): boolean {
+        const shape: (note: any) => string = (note: any) => /^(w|h|1|2|1\/2)$/.test(note.duration) ? note.duration : "filled";
+        return shape(cue) !== shape(main) &&
+            cue.getKeyProps().some((own: any) => main.getKeyProps().some((other: any) => own.line === other.line));
+    }
+
+    /**
      * A rest right after another voice's note that is still sounding, so close to it that the rest is drawn over that
      * note's head or stem. The collisions of the formatting (VexFlowPatch stavenote.js) only see notes at the rest's own
      * time. The rest moves right, clear of that note (and a little more), where there is room before the next note of its
@@ -1028,13 +1039,13 @@ export class VexFlowMeasure extends GraphicalMeasure {
         // StaveNote collision pass. Separate it from a simultaneous stem.
         for (const entry of this.staffEntries) {
             for (const voice of entry.graphicalVoiceEntries) {
-                if (voice.notes.length < 2 || !voice.notes[0].sourceNote.IsCueNote || voice.parentVoiceEntry.IsGrace) { continue; }
+                if (!voice.notes[0]?.sourceNote.IsCueNote || voice.parentVoiceEntry.IsGrace) { continue; }
                 const cue: any = (voice as VexFlowVoiceEntry).vfStaveNote;
                 if (!cue || cue.isRest()) { continue; }
                 const main: any[] = entry.graphicalVoiceEntries.filter(v => v !== voice &&
                     v.notes.some(n => !n.sourceNote.IsCueNote && n.sourceNote.PrintObject && !n.sourceNote.isRest()))
                     .map(v => (v as VexFlowVoiceEntry).vfStaveNote).filter(Boolean);
-                if (!main.length) { continue; }
+                if (!main.length || voice.notes.length < 2 && !main.some(n => VexFlowMeasure.isUnisonOfOtherHead(cue, n))) { continue; }
                 const left: number = Math.min(...main.map(n => n.getNoteHeadBeginX()));
                 const right: number = Math.max(...main.map(n => n.getNoteHeadEndX()));
                 const target: number = cue.getStemDirection() === VF.Stem.UP ? right + 2 : left - cue.getGlyphWidth() -
@@ -4180,6 +4191,9 @@ export class VexFlowMeasure extends GraphicalMeasure {
                         graceNotes.push(vfStaveNote);
                     }
                     const graceNoteGroup: VF.GraceNoteGroup = new VF.GraceNoteGroup(graceNotes, graceSlur);
+                    // the group's arc starts at the grace note the XML slurs to the main note
+                    (graceNoteGroup as any).slur_grace_index = Math.max(0, gracesOfMainNote.findIndex(
+                        (graceGve: GraphicalVoiceEntry) => graceGve.parentVoiceEntry.StartsGraceGroupSlur));
                     // the group's arc to the main note follows the grace note's stem unless the XML places the slur
                     const graceSlurPlacement: PlacementEnum = gracesOfMainNote.find(
                         (graceGve: GraphicalVoiceEntry) => graceGve.parentVoiceEntry.DrawsGraceGroupSlur)?.parentVoiceEntry.GraceSlurPlacement;
@@ -4439,11 +4453,40 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 .map((barline: MiddleBarline) => {
                     const type: VF.Barline.type = barline.style === SystemLinesEnum.DoubleThin ? VF.Barline.type.DOUBLE :
                         barline.style === SystemLinesEnum.ThinBold ? VF.Barline.type.END :
-                        VF.Barline.type.SINGLE; // the others as a regular barline, as at the end of a measure
-                    return { timestamp: barline.timestamp, vfNote: new VF.BarNote().setType(type), attachedToNote: false };
+                        VF.Barline.type.SINGLE; // a dotted or dashed one in its pieces, the others as a regular barline
+                    const vfNote: VF.BarNote = new VF.BarNote().setType(type);
+                    if (barline.style === SystemLinesEnum.Dotted || barline.style === SystemLinesEnum.Dashed) {
+                        VexFlowMeasure.drawInPieces(vfNote, barline.style);
+                    }
+                    return { timestamp: barline.timestamp, vfNote, attachedToNote: false };
                 });
         }
         return this.vfInStaffBarlines;
+    }
+
+    /** Lets a barline inside the measure draw itself dotted or dashed: drawn solid, it read as the end of the measure
+     *  (Hoffmeister, Viola Concerto in D, Grahl, I m212, a dotted line after a fermata in the cadenza). Its pieces are in the
+     *  staff's spaces, not on its lines: two square dots or one dash of half a space in each. It takes the room of a
+     *  regular one. Same as osmd-dart (VexFlowInStaffBarline). */
+    private static drawInPieces(barNote: VF.BarNote, style: SystemLinesEnum): void {
+        barNote.draw = function (): void {
+            const stave: VF.Stave = this.getStave();
+            const context: Vex.IRenderContext = this.checkContext();
+            const x: number = this.getAbsoluteX();
+            const space: number = stave.getSpacingBetweenLines();
+            context.save();
+            for (let line: number = 0; line < (stave as any).getNumLines() - 1; line++) {
+                const y: number = stave.getYForLine(line);
+                if (style === SystemLinesEnum.Dashed) {
+                    context.fillRect(x, y + space * 0.25, 1, space * 0.5);
+                } else {
+                    context.fillRect(x - 0.5, y + space * 0.3 - 1, 2, 2);
+                    context.fillRect(x - 0.5, y + space * 0.7 - 1, 2, 2);
+                }
+            }
+            context.restore();
+            this.setRendered();
+        };
     }
 
     /** What is drawn before the entry's notes inside the measure: a barline, first, so that it is at the same place in all
@@ -4649,6 +4692,10 @@ export class VexFlowMeasure extends GraphicalMeasure {
         }
     }
 
+    /** More room (staff spaces) between a grace note's head and the fingering on its left: VexFlow's left the digit almost on the
+     *  small head (Hoffmeister, Viola Concerto in D II m11). As osmd-dart. */
+    public static readonly GraceFingeringGap: number = 0.2;
+
     /** Creates vexflow fingering elements.
      * Note that this is currently only used for Left and Right fingering positions, not Above and Below,
      * in which case they are instead added via MusicSheetCalculator.calculateFingerings() as Labels with bounding boxes.
@@ -4716,6 +4763,9 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 case PlacementEnum.Left:
                     modifierPosition = VF.StaveModifier.Position.LEFT;
                     offsetX -= note.baseFingeringXOffset * unitInPixels;
+                    if (voiceEntry.parentVoiceEntry.IsGrace) {
+                        offsetX -= VexFlowMeasure.GraceFingeringGap * unitInPixels;
+                    }
                     break;
                 case PlacementEnum.Right:
                     modifierPosition = VF.StaveModifier.Position.RIGHT;
@@ -4914,6 +4964,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 this.applyTupletStaveBound(vftuplet);
                 const ink: { left: number, right: number, top: number, bottom: number } = this.tupletNumberInk(vftuplet);
                 if (ink) {
+                    this.moveInkBetweenVoices(ink, vftuplet, tuplet, voiceID);
                     inks.push({
                         tuplet: vftuplet, above: vftuplet.location === VF.Tuplet.LOCATION_TOP, bracketed: !!vftuplet.bracketed,
                         left: x + ink.left, right: x + ink.right, top: ink.top, bottom: ink.bottom,
@@ -5041,11 +5092,12 @@ export class VexFlowMeasure extends GraphicalMeasure {
     private tupletNumberMove(vftuplet: any, tuplet: Tuplet, voiceID: string): TupletNumberMove {
         const isNested: boolean = TupletNumberPlacement.isNested(tuplet);
         const isPlaced: boolean = TupletNumberPlacement.isPlacedNumber(tuplet);
-        if (!isNested && !isPlaced) {
+        const others: any[] = this.notesOverNumber(vftuplet, tuplet, voiceID);
+        if (!isNested && !isPlaced && !others) {
             return undefined;
         }
         const peer: VF.Tuplet = isPlaced ? this.tupletSharingNumber(tuplet, voiceID) : undefined;
-        if (!isNested && !peer && !TupletNumberPlacement.isChromaticPair(tuplet)) {
+        if (!isNested && !peer && !others && !TupletNumberPlacement.isChromaticPair(tuplet)) {
             return undefined;
         }
         const units: { left: number, right: number, top: number, bottom: number } = this.tupletNumberInk(vftuplet);
@@ -5053,19 +5105,65 @@ export class VexFlowMeasure extends GraphicalMeasure {
             return undefined;
         }
         const stave: VF.Stave = vftuplet.notes[0].getStave();
-        const line: number = stave.getYForLine(0);
-        const ink: { left: number, right: number, top: number, bottom: number } = {
-            bottom: line + units.bottom * unitInPixels, left: stave.getX() + units.left * unitInPixels,
-            right: stave.getX() + units.right * unitInPixels, top: line + units.top * unitInPixels,
-        };
+        const ink: { left: number, right: number, top: number, bottom: number } = VexFlowMeasure.inkInPixels(units, stave);
         const nested: TupletNumberMove = isNested ? TupletNumberPlacement.nestedMove(vftuplet, ink) : undefined;
-        if (nested || !isPlaced) {
+        if (nested || !isPlaced && !others) {
             return nested;
         }
         if (peer) {
             return TupletNumberPlacement.sharedMove(vftuplet, peer, ink);
         }
+        if (others) {
+            return TupletNumberPlacement.betweenVoicesMove(vftuplet, others, ink);
+        }
         return TupletNumberPlacement.isChromaticPair(tuplet) ? TupletNumberPlacement.chromaticMove(tuplet, vftuplet, ink) : undefined;
+    }
+
+    /**
+     * The notes of the other voices, where one of them has a numbered tuplet of its own starting with the given one, which
+     * has its number on its noteheads' side towards that voice (TupletNumberPlacement.betweenVoicesMove()); undefined else.
+     */
+    private notesOverNumber(vftuplet: any, tuplet: Tuplet, voiceID: string): any[] {
+        if (this.isTabMeasure || !TupletNumberPlacement.isOnHeadSideOfNotes(vftuplet)) {
+            return undefined;
+        }
+        const start: number = tuplet.Notes[0][0].ParentVoiceEntry.Timestamp.RealValue;
+        const others: VexFlowVoiceEntry[] = this.staffEntries.flatMap(entry => entry.graphicalVoiceEntries as VexFlowVoiceEntry[])
+            .filter(gve => gve.parentVoiceEntry.ParentVoice.VoiceId.toString() !== voiceID && !gve.parentVoiceEntry.IsGrace &&
+                gve.vfStaveNote && !(gve.vfStaveNote as any).isRest());
+        const numbered: boolean = others.some(gve => gve.vfStaveNote.getStemDirection() === vftuplet.location &&
+            gve.notes[0].sourceNote.NoteTuplets.some(other => other !== tuplet && other.RenderTupletNumber && !other.ShowNumberNoneGivenInXml &&
+                other.TupletLabelNumber === tuplet.TupletLabelNumber &&
+                other.Notes[0][0].ParentVoiceEntry.Timestamp.RealValue === start));
+        return numbered ? others.map(gve => gve.vfStaveNote) : undefined;
+    }
+
+    /** Moves the number's ink where notesOverNumber() has it drawn. Not of a tuplet crossing the staves: how far they are apart
+     *  is only known when it is drawn. */
+    private moveInkBetweenVoices(ink: { left: number, right: number, top: number, bottom: number }, vftuplet: any, tuplet: Tuplet,
+                                 voiceID: string): void {
+        const others: any[] = vftuplet.bracketed ? undefined : this.notesOverNumber(vftuplet, tuplet, voiceID);
+        const staff: any = tuplet.Notes[0][0].ParentStaffEntry?.ParentStaff;
+        if (!others || tuplet.Notes.some(notes => notes[0].ParentStaffEntry?.ParentStaff !== staff)) {
+            return;
+        }
+        const stave: VF.Stave = vftuplet.notes[0].getStave();
+        const move: TupletNumberMove = TupletNumberPlacement.betweenVoicesMove(vftuplet, others, VexFlowMeasure.inkInPixels(ink, stave));
+        if (move) {
+            ink.left += move.dx / unitInPixels;
+            ink.right += move.dx / unitInPixels;
+            ink.top += move.dy / unitInPixels;
+            ink.bottom += move.dy / unitInPixels;
+        }
+    }
+
+    private static inkInPixels(units: { left: number, right: number, top: number, bottom: number }, stave: VF.Stave):
+        { left: number, right: number, top: number, bottom: number } {
+        const line: number = stave.getYForLine(0);
+        return {
+            bottom: line + units.bottom * unitInPixels, left: stave.getX() + units.left * unitInPixels,
+            right: stave.getX() + units.right * unitInPixels, top: line + units.top * unitInPixels,
+        };
     }
 
     /** The tuplet of another voice that leaves its number to the given one, see [[TupletNumberPlacement]]. */

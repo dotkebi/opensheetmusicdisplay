@@ -548,72 +548,105 @@ export class Beam extends Element {
     this.y_shift = yShift;
   }
 
-  // VexFlowPatch: a beam with stems in both directions has noteheads on both sides. calculateSlope() only looks at the
-  //   stem tips in the beam's direction, so the beam could run through the heads of the notes whose stems point the
-  //   other way (Sperger, Sonata for violone and basso, Basso I m30/50-52/75). Only for such a beam in one stave
-  //   (OSMD places beams across staves itself) that runs into a head (less than half a staff space from a head's centre
-  //   to the beam): for a clearance of 1, 0.75 and then 0.5 staff spaces from the head centres on each side, the slope
-  //   nearest the computed one (up to twice the usual maximum) that leaves a free band between the two groups of heads,
-  //   the beam moved the least into it; else, the slope and place that keeps the beam furthest from all heads. A new place
-  //   is taken only when it keeps the beam further from the heads than before. Same as vexflow-dart Beam.fitMixedStems().
+  // VexFlowPatch: a beam with stems in both directions has noteheads on both sides. calculateSlope() only looks at
+  //   the stem tips in the beam's direction, so the beam could run through the heads of the notes whose stems point the
+  //   other way (Sperger, Sonata for violone and basso, Basso I m30/50-52/75), touch them, or cut the ends of their
+  //   sharps (Telemann, Concerto TWV 51:G9, II m18, 39, 40, 66, III m15, IV m50). Only for such a beam in one stave
+  //   (OSMD places beams across staves itself) that comes within a quarter of a staff space of a head or a tenth of an
+  //   accidental beside it: for a free space of a half, a quarter and then 0.15 to the heads on each side with the
+  //   accidentals free, a half and a quarter without them, and at last none, the slope nearest the computed one (up to
+  //   twice, a short beam three times the usual maximum) that leaves a free band between the two groups, the beam moved
+  //   the least into it; else, the slope and place that keeps the beam furthest from all heads. A new place is taken
+  //   only when it is better than before. Same as vexflow-dart Beam.fitMixedStems().
   fitMixedStems() {
     const { notes, stem_direction: dir, render_options: { max_slope, min_slope, slope_iterations, beam_width } } = this;
     // (a note without its ys yet, e.g. before its stave is set, can't be placed: leave the beam)
     if (notes.some(note => !note.isRest() && !(note.ys && note.ys.length > 0))) return;
-    const heads = notes.filter(note => !note.isRest());
-    if (!heads.some(note => note.getStemDirection() !== dir)) return;
+    const pitched = notes.filter(note => !note.isRest());
+    if (!pitched.some(note => note.getStemDirection() !== dir)) return;
     const stave = notes[0].getStave && notes[0].getStave();
     if (!stave || notes.some(note => note.getStave() !== stave)) return;
     const firstX = notes[0].getStemX();
+    const lastX = notes[notes.length - 1].getStemX();
     const firstTipY = this.getBeamYToDraw();
     const space = stave.getSpacingBetweenLines();
     const thickness = beam_width + (this.getBeamCount() - 1) * beam_width * 1.5;
-    // the smallest distance from a head's centre to the beam block (negative: inside it) for a slope and the beam line's y
-    //   at the first stem
-    const clearance = (slope, lineY) => {
+    // the boxes of the heads and accidentals, as far as the beam goes along them
+    const heads = [];
+    const accidentals = [];
+    const add = (boxes, note, left, right, top, bottom) => {
+      const from = Math.max(left, firstX);
+      const to = Math.min(right, lastX);
+      if (from <= to) boxes.push({ left: from, right: to, top, bottom, along: note.getStemDirection() === dir });
+    };
+    for (const note of pitched) {
+      const isStaveNote = note.getCategory() === 'stavenotes';
+      const stemX = note.getStemX();
+      const headLeft = isStaveNote ? Math.min(stemX, note.getAbsoluteX() + note.getXShift()) : stemX;
+      const headRight = isStaveNote ? Math.max(stemX, headLeft + note.getGlyphWidth()) : stemX;
+      const ys = note.getYs();
+      for (const y of ys) add(heads, note, headLeft, headRight, y - space / 2, y + space / 2);
+      if (!isStaveNote) continue;
+      for (const modifier of note.getModifiers()) {
+        if (modifier.getCategory() !== 'accidentals') continue;
+        const y = ys[modifier.getIndex()];
+        const right = note.getModifierStartXY(1 /* LEFT */, modifier.getIndex()).x + modifier.getXShift();
+        const flat = modifier.type[0] === 'b';
+        add(accidentals, note, right - modifier.getWidth(), right,
+          y - (flat ? 1.8 : 1.4) * space, y + (flat ? 0.7 : 1.4) * space);
+      }
+    }
+    // the smallest space from a box to the beam block (negative: how deep the beam is in it) for a slope and the beam
+    //   line's y at the first stem
+    const clearance = (boxes, slope, lineY) => {
       let gap = Infinity;
-      for (const note of heads) {
-        const line = lineY + slope * (note.getStemX() - firstX);
-        const top = dir === Stem.UP ? line : line - thickness;
-        const bottom = dir === Stem.UP ? line + thickness : line;
-        for (const y of note.getYs()) {
-          gap = Math.min(gap, y < top ? top - y : y > bottom ? y - bottom : -Math.min(y - top, bottom - y));
+      for (const box of boxes) {
+        for (const x of [box.left, box.right]) {
+          const line = lineY + slope * (x - firstX);
+          const top = dir === Stem.UP ? line : line - thickness;
+          const bottom = dir === Stem.UP ? line + thickness : line;
+          gap = Math.min(gap, Math.max(top - box.bottom, box.top - bottom));
         }
       }
       return gap;
     };
     // bounds of dir * (beam line y at the first stem) keeping each group on its side, a distance away
-    const band = (slope, distance) => {
+    const band = (boxes, slope, distance) => {
       let low = -Infinity;
       let high = Infinity;
-      for (const note of heads) {
-        const along = dir * slope * (note.getStemX() - firstX);
-        const ys = note.getYs();
-        if (note.getStemDirection() === dir) {
-          const near = dir === Stem.UP ? Math.min(...ys) : Math.max(...ys);
-          high = Math.min(high, dir * near - thickness - distance - along);
-        } else {
-          const near = dir === Stem.UP ? Math.max(...ys) : Math.min(...ys);
-          low = Math.max(low, dir * near + distance - along);
+      for (const box of boxes) {
+        for (const x of [box.left, box.right]) {
+          const along = dir * slope * (x - firstX);
+          if (box.along) {
+            high = Math.min(high, dir * (dir === Stem.UP ? box.top : box.bottom) - thickness - distance - along);
+          } else {
+            low = Math.max(low, dir * (dir === Stem.UP ? box.bottom : box.top) + distance - along);
+          }
         }
       }
       return { low, high };
     };
     const currentLineY = firstTipY + this.y_shift;
-    const before = clearance(this.slope, currentLineY);
-    if (before >= space / 2) return;
+    const headGap = clearance(heads, this.slope, currentLineY);
+    const accidentalGap = clearance(accidentals, this.slope, currentLineY);
+    if (headGap >= space / 4 && accidentalGap >= space / 10) return;
     const current = dir * currentLineY;
     const increment = (max_slope - min_slope) / slope_iterations;
     const slopes = [];
-    for (let candidate = 2 * min_slope; candidate <= 2 * max_slope + 1e-9; candidate += increment) {
+    // (two notes close together: steeper, else a sharp between them can't be passed)
+    const steepest = lastX - firstX < 4 * space ? 3 : 2;
+    for (let candidate = steepest * min_slope; candidate <= steepest * max_slope + 1e-9; candidate += increment) {
       slopes.push(candidate);
     }
     slopes.sort((a, b) => Math.abs(a - this.slope) - Math.abs(b - this.slope));
     slopes.unshift(this.slope);
     let best;
-    for (const distance of [space, 0.75 * space, 0.5 * space]) {
+    for (const [ofHeads, ofAccidentals] of [[0.5, 0.2], [0.25, 0.1], [0.15, 0.05], [0.5], [0.25], [0]]) {
       for (const slope of slopes) {
-        const { low, high } = band(slope, distance);
+        const free = band(heads, slope, ofHeads * space);
+        const beside = band(ofAccidentals === undefined ? [] : accidentals, slope, (ofAccidentals || 0) * space);
+        const low = Math.max(free.low, beside.low);
+        const high = Math.min(free.high, beside.high);
         if (low <= high) {
           best = { slope, lineY: dir * Math.min(high, Math.max(low, current)) };
           break;
@@ -624,14 +657,18 @@ export class Beam extends Element {
     if (!best) {
       // no free band: the place (between the two groups' bounds) furthest from all heads
       for (const slope of slopes) {
-        const { low, high } = band(slope, 0);
+        const { low, high } = band(heads, slope, -space / 2);
         for (const lineY of [low, high, (low + high) / 2, current].map(v => dir * v)) {
-          const gap = clearance(slope, lineY);
+          const gap = clearance(heads, slope, lineY);
           if (!best || gap > best.gap) best = { slope, lineY, gap };
         }
       }
     }
-    if (clearance(best.slope, best.lineY) > before + 0.01) {
+    const newHeadGap = clearance(heads, best.slope, best.lineY);
+    const better = headGap < space / 4
+      ? newHeadGap > headGap + 0.01
+      : newHeadGap >= 0.15 * space - 0.01 && clearance(accidentals, best.slope, best.lineY) > accidentalGap + 0.01;
+    if (better) {
       this.slope = best.slope;
       this.y_shift = best.lineY - firstTipY;
     }

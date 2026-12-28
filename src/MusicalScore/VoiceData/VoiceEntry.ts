@@ -156,6 +156,11 @@ export class VoiceEntry {
         }
         return !resolved;
     }
+    /** Whether a slur of the XML runs from this grace note to its group's main note: the group's arc starts here.
+     *  As osmd_dart VoiceEntry.startsGraceGroupSlur. */
+    public get StartsGraceGroupSlur(): boolean {
+        return this.notes.some((note: Note) => note.NoteSlurs.some((slur: Slur) => slur.StartNote === note && slur.isGraceGroupSlur()));
+    }
     /** Whether a slur the XML gives this placement runs from this grace note to its group's main note (see Slur.isGraceGroupSlur).
      *  As osmd_dart VoiceEntry.hasGraceGroupSlur. */
     public hasGraceGroupSlur(placement: PlacementEnum): boolean {
