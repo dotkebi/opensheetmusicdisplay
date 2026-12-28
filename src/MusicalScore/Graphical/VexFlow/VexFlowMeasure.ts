@@ -4099,11 +4099,12 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     for (const tupletVoiceEntry of tupletVoiceEntries) {
                       tupletStaveNotes.push(((tupletVoiceEntry).vfStaveNote as StaveNote));
                     }
-                    // A single dotted tremolo chord can carry an explicit, unbracketed ratio.
-                    // Do not show a fragment of a larger tuplet or an implicit time modification.
-                    const singleLabel = tupletStaveNotes.length === 1 && tupletBuilder[0].Notes.length === 1 &&
-                        tupletBuilder[0].ShowNumberActualGivenInXml && tupletBuilder[0].BracketedXmlValue === false &&
-                        tupletBuilder[0].TupletLabelNumber > 0;
+                    // A tuplet opened and closed at one written note or chord (a tremolo standing for its notes) has its number
+                    //   too: MusicXML shows it unless show-number is "none". Not one with a single note left to draw here (of a
+                    //   cross-staff tuplet, or beside invisible ones), nor a rest. Same as osmd-dart.
+                    const singleLabel: boolean = tupletStaveNotes.length === 1 && tupletBuilder[0].Notes.length === 1 &&
+                        !tupletBuilder[0].ShowNumberNoneGivenInXml && tupletBuilder[0].TupletLabelNumber > 0 &&
+                        tupletBuilder[0].Notes[0].some(note => !note.isRest() && note.PrintObject);
                     if (tupletStaveNotes.length > 1 || singleLabel) {
                       const tuplet: Tuplet = tupletBuilder[0];
                       const notesOccupied: number = tuplet.Notes[0][0].NormalNotes;

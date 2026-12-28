@@ -200,6 +200,20 @@ export class CrossStaffCurve {
     /** The most a wide slur's arch may go past one of its ends across, in staff spaces (about a notehead), see fitArch(). */
     private static readonly MaxOverhang: number = 1;
 
+    /** Room around the accidentals a slur too close to one passes, beyond its clearance from other obstacles (calculate()):
+     *  over (under) them, and beside them. */
+    private static readonly AccidentalExtraRoom: number = 0.3;
+    private static readonly AccidentalShoulder: number = 0.14;
+
+    /** The least distance of a slur's line from an accidental's ink: about a tenth of a space is left to see beside its
+     *  stroke (Brahms Op.78 III, piano m3, m62-63: the sharp at 0.32 looked touched). */
+    private static readonly AccidentalClearance: number = 0.35;
+
+    /** The room of the current calculateSlur(): 0 or AccidentalExtraRoom. */
+    private accidentalRoom: number = 0;
+    /** The accidentals among the obstacles of the last calculateSlur(). */
+    private readonly passedAccidentals: Set<CrossStaffCurveNote["accidentals"][number]> = new Set();
+
     /** The calculated curve, in the frame of the last calculate(): cubic Bézier segments, end to end. */
     public segments: Segment[] = [];
     public placement: PlacementEnum = PlacementEnum.NotYetDefined;
@@ -246,6 +260,11 @@ export class CrossStaffCurve {
         return new CrossStaffCurve(undefined, startNote, endNote, direction, participants);
     }
 
+    /** The room around the accidentals of the last calculate() (0 for a slur clear of them without). For tests. */
+    public get AccidentalRoom(): number {
+        return this.accidentalRoom;
+    }
+
     public get isTie(): boolean {
         return this.graphicalSlur === undefined;
     }
@@ -289,9 +308,50 @@ export class CrossStaffCurve {
         if (!start || !end) {
             return false;
         }
-        return this.isTie
-            ? this.calculateTie(start, end)
-            : this.calculateSlur(rules, geometry, startLine, otherLine, start, end);
+        if (this.isTie) {
+            return this.calculateTie(start, end);
+        }
+        const slur: (room: number) => boolean = room => {
+            this.accidentalRoom = room;
+            this.passedAccidentals.clear();
+            return this.calculateSlur(rules, geometry, startLine, otherLine, start, end);
+        };
+        if (!slur(0)) {
+            return false;
+        }
+        const distance: number = this.accidentalDistance();
+        if (distance >= CrossStaffCurve.AccidentalClearance) {
+            return true;
+        }
+        // The curve's stroke lies on an accidental it passes (the obstacles are cleared vertically only: a curve climbing past
+        //   one comes closer than that): once more with room around the accidentals. Kept only where it gets farther from them,
+        //   and not as a hull with corners in place of one clean arch. A curve clear of them as it is keeps its shape.
+        //   As in osmd-dart.
+        const wasHull: boolean = this.followsHull;
+        if (slur(CrossStaffCurve.AccidentalExtraRoom) && (wasHull || !this.followsHull) && this.accidentalDistance() > distance) {
+            return true;
+        }
+        return slur(0);
+    }
+
+    /** The curve's least distance from the ink of an accidental it passes, away from its own ends (0.6). */
+    private accidentalDistance(): number {
+        let result: number = Infinity;
+        if (this.passedAccidentals.size === 0) {
+            return result;
+        }
+        const p0: PointF2D = this.startPoint;
+        const p3: PointF2D = this.endPoint;
+        for (const p of CrossStaffCurve.sampleOf(this.segments, 32)) {
+            if (Math.hypot(p.x - p0.x, p.y - p0.y) < 0.6 || Math.hypot(p.x - p3.x, p.y - p3.y) < 0.6) {
+                continue;
+            }
+            for (const acc of this.passedAccidentals) {
+                result = Math.min(result, Math.hypot(
+                    Math.max(0, acc.left - p.x, p.x - acc.right), Math.max(0, acc.top - p.y, p.y - acc.bottom)));
+            }
+        }
+        return result;
     }
 
     // ------------------------------------------------------------------------------------------------------- ties
@@ -551,7 +611,7 @@ export class CrossStaffCurve {
         const p0: PointF2D = CrossStaffCurve.endPointOf(start, !below, gap, true, false);
         for (const endAtStem of CrossStaffCurve.facingEndChoices(end, !below)) {
             const p3: PointF2D = CrossStaffCurve.endPointOf(end, below, gap, false, endAtStem);
-            const points: PointF2D[] = notes.flatMap(note => CrossStaffCurve.noteObstacles(note, below))
+            const points: PointF2D[] = notes.flatMap(note => this.noteObstacles(note, below))
                 .filter(point => point.x > p0.x + 0.1 && point.x < p3.x - 0.1);
             const segments: Segment[] = this.fitArch(rules, p0, p3, points, below, Number.POSITIVE_INFINITY);
             if (!segments || CrossStaffCurve.uncleared(segments, points, below) > 0) {
@@ -593,10 +653,10 @@ export class CrossStaffCurve {
         const startNotes: CrossStaffCurveNote[] = this.notesUnder(geometry, across, startLine);
         const endNotes: CrossStaffCurveNote[] = this.notesUnder(geometry, across, endLine);
         const byX: (a: PointF2D, b: PointF2D) => number = (a, b) => a.x - b.x;
-        const inner: PointF2D[] = startNotes.flatMap(note => CrossStaffCurve.noteObstacles(note, below));
+        const inner: PointF2D[] = startNotes.flatMap(note => this.noteObstacles(note, below));
         const outer: PointF2D[] = endNotes.filter(note => note.headLeft < crossed - 0.1)
-            .flatMap(note => CrossStaffCurve.noteObstacles(note, !below));
-        inner.push(...endNotes.filter(note => note.headLeft >= crossed - 0.1).flatMap(note => CrossStaffCurve.noteObstacles(note, below)));
+            .flatMap(note => this.noteObstacles(note, !below));
+        inner.push(...endNotes.filter(note => note.headLeft >= crossed - 0.1).flatMap(note => this.noteObstacles(note, below)));
         inner.sort(byX);
         outer.sort(byX);
         // whether the line has the points (left to right) on its inner side, or on its outer (sign -1), by the clearance
@@ -733,7 +793,7 @@ export class CrossStaffCurve {
                 Math.abs(point.x - headCenterX(note)) < 2 * (edge - headBottom(note)));
         const candidates: PointF2D[] = [
             ...CrossStaffCurve.lineObstacles(rules, far, farOrigin, below, fromX, toX).filter(point => !overEdge(point)),
-            ...inner.flatMap(note => CrossStaffCurve.noteObstacles(note, below)),
+            ...inner.flatMap(note => this.noteObstacles(note, below)),
             ...(geometry.hasBeams ? this.beamObstacles(geometry, below) : []),
         ];
         // the two notes themselves: a stem to the slur's side is an obstacle of a slur from the notehead
@@ -1208,13 +1268,13 @@ export class CrossStaffCurve {
     }
 
     /** A note's ink on the slur's side: its notehead, and its stem's end when the stem points that way. */
-    private static noteObstacles(note: CrossStaffCurveNote, below: boolean): PointF2D[] {
+    private noteObstacles(note: CrossStaffCurveNote, below: boolean): PointF2D[] {
         const y: number = below ? headBottom(note) : headTop(note);
         const result: PointF2D[] = [new PointF2D(note.headLeft, y), new PointF2D(note.headRight, y)];
         for (const acc of note.accidentals ?? []) {
-            // Account for the full slur stroke and its approach at an angle.
-            const far: number = below ? acc.bottom : acc.top - 0.3;
-            const shoulder = below ? 0 : 0.14;
+            this.passedAccidentals.add(acc);
+            const far: number = below ? acc.bottom + this.accidentalRoom : acc.top - this.accidentalRoom;
+            const shoulder: number = this.accidentalRoom > 0 ? CrossStaffCurve.AccidentalShoulder : 0;
             result.push(new PointF2D(acc.left - shoulder, far), new PointF2D(acc.right + shoulder, far));
         }
         if (note.stem === (below ? -1 : 1)) {
