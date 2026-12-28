@@ -1230,7 +1230,8 @@ export class MusicSystemBuilder {
     }
 
     protected getMeasureEndLine(): SystemLinesEnum {
-        const sourceMeasure: SourceMeasure = this.getLastMeasureOfMultiRest(this.measureList[this.measureListIndex][0]?.parentSourceMeasure);
+        const firstMeasure: SourceMeasure = this.measureList[this.measureListIndex][0]?.parentSourceMeasure;
+        const sourceMeasure: SourceMeasure = this.getLastMeasureOfMultiRest(firstMeasure);
 
         if (this.nextMeasureBeginsLineRepetition() && this.thisMeasureEndsLineRepetition()) {
             // A key change at a double repeat: the end repeat barline, then the new key signature, then the start repeat
@@ -1257,7 +1258,13 @@ export class MusicSystemBuilder {
         //   Styles we can't draw at a measure end yet (see VexFlowMeasure.addMeasureLine(), e.g. dashed, dotted) would be drawn
         //   as a regular barline, which is too inconspicuous before a key change, so they get the double barline too,
         //   like no barline or a "regular" one in the file (SingleThin).
-        const endingBarStyle: SystemLinesEnum = sourceMeasure?.endingBarStyleEnum;
+        let endingBarStyle: SystemLinesEnum = sourceMeasure?.endingBarStyleEnum;
+        if (endingBarStyle === SystemLinesEnum.None && sourceMeasure !== firstMeasure) {
+            // None belongs to a measure left blank, as where the score's systems leave the part out while it rests. The bar of
+            //   a multiple rest measure ran into the next note without a barline (C. P. E. Bach, Cello Concerto in A II m52,
+            //   solo part shown alone). Same as osmd-dart.
+            endingBarStyle = SystemLinesEnum.SingleThin;
+        }
         const keepEndingBarStyle: boolean = endingBarStyle === SystemLinesEnum.ThinBold ||
             endingBarStyle === SystemLinesEnum.Bold ||
             endingBarStyle === SystemLinesEnum.DoubleBold ||
@@ -1272,8 +1279,8 @@ export class MusicSystemBuilder {
         if (!sourceMeasure) {
             return SystemLinesEnum.SingleThin;
         }
-        if (sourceMeasure.endingBarStyleEnum !== undefined) {
-            return sourceMeasure.endingBarStyleEnum;
+        if (endingBarStyle !== undefined) {
+            return endingBarStyle;
         }
         // TODO: print an error message if the default fallback is used.
         return SystemLinesEnum.SingleThin;
