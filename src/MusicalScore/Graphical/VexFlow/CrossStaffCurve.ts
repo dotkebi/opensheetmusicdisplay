@@ -735,6 +735,12 @@ export class CrossStaffCurve {
             ...CrossStaffCurve.lineObstacles(rules, far, farOrigin, below, fromX, toX).filter(point => !overEdge(point)),
             ...inner.flatMap(note => CrossStaffCurve.noteObstacles(note, below)),
             ...(geometry.hasBeams ? this.beamObstacles(geometry, below) : []),
+            // The number on the outside of the starting staff belongs inside
+            // a descending (ascending below) slur, just like the first beam.
+            ...(!sameStaff && !between && !steep && (below ? start.headY > end.headY : start.headY < end.headY) ?
+                this.tupletNumberBoxes(geometry, [below ? lower : upper])
+                    .filter(([a, b]) => a.x > fromX && b.x < toX && (below ? b.y > start.headY : a.y < start.headY))
+                    .flatMap(([a, b]) => [new PointF2D(a.x, below ? b.y : a.y), new PointF2D(b.x, below ? b.y : a.y)]) : []),
         ];
         // the two notes themselves: a stem to the slur's side is an obstacle of a slur from the notehead
         //   (between the staves the end is reached from its facing side: its stem is no obstacle)

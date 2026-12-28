@@ -1936,6 +1936,11 @@ export class ExpressionReader {
                     stringTrimmed);
             continuousDynamicExpression.ColorXML = fontColor;
             continuousDynamicExpression.language = language;
+            if (this.wordsHalign === "left" && Number.isFinite(this.wordsRelativeX)) {
+                continuousDynamicExpression.wordRelativeX = this.wordsRelativeX;
+            }
+            this.wordsRelativeX = undefined;
+            this.wordsHalign = undefined;
             // Close the word dynamic ("cresc.") still open at the last multi expression. A wedge is ended by its stop only:
             //   the last multi expression may be a wedge read before this text (Parisotti, Zingarella Canto m62: the wedge
             //   at beat 1.75 is read before "cres." at beat 1.5 and was closed before it began, a 2-space stub), or an already

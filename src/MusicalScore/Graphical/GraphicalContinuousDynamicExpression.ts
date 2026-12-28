@@ -413,13 +413,29 @@ export class GraphicalContinuousDynamicExpression extends AbstractGraphicalExpre
         return points;
     }
 
-    public squeeze(value: number): void {
+    public squeeze(value: number, minimum: number = 0): void {
         // Verbal expressions are not squeezable and squeezing below the width is also not possible
         if (this.IsVerbal) {
             return;
         }
         const width: number = Math.abs(this.lines[0].End.x - this.lines[0].Start.x);
-        if (width < Math.abs(value)) {
+        // A word at the join of a swell may consume almost the entire second
+        // hairpin. Keep its tip within the same measure and its time unchanged.
+        if (minimum > 0 && value > 0 && !this.IsSplittedPart && this.lines.length === 2 &&
+            width >= minimum && width - value < minimum && this.lines[0].Start.x > this.lines[0].End.x) {
+            const tip = this.lines[0].Start.x;
+            const needed = this.lines[0].End.x + value + minimum;
+            const room = this.ParentStaffLine.Measures.some(m => {
+                const x = m.PositionAndShape.RelativePosition.x;
+                return x <= tip && needed + 0.5 <= x + m.PositionAndShape.Size.width;
+            });
+            if (room) {
+                for (const point of this.linePoints()) {
+                    if (Math.abs(point.x - tip) < 0.0001) { point.x = needed; }
+                }
+            }
+        }
+        if (Math.abs(this.lines[0].End.x - this.lines[0].Start.x) < Math.abs(value)) {
             return;
         }
         // Move the side that overlaps: the left end (value > 0) or the right end (value < 0), every line point on it,

@@ -2697,7 +2697,9 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
           //   (see calculateGraphicalContinuousDynamic(), also in MusicSheetCalculator)
         }
       } else if (graphicalContinuousDynamic.IsVerbal) {
-        this.calculateGraphicalVerbalContinuousDynamic(graphicalContinuousDynamic, dynamicStartPosition);
+        const wordX = dynamicStartPosition.x + (continuousDynamic.wordRelativeX ?? 0) / 10;
+        this.calculateGraphicalVerbalContinuousDynamic(graphicalContinuousDynamic,
+            new PointF2D(wordX, dynamicStartPosition.y));
       } else {
         log.warn("This continuous dynamic is not covered. measure" + multiExpression.SourceMeasureParent.MeasureNumber);
       }
@@ -6361,7 +6363,12 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     //   slur starts and ends at its notes, the accent moves over (under) it. As in osmd-dart.
     for (const ink of measure.AccentInk) {
       if (ink.above) {
-        const raise: number = VexFlowMusicSheetCalculator.raiseOverSlursAbove(ink, staffLine);
+        // Include the pointed ends at a slur endpoint as in osmd-dart. Under a
+        // stacked tuplet the number and accent are already spaced together below.
+        const stacked: boolean = measure.TupletNumberInk.some(n => n.above && n.left < ink.right && n.right > ink.left);
+        const raise: number = VexFlowMusicSheetCalculator.raiseOverSlursAbove(stacked ? ink : {
+          left: ink.left - 0.15, top: ink.top, right: ink.right + 0.15, bottom: ink.bottom + 0.25,
+        }, staffLine);
         if (raise > 0) {
           ink.accent.slurClearanceYShift = -raise * unitInPixels;
           // (where draw() puts it: snapped to the staff it can go up by more than the raise, articulation.js raisedInkTop())

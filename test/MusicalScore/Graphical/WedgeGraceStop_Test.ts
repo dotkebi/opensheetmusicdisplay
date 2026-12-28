@@ -100,6 +100,27 @@ describe("Wedges meeting at a note with grace notes", () => {
         return entry.PositionAndShape.RelativePosition.x + m.PositionAndShape.RelativePosition.x;
     }
 
+    it("applies relative-x once to left-aligned verbal dynamics", async () => {
+        async function wordX(dx: number): Promise<number> {
+            const osmd: OpenSheetMusicDisplay = await render(1400, `<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Violin</part-name></score-part></part-list>
+  <part id="P1"><measure number="1">
+    <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+    <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+    <direction placement="above"><direction-type><words halign="left" relative-x="${dx}">dim.</words></direction-type></direction>
+    <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+    <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+    <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+  </measure></part>
+</score-partwise>`);
+            const line = osmd.GraphicSheet.MusicPages[0].MusicSystems[0].StaffLines[0];
+            const word = line.AbstractExpressions.find(e =>
+                e instanceof GraphicalContinuousDynamicExpression && e.IsVerbal) as GraphicalContinuousDynamicExpression;
+            return word.PositionAndShape.RelativePosition.x;
+        }
+        expect(await wordX(15) - await wordX(0)).to.be.closeTo(1.5, 0.001);
+    });
+
     it("anchors a stop inside a group starting before its first grace", async () => {
         const osmd: OpenSheetMusicDisplay = await render(1400, `<score-partwise version="4.0">
   <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
