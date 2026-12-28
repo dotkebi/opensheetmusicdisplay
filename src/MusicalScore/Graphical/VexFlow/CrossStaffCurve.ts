@@ -1212,8 +1212,10 @@ export class CrossStaffCurve {
         const y: number = below ? headBottom(note) : headTop(note);
         const result: PointF2D[] = [new PointF2D(note.headLeft, y), new PointF2D(note.headRight, y)];
         for (const acc of note.accidentals ?? []) {
-            const far: number = below ? acc.bottom : acc.top;
-            result.push(new PointF2D(acc.left, far), new PointF2D(acc.right, far));
+            // Account for the full slur stroke and its approach at an angle.
+            const far: number = below ? acc.bottom : acc.top - 0.3;
+            const shoulder = below ? 0 : 0.14;
+            result.push(new PointF2D(acc.left - shoulder, far), new PointF2D(acc.right + shoulder, far));
         }
         if (note.stem === (below ? -1 : 1)) {
             result.push(new PointF2D(note.stemX, note.stemTip));

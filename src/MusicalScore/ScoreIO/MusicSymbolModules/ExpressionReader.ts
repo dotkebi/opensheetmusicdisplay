@@ -1783,7 +1783,7 @@ export class ExpressionReader {
                         if (openCont.NumberXml === numberXml) {
                             // if (openCont.NumberXml === numberXml) { // was there supposed to be another check here? someone wrote the same check twice.
                             openCont.wedgeBracket |= this.wedgeBracket;
-                            if (this.GraceNotesBefore > openCont.GraceNotesBeforeStart && this.offsetDivisions === 0 &&
+                            if (this.GraceNotesBefore > (openCont.GraceNotesBeforeStart ?? 0) && this.offsetDivisions === 0 &&
                                 openCont.parentMeasure === currentMeasure && openCont.StartMultiExpression.Timestamp.Equals(this.directionTimestamp)) {
                                 openCont.GraceNotesBeforeStop = this.GraceNotesBefore;
                             }

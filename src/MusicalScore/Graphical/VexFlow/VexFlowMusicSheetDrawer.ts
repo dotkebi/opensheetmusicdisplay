@@ -1474,6 +1474,7 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
         if (vfStartNote.getAttribute("type") === "GhostNote" || vfStopNote.getAttribute("type") === "GhostNote") {
             return undefined; // invisible notes (print-object="no")
         }
+        let accidentalLimit = Infinity;
         const startFrame: ITremoloNoteFrame = frameOf(startGNote);
         const stopFrame: ITremoloNoteFrame = frameOf(stopGNote);
 
@@ -1502,6 +1503,12 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
             rightX = stopFrame.x(vfStopNote.getStemX());
             const startYs: number[] = vfStartNote.getYs();
             const stopYs: number[] = vfStopNote.getYs();
+            // Keep the three-stroke group clear of the following chord's accidental.
+            if (tremolo.strokes >= 3 && tremolo.stopNote.Pitch?.AccidentalXml && vfStopNote instanceof VF.StaveNote) {
+                const edge = Math.min(...stopYs.flatMap((_, i) =>
+                    (VF.GraceNoteGroup as any).accidentalInk(vfStopNote, i).map((box: any) => stopFrame.x(box.getX()))));
+                if (edge - leftX >= 1.5) { accidentalLimit = edge - 0.22; }
+            }
             // y of the notehead the free stem region begins at (for chords, the notehead closest to the stem tip):
             const startInnerNoteheadY: number = direction === 1 ? Math.min(...startYs) : Math.max(...startYs);
             const stopInnerNoteheadY: number = direction === 1 ? Math.min(...stopYs) : Math.max(...stopYs);
@@ -1567,7 +1574,10 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
             log.debug("VexFlowMusicSheetDrawer.drawTremoloBetweenTwoNotes: not enough horizontal space to draw tremolo strokes.");
             return undefined;
         }
-        const xCenter: number = (leftX + rightX) / 2;
+        const midpoint = (leftX + rightX) / 2;
+        // Shorten symmetrically before moving a minimum-length stroke off centre.
+        strokeLength = Math.min(strokeLength, Math.max(minimumStrokeLength, 2 * (accidentalLimit - midpoint)));
+        const xCenter = Math.min(midpoint, accidentalLimit - strokeLength / 2);
         const startX: number = xCenter - strokeLength / 2;
         const stopX: number = xCenter + strokeLength / 2;
 

@@ -1236,9 +1236,11 @@ export class VoiceGenerator {
                 }
                 tuplet.PlacementFromXml = true;
               }
-              const subnotelist: Note[] = [];
-              subnotelist.push(this.currentNote);
-              tuplet.Notes.push(subnotelist);
+              // Two notations on one note open and close the same group.
+              if (tuplet.Notes.length !== 1 || !tuplet.Notes[0].includes(this.currentNote)) {
+                tuplet.Notes.push([this.currentNote]);
+                tuplet.Fractions.push(this.getTupletNoteDurationFromType(node));
+              }
               //If our placement hasn't been from XML, check all the notes in the tuplet
               //Search for the first non-rest and use it's stem direction
               if (!tuplet.PlacementFromXml) {
@@ -1260,7 +1262,6 @@ export class VoiceGenerator {
                   }
                 }
               }
-              tuplet.Fractions.push(this.getTupletNoteDurationFromType(node));
               this.linkNoteToTuplet(this.currentNote, tuplet);
               delete this.tupletDict[tupletNumber];
               if (Object.keys(this.tupletDict).length === 0) {
@@ -1366,9 +1367,12 @@ export class VoiceGenerator {
               }
               tuplet.PlacementFromXml = true;
             }
-            const subnotelist: Note[] = [];
-            subnotelist.push(this.currentNote);
-            tuplet.Notes.push(subnotelist);
+            // A start and stop on this same note contribute just one duration.
+            const sameNote = tuplet.Notes.length === 1 && tuplet.Notes[0].includes(this.currentNote);
+            if (!sameNote) {
+              tuplet.Notes.push([this.currentNote]);
+              tuplet.Fractions.push(this.getTupletNoteDurationFromType(node));
+            }
             //If our placement hasn't been from XML, check all the notes in the tuplet
             //Search for the first non-rest and use it's stem direction
             if (!tuplet.PlacementFromXml) {
@@ -1390,7 +1394,6 @@ export class VoiceGenerator {
                 }
               }
             }
-            tuplet.Fractions.push(this.getTupletNoteDurationFromType(node));
             this.linkNoteToTuplet(this.currentNote, tuplet);
             if (Object.keys(this.tupletDict).length === 0) {
               this.openTupletNumber = 0;

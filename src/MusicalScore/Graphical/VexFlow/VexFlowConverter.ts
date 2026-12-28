@@ -1231,6 +1231,13 @@ export class VexFlowConverter {
                 }
             }
         }
+        // Reserve a lane between the first stem and a written accidental on the second tremolo note.
+        if (gve.notes.some(gn => {
+            const pair = gn.sourceNote.TremoloInfo?.tremoloBetweenNotes;
+            return pair?.startNote === gn.sourceNote && pair.strokes >= 3 && !!pair.stopNote?.Pitch?.AccidentalXml;
+        })) {
+            (vfnote as any).paddingRight = Math.max((vfnote as any).paddingRight ?? 0, 18);
+        }
         // A note that starts a glissando or slide keeps room for its line before the next note (see
         //   EngravingRules.GlissandoStartNotePaddingRight). Same rule as osmd-dart (VexFlowConverter).
         const startsGlissando: boolean = gve.notes.some(gn => {

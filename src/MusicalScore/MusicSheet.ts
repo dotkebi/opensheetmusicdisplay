@@ -170,6 +170,8 @@ export class MusicSheet /*implements ISettableMusicSheet, IComparable<MusicSheet
         }
     }
 
+    /** One-based MusicXML measure positions requiring an existing printed system/page break. */
+    public readonly courtesyBreaks: Set<number> = new Set<number>();
     public get SourceMeasures(): SourceMeasure[] {
         return this.sourceMeasures;
     }

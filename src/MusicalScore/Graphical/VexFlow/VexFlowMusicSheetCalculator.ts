@@ -2613,15 +2613,17 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       // A single-note crescendo coinciding with fz can belong to the
       // preceding grace group (Lehár, Vilia). Keep playback at the written time.
       const fz: InstantaneousDynamicExpression = multiExpression.InstantaneousDynamic;
-      if (useStaffEntryBorderLeft && fz.DynamicExpression === "fz" &&
+      const graceCrescendo = continuousDynamic?.GraceNotesBeforeStart === undefined &&
+          continuousDynamic?.GraceNotesBeforeStop > 0 && fz.DynamicExpression === "f";
+      if (useStaffEntryBorderLeft && (fz.DynamicExpression === "fz" || graceCrescendo) &&
           continuousDynamic.DynamicType === ContDynamicEnum.crescendo && continuousDynamic.Placement === fz.Placement &&
-          continuousDynamic.EndMultiExpression?.AbsoluteTimestamp.Equals(absoluteTimestamp)) {
+          (graceCrescendo || continuousDynamic.EndMultiExpression?.AbsoluteTimestamp.Equals(absoluteTimestamp))) {
         const grace: GraphicalStaffEntry = startMeasure.staffEntries.find(se =>
           se.getAbsoluteTimestamp().Equals(absoluteTimestamp) &&
           se.graphicalVoiceEntries.some(gve => gve.parentVoiceEntry.IsGrace && !gve.parentVoiceEntry.GraceAfterMainNote));
         // The model stores the wedge separately, so the order of directions
         // at this beat is unavailable. Only consider a single-note swell.
-        if (grace && continuousDynamic.StopTimestamp?.gt(multiExpression.Timestamp)) {
+        if (grace && (graceCrescendo || continuousDynamic.StopTimestamp?.gt(multiExpression.Timestamp))) {
           const mainX: number = startMeasure.PositionAndShape.RelativePosition.x + grace.PositionAndShape.RelativePosition.x;
           const left: number = mainX + graphicalInstantaneousDynamic.PositionAndShape.BorderMarginLeft;
           const minEnd: number = dynamicStartPosition.x + this.rules.WedgeMinLength;

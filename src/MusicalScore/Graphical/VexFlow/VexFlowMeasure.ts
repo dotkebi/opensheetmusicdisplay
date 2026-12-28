@@ -4099,7 +4099,12 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     for (const tupletVoiceEntry of tupletVoiceEntries) {
                       tupletStaveNotes.push(((tupletVoiceEntry).vfStaveNote as StaveNote));
                     }
-                    if (tupletStaveNotes.length > 1) {
+                    // A single dotted tremolo chord can carry an explicit, unbracketed ratio.
+                    // Do not show a fragment of a larger tuplet or an implicit time modification.
+                    const singleLabel = tupletStaveNotes.length === 1 && tupletBuilder[0].Notes.length === 1 &&
+                        tupletBuilder[0].ShowNumberActualGivenInXml && tupletBuilder[0].BracketedXmlValue === false &&
+                        tupletBuilder[0].TupletLabelNumber > 0;
+                    if (tupletStaveNotes.length > 1 || singleLabel) {
                       const tuplet: Tuplet = tupletBuilder[0];
                       const notesOccupied: number = tuplet.Notes[0][0].NormalNotes;
                       const bracketed: boolean = this.isTupletBracketed(tuplet);

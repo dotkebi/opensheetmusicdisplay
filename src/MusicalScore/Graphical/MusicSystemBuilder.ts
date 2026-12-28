@@ -192,7 +192,11 @@ export class MusicSystemBuilder {
             const doXmlPageBreak: boolean = this.rules.NewPageAtXMLNewPageAttribute && sourceMeasure.printNewPageXml;
             const impliedSystemBreak: boolean = doXmlPageBreak || // also create new system if doing page break
                 (this.rules.NewSystemAtXMLNewPageAttribute && sourceMeasure.printNewPageXml);
-            const doExplicitLineBreak: boolean = impliedSystemBreak ||
+            // Reuse the normal end-of-system courtesy measure. Never alter the logical signature.
+            const courtesyBreak = !this.rules.RenderSingleHorizontalStaffline &&
+                (sourceMeasure.printNewSystemXml || sourceMeasure.printNewPageXml) &&
+                this.graphicalMusicSheet.ParentMusicSheet.courtesyBreaks.has(this.measureListIndex + 1);
+            const doExplicitLineBreak: boolean = impliedSystemBreak || courtesyBreak ||
                 (this.rules.NewSystemAtXMLNewSystemAttribute && sourceMeasure.printNewSystemXml) ||
                 this.hiddenStavesBeginSystem(sourceMeasure);
             const doXmlLineBreak: boolean = doExplicitLineBreak ||
@@ -1075,6 +1079,9 @@ export class MusicSystemBuilder {
      */
     protected checkAndCreateExtraInstructionMeasure(measures: GraphicalMeasure[], endCourtesy: boolean = false): void {
         const sourceMeasure: SourceMeasure = measures[0].parentSourceMeasure;
+        const allowed = this.graphicalMusicSheet.ParentMusicSheet.courtesyBreaks;
+        if (!endCourtesy && allowed.size > 0 && (!allowed.has(sourceMeasure.measureListIndex + 1) ||
+            !(sourceMeasure.printNewSystemXml || sourceMeasure.printNewPageXml))) { return; }
         const firstStaffEntries: SourceStaffEntry[] = sourceMeasure.FirstInstructionsStaffEntries;
         const visibleInstructions: AbstractNotationInstruction[][] = [];
         for (let idx: number = 0, len: number = measures.length; idx < len; ++idx) {

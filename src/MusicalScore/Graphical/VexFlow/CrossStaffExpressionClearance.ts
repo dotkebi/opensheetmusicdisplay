@@ -405,8 +405,8 @@ export class CrossStaffExpressionClearance {
      * closed end cut off a stem near it if need be (tipX), and of the curves; where there is none within WedgeMaxMove, over a
      * curve: the print has the one of m92 between the beam and the right hand's first note, across the slur from the beam's
      * start, and the one of m94 after the stem of the fourth note, under the end of the beam. Else off the beam lines alone,
-     * over stems. The open end keeps WedgeStemGap from a stem it ended at (openX). Undefined when the wedge is clear of the
-     * beam lines or nowhere would be. Same as osmd-dart.
+     * over stems. The open end keeps WedgeStemGap from a stem it ended at (openX). A stem or curve alone triggers a shorter search with no new crossings.
+     * Undefined if already clear or there is no safe move. Same as osmd-dart.
      */
     public wedgeOffset(left: number, right: number, top: number, bottom: number, tipX: number,
                        others: ClearanceBox[]): { dy: number, tipX: number, openX: number } | undefined {
@@ -443,7 +443,10 @@ export class CrossStaffExpressionClearance {
         const touches: (ink: Ink[], boxes: ClearanceBox[], gap: number) => boolean = (ink, boxes, gap) =>
             boxes.some(box => ink.some(i => i.intersects(new ClearanceBox(box.left, box.top - gap, box.right, box.bottom + gap))));
         const placed: ClearanceBox[] = slices(0, 0);
-        if (!touches(this.bars, placed, c.Clearance)) {
+        const beamHit: boolean = touches(this.bars, placed, c.Clearance);
+        const trimmed = (closedLeft ? right : left) !== open &&
+            this.stemInk.some(stem => stem.intersects(new ClearanceBox(open - c.WedgeStemGap, top, open + c.WedgeStemGap, bottom)));
+        if (!beamHit && !trimmed && !touches(this.stemInk, placed, 0) && !touches(this.curveInk, placed, 0)) {
             return undefined;
         }
         const inTheWay: ClearanceBox[] = others.filter(other => !placed.some(box => other.overlaps(box)));
@@ -459,8 +462,16 @@ export class CrossStaffExpressionClearance {
             }
         }
         cuts.sort((a, b) => a - b);
+        // First try a horizontal clearance at the offending stem, on the original row.
+        for (const cut of cuts) {
+            if ((trimmed || cut > 0) && free(slices(0, cut), false, false)) {
+                return { dy: 0, tipX: closedLeft ? left + cut : right - cut, openX: closedLeft ? right : left };
+            }
+        }
         for (const [overCurves, overStems] of [[false, false], [true, false], [true, true]]) {
-            const steps: number = Math.round((overCurves && !overStems ? c.WedgeMaxMoveOverCurve : c.WedgeMaxMove) / c.Step);
+            // A stem-only collision must not introduce a new crossing as a fallback.
+            if (!beamHit && overCurves) { break; }
+            const steps: number = Math.round((beamHit ? c.WedgeMaxMoveOverCurve : c.WedgeMaxMove) / c.Step);
             for (let k: number = 1; k <= steps; k++) {
                 for (const dy of [k * c.Step, -k * c.Step]) {
                     for (const cut of cuts) {

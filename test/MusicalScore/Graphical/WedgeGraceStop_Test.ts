@@ -100,6 +100,32 @@ describe("Wedges meeting at a note with grace notes", () => {
         return entry.PositionAndShape.RelativePosition.x + m.PositionAndShape.RelativePosition.x;
     }
 
+    it("anchors a stop inside a group starting before its first grace", async () => {
+        const osmd: OpenSheetMusicDisplay = await render(1400, `<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+  <part id="P1"><measure number="1">
+    <attributes><divisions>4</divisions><time><beats>2</beats><beat-type>4</beat-type></time></attributes>
+    <direction placement="below"><direction-type><wedge type="crescendo"/></direction-type></direction>
+    <direction placement="below"><direction-type><dynamics><f/></dynamics></direction-type></direction>
+    <note><grace/><pitch><step>C</step><octave>4</octave></pitch><voice>1</voice><type>16th</type></note>
+    <note><grace/><pitch><step>D</step><octave>4</octave></pitch><voice>1</voice><type>16th</type></note>
+    <note><grace/><pitch><step>E</step><octave>4</octave></pitch><voice>1</voice><type>16th</type></note>
+    <note><grace/><pitch><step>E</step><octave>4</octave></pitch><voice>1</voice><type>16th</type></note>
+    <note><grace/><pitch><step>E</step><octave>4</octave></pitch><voice>1</voice><type>16th</type></note>
+    <note><grace/><pitch><step>E</step><octave>4</octave></pitch><voice>1</voice><type>16th</type></note>
+    <note><grace/><pitch><step>E</step><octave>4</octave></pitch><voice>1</voice><type>16th</type></note>
+    <direction placement="below"><direction-type><wedge type="stop"/></direction-type></direction>
+    <note><grace/><pitch><step>E</step><octave>4</octave></pitch><voice>1</voice><type>16th</type></note>
+    <note><pitch><step>F</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+    <note><rest/><duration>4</duration><voice>1</voice><type>quarter</type></note>
+  </measure></part>
+</score-partwise>`);
+        const hairpin = wedge(osmd, 1, ContDynamicEnum.crescendo);
+        expect(right(hairpin) - left(hairpin)).to.be.greaterThan(3.5);
+        expect(right(hairpin)).to.be.lessThan(entryX(osmd, 1, 0));
+        expect(hairpin.ContinuousDynamic.GraceNotesBeforeStop).to.equal(7);
+    });
+
     it("ends a single-note crescendo over a grace group before the main note's fz", async () => {
         const osmd: OpenSheetMusicDisplay = await render(1400, `<score-partwise version="4.0">
   <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>

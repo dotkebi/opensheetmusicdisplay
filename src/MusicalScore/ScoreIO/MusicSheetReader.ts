@@ -833,6 +833,13 @@ export class MusicSheetReader /*implements IMusicSheetReader*/ {
      * @param filePath
      */
     private pushSheetLabels(root: IXmlElement, filePath: string): void {
+        const fields = root.element("identification")?.element("miscellaneous")?.elements("miscellaneous-field") ?? [];
+        for (const field of fields) {
+            if (field.attribute("name")?.value !== "opusis:courtesy-breaks") { continue; }
+            for (const token of (field.value ?? "").trim().split(/\s+/)) {
+                if (/^[1-9]\d*$/.test(token)) { this.musicSheet.courtesyBreaks.add(Number(token)); }
+            }
+        }
         this.readComposer(root);
         this.readTitle(root);
         // Opusis: <identification><rights> is read only with EngravingRules.ReadIdentificationRights (default false). It holds the
