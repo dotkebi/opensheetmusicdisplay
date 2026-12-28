@@ -26,6 +26,8 @@ export interface TupletNumberMove {
  * - One number for two voices with the same tuplet (the other voice's has show-number="none") is between their noteheads.
  * - The number of two notes on one line or space with different accidentals (no head in the middle) keeps clear of the second
  *   note's accidental, and is under (over) a slur ending with them.
+ * - The number on the noteheads' side of a voice under (over) another one with a numbered tuplet of its own at the same time
+ *   is between the noteheads of the two, too.
  * - The numbers of tuplets in a tuplet without a number, all under one beam, follow the beam's slope.
  * Same rules as osmd-dart (tuplet_number_placement.dart).
  */
@@ -100,6 +102,87 @@ export class TupletNumberPlacement {
         const dy: number = (edge + peerEdge - ink.top - ink.bottom) / 2;
         const pad: number = 0.1 * space;
         return { clear: { height: height + 2 * pad, width: ink.right - ink.left + 2 * pad, x: ink.left - pad, y: ink.top + dy - pad }, dx: 0, dy };
+    }
+
+    /** Free space (staff spaces) between a number between two voices and the noteheads and accidentals of its own. */
+    private static readonly BetweenVoicesGap: number = 0.25;
+
+    /** Whether the number is on the noteheads' side of all notes, rests apart. */
+    public static isOnHeadSideOfNotes(vftuplet: any): boolean {
+        const notes: any[] = vftuplet.notes.filter((note: any) => !note.isRest());
+        return notes.length > 1 && notes.every((note: any) => note.getStemDirection() === -vftuplet.location);
+    }
+
+    /** The boxes of the note's heads and accidentals. */
+    private static noteInk(note: any): NumberInk[] {
+        const space: number = note.getStave().getSpacingBetweenLines();
+        const left: number = note.getAbsoluteX() + note.getXShift();
+        const ys: number[] = note.getYs();
+        const inks: NumberInk[] = ys.map(y => ({ bottom: y + space / 2, left, right: left + note.getGlyphWidth(), top: y - space / 2 }));
+        for (const modifier of note.getModifiers()) {
+            if (modifier.getCategory() === "accidentals") {
+                const x: number = note.getModifierStartXY(VF.Modifier.Position.LEFT, modifier.getIndex()).x + modifier.getXShift();
+                const y: number = ys[modifier.getIndex()];
+                const flat: boolean = modifier.type.startsWith("b");
+                inks.push({ bottom: y + (flat ? 0.7 : 1.4) * space, left: x - modifier.getWidth(), right: x, top: y - (flat ? 1.8 : 1.4) * space });
+            }
+        }
+        return inks;
+    }
+
+    /**
+     * The move of a number on its noteheads' side towards another voice with a numbered tuplet of its own at the same time:
+     * by its own noteheads, between those of the two voices, as printed. Outside the other voice's noteheads it went into
+     * that voice's beam or number (Vieuxtemps, Élégie Op.30, piano m82, m83, m85, m86: sextuplets of both hands' voices, the
+     * two 6 over each other). Of a tuplet crossing the staves it is by the notes on the staff on its outer side. Where an
+     * accidental takes the room, the number goes over (under) the notehead beside it. undefined without room.
+     * @param others The other voices' notes.
+     */
+    public static betweenVoicesMove(vftuplet: any, others: any[], ink: NumberInk): TupletNumberMove {
+        const above: boolean = vftuplet.location === VF.Tuplet.LOCATION_TOP;
+        const outward: number = above ? -1 : 1;
+        const notes: any[] = vftuplet.notes.filter((note: any) => !note.isRest());
+        const headCentre: (note: any) => number = note => note.getAbsoluteX() + note.getXShift() + note.getGlyphWidth() / 2;
+        const space: number = notes[0].getStave().getSpacingBetweenLines();
+        const height: number = ink.bottom - ink.top;
+        const centre: number = (ink.left + ink.right) / 2;
+        const half: number = (ink.right - ink.left) / 2;
+        // the notes left and right of the number, and those of them on the outermost staff
+        const outerY: (note: any) => number = note => (above ? Math.min(...note.getYs()) : Math.max(...note.getYs()));
+        const after: number = notes.findIndex(note => headCentre(note) > centre);
+        const beside: any[] = notes.slice(Math.max(0, (after < 0 ? notes.length : after) - 1), after < 0 ? undefined : after + 1);
+        const innermost: number = Math.min(...beside.map(note => outerY(note) * outward));
+        const near: any[] = beside.filter(note => outerY(note) * outward < innermost + 5 * space); // (not of the other staff)
+        const reach: number = Math.max(...near.map(note => (outerY(note) * outward) + space / 2));
+        let best: { room: number, x: number, y: number } = undefined;
+        // the stems from the other staff to the tuplet's beam pass the number's place
+        const stems: number[] = notes.filter(note => !near.includes(note) && outerY(note) * outward > innermost + 5 * space)
+            .map(note => note.getStemX());
+        const clearOfStems: (x: number) => boolean = x => stems.every(stem => Math.abs(stem - x) > half + 0.2 * space);
+        const places: number[] = [centre, ...near.map(headCentre), ...stems.map(stem => stem + half + 0.3 * space)]
+            .filter((x, i) => clearOfStems(x) && (i <= near.length || Math.abs(x - centre) < 2 * space));
+        for (const x of places.length > 0 ? places : [centre]) {
+            const at: (box: NumberInk) => boolean = box => box.right > x - half - 0.1 * space && box.left < x + half + 0.1 * space;
+            const own: number = Math.max(reach, ...near.flatMap(note => this.noteInk(note)).filter(at)
+                .map(box => (above ? box.top : box.bottom) * outward));
+            const other: number = Math.min(...others.flatMap(note => this.noteInk(note)).filter(at)
+                .map(box => (above ? box.bottom : box.top) * outward).filter(y => y > reach));
+            const room: number = other - own;
+            const gap: number = this.BetweenVoicesGap * space;
+            if (!best || room > best.room) {
+                best = { room, x, y: outward * (room > height + 2 * gap ? own + gap + height / 2 : own + room / 2) };
+            }
+            if (room > height + gap) {
+                break;
+            }
+        }
+        if (best.room < height * 0.9) {
+            return undefined;
+        }
+        const dx: number = best.x - centre;
+        const dy: number = best.y - (ink.top + ink.bottom) / 2;
+        const pad: number = 0.05 * space;
+        return { clear: { height: height + 2 * pad, width: 2 * (half + pad), x: ink.left + dx - pad, y: ink.top + dy - pad }, dx, dy };
     }
 
     /** Whether the tuplet is two notes on one line or space with different accidentals. */

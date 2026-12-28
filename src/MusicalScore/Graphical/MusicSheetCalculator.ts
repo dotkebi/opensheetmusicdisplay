@@ -2059,6 +2059,13 @@ export abstract class MusicSheetCalculator {
     private keepWordsBeforeStrongBarline(measure: GraphicalMeasure, staffLine: StaffLine, x: number, timestamp: Fraction,
                                          text: string, fontStyle: FontStyles, placement: PlacementEnum, fontHeight: number): number {
         const measureX: number = measure.PositionAndShape.RelativePosition.x;
+        if (!timestamp.lt(measure.parentSourceMeasure.Duration) && !/[\p{L}\p{N}]/u.test(text)) {
+            // a sign without words at the end of the measure marks its barline, before which it is printed (Vieuxtemps, Elegie Op.30,
+            //   piano m110, m113: the "(†)" around the three measures a violinist leaves out stood in m111 and m114)
+            const barline: SystemLinesEnum = MusicSheetCalculator.endingBarline(measure.parentSourceMeasure);
+            return measureX + measure.PositionAndShape.Size.width - this.wordsLabelExtent(text, fontStyle, placement, fontHeight)[1] -
+                (MusicSheetCalculator.isStrongBarline(barline) ? MusicSheetCalculator.wordsBarlineMargin(barline) : 0.5);
+        }
         // (the room after a time signature ends to the right of the first note's left edge: words there start at the note, not
         //   after it, as if at the next one; Rachmaninoff, Cello Sonata Op.19 II m1, m69: the pizz. over the first eighth)
         const firstNote: GraphicalStaffEntry = measure.staffEntries.find(
@@ -2393,6 +2400,9 @@ export abstract class MusicSheetCalculator {
             const ownMeasureStart: number = ownMeasure.PositionAndShape.RelativePosition.x + ownMeasure.beginInstructionsWidth;
             relative.x = Math.max(relative.x, ownMeasureStart - inRow.rowLeft) + this.wordsRowPlacement(inRow.entry, placement).offset;
         }
+        if (!inRow && entries.length === 1 && (entries[0].expression as UnknownExpression)?.halignXml === "left") {
+            relative.x += MusicSheetCalculator.wordsRelativeX(entries[0]) / 10;
+        }
         const bracketBeforeNote: GraphicalLabel = inRow ? undefined : this.placeOpeningBracketBeforeNote(measures[staffIndex], staffLine,
                                                                                     multiExpression.Timestamp, combinedExprString,
                                                                                     fontStyle, fontHeight);
@@ -2596,7 +2606,11 @@ export abstract class MusicSheetCalculator {
         const followingWedges: GraphicalContinuousDynamicExpression[] = this.wedgesStartingAfter(staffLine, dynamic, placement);
         // The wedges that end at the dynamic end before the words that go left of it: "< poco f" (Brahms, Sonata Op.120 No.2 I
         //   piano m87). The words lay on the wedge, or went under the dynamic. Same as osmd-dart.
-        const precedingWedges: GraphicalContinuousDynamicExpression[] = MusicSheetCalculator.wordsQualifyFollowingDynamic(text) ?
+        const entries = multiExpression.EntriesList;
+        const postposed = entries.some(e => e.expression instanceof UnknownExpression &&
+            e.expression.halignXml === "left" && e.expression.relativeXXml > 0 && e.label?.trim() === text);
+        const beforeDynamic = MusicSheetCalculator.wordsQualifyFollowingDynamic(text) && !postposed;
+        const precedingWedges: GraphicalContinuousDynamicExpression[] = beforeDynamic ?
             this.wedgesEndingAt(staffLine, dynamic, placement) : [];
         // The words after the dynamic at gap (units) right of its box, or undefined if they don't fit there.
         // pushVerbal: a verbal dynamic after the dynamic that is in the way ("cresc.") makes room, moved right of it
@@ -2610,7 +2624,7 @@ export abstract class MusicSheetCalculator {
             // the boxes touch: their margins leave about a word space between the texts
             let wordsLeft: number = dynamicRight + gap;
             let dynamicShift: number = 0;
-            if (MusicSheetCalculator.wordsQualifyFollowingDynamic(text)) {
+            if (beforeDynamic) {
                 wordsLeft = dynamicLeft - width;
                 const firstNoteX: number = from === "firstNote" ? this.firstNoteX(measure) :
                     from === "measure" ? measure.PositionAndShape.RelativePosition.x + measure.beginInstructionsWidth : -Infinity;
@@ -2695,7 +2709,7 @@ export abstract class MusicSheetCalculator {
         // Qualifying words that can't start at the first note, the dynamic moved after them (the wedge from the dynamic on would
         //   get too short: Schubert/Reger, Gretchen am Spinnrade m8, m37 "mezzo f" and a diminuendo), start at the start of the
         //   measure's content, the dynamic moved less, or else go left of the dynamic at its note, where they are clear of the rest.
-        const qualifying: boolean = MusicSheetCalculator.wordsQualifyFollowingDynamic(text);
+        const qualifying: boolean = beforeDynamic;
         // Else a "cresc." after the dynamic makes room for them: under the dynamic "più" read as "f più cresc." (Massenet,
         //   Méditation de Thaïs, violin m14).
         const placed: ReturnType<typeof fit> = fit(reach) ?? (reach > 0 ? fit(0) : undefined) ??
@@ -3133,6 +3147,25 @@ export abstract class MusicSheetCalculator {
                 let endX: number = lastMeasure.PositionAndShape.RelativePosition.x + lastMeasure.PositionAndShape.Size.width - distance;
                 if (i === staffLines.length - 1) {
                     endX = Math.min(endX, this.expressionDashesEndX(expression, line, pending.staffIndex) - distance);
+                }
+                // from the time of its start on, if that is after the text (AbstractExpression.DashesStartMeasure), but with room
+                //   for two dashes. Same as osmd-dart.
+                const startLine: StaffLine = expression.DashesStartMeasure ? this.graphicalMusicSheet
+                    .MeasureList[sourceMeasures.indexOf(expression.DashesStartMeasure)]?.[pending.staffIndex]?.ParentStaffLine : undefined;
+                if (startLine && staffLines.indexOf(startLine) > i) {
+                    continue;
+                }
+                // A continuation at the next barline on this same line still begins at the word.
+                if (startLine === line && !(i === 0 && expression.DashesStartInLaterMeasure &&
+                    expression.DashesStartTimestamp.RealValue === 0)) {
+                    const startMeasureIndex: number = sourceMeasures.indexOf(expression.DashesStartMeasure);
+                    // (from the barline before its measure on, if from the measure's start)
+                    const timeX: number = expression.DashesStartTimestamp.RealValue > 0 ? this.getRelativePositionInStaffLineFromTimestamp(
+                        Fraction.plus(expression.DashesStartMeasure.AbsoluteTimestamp, expression.DashesStartTimestamp),
+                        pending.staffIndex, line, line.isPartOfMultiStaffInstrument()).x :
+                        this.graphicalMusicSheet.MeasureList[startMeasureIndex][pending.staffIndex].PositionAndShape.RelativePosition.x + distance;
+                    startX = Math.max(startX, Math.min(
+                        timeX, endX - 2 * this.rules.ExpressionDashesDashLength - this.rules.ExpressionDashesDashGap));
                 }
                 if (endX - startX < this.rules.ExpressionDashesDashLength) {
                     continue;
@@ -6648,6 +6681,17 @@ export abstract class MusicSheetCalculator {
             title.SVGClass = "osmd-title";
             this.graphicalMusicSheet.Title = title;
             title.setLabelPositionAndShapeBorders();
+            const lines = title.TextLines.length;
+            if (lines > 2 && this.rules.TitleTopDistance > 0) {
+                // Keep the third and subsequent lines inside the first-page title area,
+                // leaving space for the dedication or part name below.
+                const available = this.rules.TitleTopDistance + this.rules.SheetTitleHeight + this.rules.TitleBottomDistance;
+                const height = Math.min(this.rules.SheetTitleHeight, (available - 0.75) / lines);
+                if (height > 0 && height < title.Label.fontHeight) {
+                    title.Label.fontHeight = height;
+                    title.setLabelPositionAndShapeBorders();
+                }
+            }
         } else if (!this.rules.RenderTitle) {
             this.graphicalMusicSheet.Title = undefined; // clear label if rendering it was disabled after last render
         }
@@ -6990,6 +7034,10 @@ export abstract class MusicSheetCalculator {
             }
             //relative.x = firstStaffLine.PositionAndShape.RelativePosition.x + firstStaffLine.PositionAndShape.Size.width / 2; // half of first staffline width
             relative.y = this.rules.TitleTopDistance + this.rules.SheetTitleHeight;
+            // CenterBottom anchors the entire label, not its first line.
+            if (title.TextLines?.length > 1) {
+                relative.y = Math.max(relative.y, -title.PositionAndShape.BorderTop + 1.25);
+            }
             title.PositionAndShape.RelativePosition = relative;
             page.Labels.push(title);
         }
@@ -7183,6 +7231,11 @@ export abstract class MusicSheetCalculator {
     private subtitleRelativeY(subtitle: GraphicalLabel): number {
         let y: number = this.rules.TitleTopDistance + this.rules.SheetTitleHeight +
             this.rules.SheetMinimumDistanceBetweenTitleAndSubtitle;
+        const title: GraphicalLabel = this.graphicalMusicSheet.Title;
+        if (title?.TextLines?.length > 1) {
+            // The next label must clear the last title line, including descenders.
+            y = Math.max(y, -title.PositionAndShape.BorderTop + 2.75);
+        }
         const lines: number = subtitle.TextLines?.length;
         if (lines > 1) {
             y += subtitle.PositionAndShape.BorderBottom * (lines - 1) / lines;

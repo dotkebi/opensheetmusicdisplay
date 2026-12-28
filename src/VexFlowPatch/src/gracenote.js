@@ -51,6 +51,19 @@ export class GraceNote extends StaveNote {
 
   draw() {
     super.draw();
+     if (this.editorialBracket && this.getYs().length) {
+        const sign = this.editorialBracket === 1 ? -1 : 1;
+        const x = (sign < 0 ? this.getNoteHeadBeginX() : this.getNoteHeadEndX()) + sign;
+        const y = this.getYs()[0];
+        const ctx = this.context;
+        ctx.save();
+        ctx.setLineWidth(1);
+        ctx.beginPath();
+        ctx.moveTo(x, y - 7);
+        ctx.bezierCurveTo(x + 4 * sign, y - 4, x + 4 * sign, y + 4, x, y + 7);
+        ctx.stroke();
+        ctx.restore();
+      }
     this.setRendered();
   }
 

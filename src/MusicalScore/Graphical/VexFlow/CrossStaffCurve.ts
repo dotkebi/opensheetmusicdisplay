@@ -19,6 +19,7 @@ import { VexFlowMeasure } from "./VexFlowMeasure";
 /** A note of a [[CrossStaffCurve]]: its notehead box and stem, in units. */
 export interface CrossStaffCurveNote {
     headLeft: number;
+    accidentals?: {left: number, right: number, top: number, bottom: number}[];
     headRight: number;
     /** the notehead's centre line */
     headY: number;
@@ -78,6 +79,10 @@ export class CrossStaffCurveDrawGeometry implements CrossStaffCurveGeometry {
         const u: number = this.unitInPixels;
         const result: CrossStaffCurveNote = {
             headLeft: vfNote.getNoteHeadBeginX() / u,
+            accidentals: (VF.GraceNoteGroup as any).accidentalInk(vfNote, index).map((box: any) => ({
+                left: box.getX() / u, right: (box.getX() + box.getW()) / u,
+                top: box.getY() / u, bottom: (box.getY() + box.getH()) / u,
+            })),
             headRight: vfNote.getNoteHeadEndX() / u,
             headY: ys[Math.min(Math.max(index, 0), ys.length - 1)] / u,
             stem: 0, stemX: 0, stemTip: 0, beamCount: 0,
@@ -1206,6 +1211,10 @@ export class CrossStaffCurve {
     private static noteObstacles(note: CrossStaffCurveNote, below: boolean): PointF2D[] {
         const y: number = below ? headBottom(note) : headTop(note);
         const result: PointF2D[] = [new PointF2D(note.headLeft, y), new PointF2D(note.headRight, y)];
+        for (const acc of note.accidentals ?? []) {
+            const far: number = below ? acc.bottom : acc.top;
+            result.push(new PointF2D(acc.left, far), new PointF2D(acc.right, far));
+        }
         if (note.stem === (below ? -1 : 1)) {
             result.push(new PointF2D(note.stemX, note.stemTip));
         }

@@ -2126,6 +2126,19 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
                     start.x = tipFirst ? ends.tipX : ends.openX;
                     end.x = tipFirst ? ends.openX : ends.tipX;
                 }
+                const mask: number = graphicalExpression.ContinuousDynamic.wedgeBracket;
+                if (mask && line === graphicalExpression.Lines[0] && graphicalExpression.Lines.length === 2) {
+                    const other: typeof line = graphicalExpression.Lines[1];
+                    const mid: number = start.y + (other.Start.y - line.Start.y) / 2;
+                    for (const sign of [-1, 1]) {
+                        if (!(mask & (sign < 0 ? 1 : 2))) { continue; }
+                        const x: number = sign < 0 ? Math.min(start.x, end.x) : Math.max(start.x, end.x);
+                        const at: (v: number) => PointF2D = v => new PointF2D(x + sign * (0.64 - 0.37 * v * v), mid + v);
+                        for (let i: number = -4; i < 4; i++) {
+                            this.drawLine(at(i / 4), at((i + 1) / 4), line.colorHex ?? "#000000", 0.12);
+                        }
+                    }
+                }
                 line.SVGElement = this.drawLine(start, end, line.colorHex ?? "#000000", line.Width);
                 // the null check for colorHex is not strictly necessary anymore, but the previous default color was red.
                 this.addSVGClass(line.SVGElement, "osmd-wedge");

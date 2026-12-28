@@ -97,6 +97,10 @@ export class GraceNoteGroup extends Modifier {
     // vexflowpatch: direction of the slur to the main note, set externally from the XML placement
     //   (otherwise the slur follows the stem direction of the first grace note)
     this.slur_direction = undefined;
+    // vexflowpatch: the index of the grace note the slur to the main note starts at, set externally from the XML. The arc
+    //   always started at the first one, over a long run too of which only the last note is slurred to the main note
+    //   (Vieuxtemps, Élégie Op.30, viola part m49: the 27th grace note, F5, to G5). As osmd-dart slurNote.
+    this.slur_grace_index = 0;
     // vexflowpatch: a second slur to the main note on the other side, set externally from the XML: the index of its grace
     //   note and its direction (as slur_direction), e.g. { grace_index: 0, direction: VF.StaveNote.STEM_DOWN }.
     //   Drawn as second_slur, see drawSecondSlur().
@@ -163,6 +167,10 @@ export class GraceNoteGroup extends Modifier {
   getGraceNotes() {
     return this.grace_notes;
   }
+  /** vexflowpatch: the grace note the slur to the main note starts at (slur_grace_index). */
+  getSlurNote() {
+    return this.grace_notes[this.slur_grace_index] || this.grace_notes[0];
+  }
   /**
    * vexflowpatch: the index of the note's key whose head is outermost on `direction`'s side (1 below, -1 above): the
    * bottom head below, the top head above. Same as osmd-dart VexFlowGraceNoteGroup.outerKeyIndex.
@@ -212,11 +220,12 @@ export class GraceNoteGroup extends Modifier {
    * vexflowpatch: how far (px) both control points of the arc from (first_x, first_y) to (last_x, last_y) (its ends,
    * y shift included) on `direction`'s side (1 below, -1 above) must move out beyond `inner_cp` for the inner edge to
    * pass every ink box's end on that side by GraceNoteGroup.ACCIDENTAL_CLEARANCE where the box lies between the ends;
-   * 0 when the arc clears them or would need more than 2 x GraceNoteGroup.MAX_ACCIDENTAL_LIFT spaces. The control points lie halfway
+   * 0 when the arc clears them or would need more than 2 x `max_lift` spaces. The control points lie halfway
    * between the ends, so x runs linearly with t and the inner edge lies 2·t·(1−t)·cp off the line between the ends.
    * Same as osmd-dart VexFlowGraceNoteGroup.arcLiftOverAccidentals.
    */
-  static arcLiftOverAccidentals(first_x, first_y, last_x, last_y, direction, inner_cp, inks, spacing) {
+  static arcLiftOverAccidentals(first_x, first_y, last_x, last_y, direction, inner_cp, inks, spacing,
+    max_lift = GraceNoteGroup.MAX_ACCIDENTAL_LIFT) {
     if (inks.length === 0 || last_x === first_x) return 0;
     let need = 0;
     for (const ink of inks) {
@@ -230,7 +239,7 @@ export class GraceNoteGroup extends Modifier {
         if (cp - inner_cp > need) need = cp - inner_cp;
       }
     }
-    return need > 2 * GraceNoteGroup.MAX_ACCIDENTAL_LIFT * spacing ? 0 : need;
+    return need > 2 * max_lift * spacing ? 0 : need;
   }
 
   /**
@@ -311,22 +320,23 @@ export class GraceNoteGroup extends Modifier {
       //   top one for an arc above (VexFlow took the first key, the bottom one, and an arc above ran from the bottom
       //   heads up through the chords and the main note's accidental: Tchaikovsky, Violin Concerto Op.35 I m211
       //   cadenza, the grace chord F4 D5 slurred above to F5 D6 with the natural on F5)
-      const direction = this.slur_direction || this.grace_notes[0].getStemDirection();
+      const slur_note = this.getSlurNote();
+      const direction = this.slur_direction || slur_note.getStemDirection();
       const tie_notes = {
-        last_note: this.grace_notes[0],
+        last_note: slur_note,
         first_note: note,
         first_indices: [is_stavenote ? GraceNoteGroup.outerKeyIndex(note, direction) : 0],
-        last_indices: [is_stavenote ? GraceNoteGroup.outerKeyIndex(this.grace_notes[0], direction) : 0],
+        last_indices: [is_stavenote ? GraceNoteGroup.outerKeyIndex(slur_note, direction) : 0],
       };
       // vexflowpatch: the arc arches out past the main note's accidentals, of each key of a chord (GraceArc)
       this.slur = is_stavenote
-        ? new GraceArc(tie_notes, this, note.keys.flatMap((key, index) => GraceNoteGroup.accidentalInk(note, index))
-          .concat(this.stemEndInks(direction)))
+        ? new GraceArc(tie_notes, this, note.keys.flatMap((key, index) => GraceNoteGroup.accidentalInk(note, index)),
+        this.stemEndInks(direction))
         : new TieClass(tie_notes);
       if (is_stavenote && this.arcFromStemEnd(direction)) {
         this.slur.grace_end = {
-          x: this.grace_notes[0].getStemX(),
-          y: this.grace_notes[0].getStemExtents().topY + direction * GraceNoteGroup.STEM_END_GAP -
+          x: slur_note.getStemX(),
+          y: slur_note.getStemExtents().topY + direction * GraceNoteGroup.STEM_END_GAP -
             direction * this.render_options.slur_y_shift,
         };
         this.slur.end_on_head = true; // not past it, where another slur starts from the main note
@@ -345,7 +355,7 @@ export class GraceNoteGroup extends Modifier {
   }
 
   /**
-   * vexflowpatch: whether the arc on `direction`'s side (1 below, -1 above) starts at the end of the first grace note's stem:
+   * vexflowpatch: whether the arc on `direction`'s side (1 below, -1 above) starts at the end of its grace note's stem:
    * where the stems of beamed grace notes stand on that side, as printed. From the notehead it ran through their stems and
    * beams (Brahms, Viola Sonata Op.120 No.2 I, viola part m18 and m63: two sixteenths, stems up, slurred above to the main
    * note). Only where the main note's stem stands on the other side: with every stem on the arc's side the arc keeps running
@@ -359,9 +369,9 @@ export class GraceNoteGroup extends Modifier {
       this.grace_notes.every(n => n.beam && n.hasStem() && n.getStemDirection() === -direction);
   }
 
-  /** vexflowpatch: the ends of the later grace notes' stems, for an arc from the first one's stem end (arcFromStemEnd()). */
+  /** vexflowpatch: the ends of the stems after the slur's grace note, for an arc from its stem end (arcFromStemEnd()). */
   stemEndInks(direction) {
-    return !this.arcFromStemEnd(direction) ? [] : this.grace_notes.slice(1).map(n =>
+    return !this.arcFromStemEnd(direction) ? [] : this.grace_notes.slice(this.slur_grace_index + 1).map(n =>
       new BoundingBox(n.getStemX() - 1, n.getStemExtents().topY, 1, 0));
   }
 
@@ -414,6 +424,13 @@ GraceNoteGroup.ACCIDENTAL_CLEARANCE = 0.2;
  * G♯5; 12-04). As in osmd-dart.
  */
 GraceNoteGroup.MAX_ACCIDENTAL_LIFT = 1.3;
+/**
+ * vexflowpatch: as MAX_ACCIDENTAL_LIFT, over the ends of the grace notes' stems, for an arc that starts at a stem's end
+ * (arcFromStemEnd): their beam stands on the arc's side, and an arc that kept its shape ran through it. A run up to the
+ * main note needs more than an accidental does (Vieuxtemps, Élégie Op.30, viola part m21, m34 and m77: 1.5; its print arches
+ * the slur over the beam). As in osmd-dart.
+ */
+GraceNoteGroup.MAX_STEM_END_LIFT = 2.5;
 /** vexflowpatch: where on the main note's notehead (from its left, in its widths) an arc that ran into it ends instead
  * (GraceNoteGroup.arcRunsIntoHead). As in osmd-dart. */
 GraceNoteGroup.PULLED_END_AT = 0.3;
@@ -429,10 +446,11 @@ GraceNoteGroup.STEM_END_GAP = 2;
  * keeps its shape. Same as osmd-dart _GraceArc.
  */
 class GraceArc extends StaveTie {
-  constructor(notes, group, inks) {
+  constructor(notes, group, inks, stem_inks = []) {
     super(notes);
     this.group = group;
     this.inks = inks;
+    this.stem_inks = stem_inks; // the ends of the grace notes' stems (stemEndInks())
     this.grace_end = undefined; // where the arc ends at the grace note, instead of at its notehead ({x, y})
     this.end_on_head = false; // whether it always ends on the main note's notehead, not after it
   }
@@ -448,6 +466,7 @@ class GraceArc extends StaveTie {
       params = { ...params, last_x_px: this.grace_end.x, last_ys: params.last_ys.map(() => y) };
     }
     this.group.arcEndPulled = false;
+    this.group.arc = undefined;
     const main = this.first_note;
     if (!this.render_options.curve_by_length || this.first_indices.length !== 1 || !main || !main.note_heads) {
       super.renderTie(params);
@@ -486,21 +505,46 @@ class GraceArc extends StaveTie {
     }
   }
 
+  /** The arc's outer edge with `lift`, for VexFlowMusicSheetCalculator.fermataMoveBeyondTies(): its width and y(t), at t from
+   *  its grace note (0) to the main note (1), in staff spaces, y from the staff's top line down. */
+  setArc(params, lift) {
+    const stave = this.first_note.getStave();
+    if (!stave) return;
+    const spacing = stave.getSpacingBetweenLines();
+    const y_shift = this.render_options.y_shift * params.direction;
+    const start_x = params.last_x_px + this.render_options.last_x_shift;
+    const start_y = params.last_ys[this.last_indices[0]] + y_shift;
+    const end_y = params.first_ys[this.first_indices[0]] + y_shift;
+    const outer = StaveTie.curveControlPoints(Math.abs(params.last_x_px - params.first_x_px))[1] + lift;
+    const top_line = stave.getYForLine(0);
+    this.group.arc = {
+      direction: params.direction,
+      width: (params.first_x_px + this.render_options.first_x_shift - start_x) / spacing,
+      y: t => (start_y * (1 - t) + end_y * t + 2 * t * (1 - t) * outer * params.direction - top_line) / spacing,
+    };
+  }
+
   curveLift(params, cp1) {
     this.group.arcLift = 0;
-    if (this.inks.length === 0 || !this.render_options.curve_by_length || this.first_indices.length !== 1) return 0;
+    if (!this.render_options.curve_by_length || this.first_indices.length !== 1 || !this.first_note) return 0;
+    this.setArc(params, 0);
+    if (this.inks.length + this.stem_inks.length === 0) return 0;
     const y_shift = this.render_options.y_shift * params.direction;
     const stave = (this.first_note || this.last_note).getStave();
-    const lift = GraceNoteGroup.arcLiftOverAccidentals(
+    const liftOver = (inks, max_lift) => GraceNoteGroup.arcLiftOverAccidentals(
       params.first_x_px + this.render_options.first_x_shift,
       params.first_ys[this.first_indices[0]] + y_shift,
       params.last_x_px + this.render_options.last_x_shift,
       params.last_ys[this.last_indices[0]] + y_shift,
       params.direction,
       cp1,
-      this.inks,
-      stave ? stave.getSpacingBetweenLines() : 10);
+      inks,
+      stave ? stave.getSpacingBetweenLines() : 10,
+      max_lift);
+    const lift = Math.max(liftOver(this.inks, GraceNoteGroup.MAX_ACCIDENTAL_LIFT),
+      liftOver(this.stem_inks, GraceNoteGroup.MAX_STEM_END_LIFT));
     this.group.arcLift = lift;
+    this.setArc(params, lift); // (drawn with the last call's, from renderTie())
     return lift;
   }
 }

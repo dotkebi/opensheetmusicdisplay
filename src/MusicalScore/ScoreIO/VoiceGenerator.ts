@@ -205,6 +205,10 @@ export class VoiceGenerator {
         : this.addSingleNote(noteNode, noteDuration, noteTypeXml, typeDuration, normalNotes, chord, octavePlusOne,
                              printObject, isCueNote, isGraceNote, stemDirectionXml, tremoloInfo, stemColorXml, noteheadColorXml);
       this.currentNote.DotsXml = dotsXml;
+      const steal: number = Number(noteNode.element("grace")?.attribute("steal-time-previous")?.value);
+      if (steal > 0 && steal < 100) {
+        this.currentVoiceEntry.stealPreviousPercent = steal;
+      }
       // read lyrics
       const lyricElements: IXmlElement[] = noteNode.elements("lyric");
       if (this.lyricsReader !== undefined && lyricElements.length > 0) {
@@ -517,6 +521,12 @@ export class VoiceGenerator {
     if (ornaNode) {
       // the editorial level of the <notations>, e.g. <level bracket="yes"/> for "[tr]": the ornament is drawn enclosed
       this.articulationReader.addOrnament(ornaNode, currentVoiceEntry, notationNode.element("level"));
+      const trill: IXmlElement = ornaNode.element("trill-mark");
+      const sign = currentVoiceEntry.OrnamentContainer;
+      if (trill && sign) {
+        const own = trill.attribute("placement")?.value === "below" ? sign.OtherSide ?? sign : sign;
+        (currentVoiceEntry.writtenTrills ??= new Map()).set(currentNote, own);
+      }
       // const tremoloNode: IXmlElement = ornaNode.element("tremolo");
       // tremolo should be and is added per note, not per VoiceEntry. see addSingleNote()
     }

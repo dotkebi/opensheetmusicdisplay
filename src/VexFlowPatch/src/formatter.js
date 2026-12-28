@@ -578,18 +578,25 @@ export class Formatter {
 
   // VexFlowPatch: the notes of a voice with a room asked for after them (note.osmdRoomAfter, px from the note's x to the ink of
   //   the next note of its voice: the wavy line of a trill), as the contexts `a` and `b` of the two and the distance they need.
+  //   After the last note of a voice, `b` is contexts.length: the end of the justify width (note.osmdRoomAtEnd). A note moved
+  //   aside from another voice's needs its shift too (Hoffmeister, Viola Concerto in D I m214: A sharp 4 beside A4).
   roomsAfterNotes(contexts) {
     const rooms = [];
     this.voices.forEach(voice => {
       const notes = voice.getTickables();
       notes.forEach((note, i) => {
         const next = notes[i + 1];
-        if (!note.osmdRoomAfter || !next) return;
+        if (!note.osmdRoomAfter) return;
         const a = contexts.indexOf(note.getTickContext());
+        const shift = Math.max(0, note.x_shift || 0);
+        if (!next) {
+          if (a >= 0) rooms.push({ a, b: contexts.length, room: (note.osmdRoomAtEnd || 0) + shift });
+          return;
+        }
         const b = contexts.indexOf(next.getTickContext());
         if (a < 0 || b <= a) return;
         const metrics = next.getMetrics();
-        rooms.push({ a, b, room: note.osmdRoomAfter + metrics.modLeftPx + metrics.extraLeftPx });
+        rooms.push({ a, b, room: note.osmdRoomAfter + shift + metrics.modLeftPx + metrics.extraLeftPx });
       });
     });
     return rooms;
@@ -605,7 +612,9 @@ export class Formatter {
     const remaining = justifyWidth - widths.reduce((sum, width) => sum + width, 0);
     const perTick = remaining / ((this.totalTicks.value() || 1) * resolutionMultiplier);
     return this.roomsAfterNotes(contexts).reduce((shortage, { a, b, room }) => {
-      let distance = (list[b] - list[a]) * perTick - contexts[a].getMetrics().extraLeftPx + contexts[b].getMetrics().extraLeftPx;
+      const endTick = b < list.length ? list[b] : this.totalTicks.value() * resolutionMultiplier;
+      let distance = (endTick - list[a]) * perTick - contexts[a].getMetrics().extraLeftPx +
+        (contexts[b] ? contexts[b].getMetrics().extraLeftPx : 0);
       for (let i = a; i < b; i++) distance += widths[i];
       return shortage + Math.max(0, room - distance);
     }, 0);
@@ -618,10 +627,11 @@ export class Formatter {
   makeRoomAfterNotes(contextList, contextMap, justifyWidth) {
     const contexts = contextList.map(tick => contextMap[tick]);
     const x = contexts.map(context => context.getX());
-    const rooms = this.roomsAfterNotes(contexts).filter(({ a, b, room }) => x[b] - x[a] < room);
-    if (rooms.length === 0) return;
     const last = contexts.length - 1;
-    const lastX = Math.max(x[last], justifyWidth - 5 - contexts[last].getMetrics().notePx);
+    const afterLast = 5 + contexts[last].getMetrics().notePx; // the least from the last note to the end
+    const end = Math.max(x[last] + afterLast, justifyWidth);
+    const rooms = this.roomsAfterNotes(contexts).filter(({ a, b, room }) => (b > last ? end : x[b]) - x[a] < room);
+    if (rooms.length === 0) return;
     const least = contexts.map((context, i) => i === 0 ? 0 : Math.min(x[i] - x[i - 1],
       contexts[i - 1].getMetrics().notePx + context.getMetrics().extraLeftPx + 4));
     // the places with the given part of the rooms made and of the other spaces kept
@@ -633,15 +643,20 @@ export class Formatter {
           if (b === i) places[i] = Math.max(places[i], places[a] + (x[b] - x[a]) + (room - (x[b] - x[a])) * made);
         });
       }
+      // (and the end of the measure behind the last note)
+      places.push(places[last] + afterLast);
+      rooms.forEach(({ a, b, room }) => {
+        if (b > last) places[b] = Math.max(places[b], places[a] + (end - x[a]) + (room - (end - x[a])) * made);
+      });
       return places;
     };
     const greatest = (places) => {
-      if (places(1)[last] <= lastX) return 1;
+      if (places(1)[last + 1] <= end) return 1;
       let fits = 0;
       let tooMuch = 1;
       for (let step = 0; step < 12; step++) {
         const middle = (fits + tooMuch) / 2;
-        if (places(middle)[last] > lastX) tooMuch = middle; else fits = middle;
+        if (places(middle)[last + 1] > end) tooMuch = middle; else fits = middle;
       }
       return fits;
     };

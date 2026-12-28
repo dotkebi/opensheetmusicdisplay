@@ -6,6 +6,7 @@ import {RepetitionInstruction, RepetitionInstructionEnum, AlignmentType} from ".
 import {Staff} from "./Staff";
 import {VoiceEntry, ArticulationEnum} from "./VoiceEntry";
 import {Articulation} from "./Articulation";
+import type {ContinuousDynamicExpression} from "./Expressions/ContinuousExpressions/ContinuousDynamicExpression";
 import {Note} from "./Note";
 import {Voice} from "./Voice";
 import {MusicSheet} from "../MusicSheet";
@@ -40,6 +41,7 @@ export interface MiddleBarline {
 }
 
 export class SourceMeasure {
+    public readonly voiceWedges: {staff: number, voice: string, wedge: ContinuousDynamicExpression}[] = [];
     /**
      * The data entries and data lists will be filled with null values according to the total number of staves,
      * so that existing objects can be referred to by staff index.

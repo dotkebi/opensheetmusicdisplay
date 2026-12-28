@@ -74,6 +74,10 @@ export class GraphicalVoiceLeadingGuide {
         const pointAt: (distance: number) => PointF2D = (distance: number) =>
             new PointF2D(this.Start.x + dx * distance / length, this.Start.y + dy * distance / length);
         const strokes: [PointF2D, PointF2D][] = [];
+        if (this.LineType === VoiceLeadingGuideLineType.Bracket) {
+            return [[new PointF2D(this.Start.x + 0.55, this.Start.y), this.Start], [this.Start, this.End],
+                [this.End, new PointF2D(this.End.x + 0.55, this.End.y)]];
+        }
         if (this.LineType === VoiceLeadingGuideLineType.Solid || !(length > 0)) {
             strokes.push([this.Start, this.End]);
         } else if (this.LineType === VoiceLeadingGuideLineType.Dashed) {
@@ -149,6 +153,16 @@ export class GraphicalVoiceLeadingGuide {
         const endSystem: MusicSystem = endStaffLine.ParentMusicSystem;
         let part: VoiceLeadingGuidePart = VoiceLeadingGuidePart.Full;
         let clipX: number;
+        if (guide.LineType === VoiceLeadingGuideLineType.Bracket) {
+            if (startSystem !== endSystem) { return undefined; }
+            const x: number = Math.min(start.center.x, end.center.x) - 1.62;
+            const pad: number = guide.StartNote === guide.EndNote ? 0.8 : 0;
+            const bracket: GraphicalVoiceLeadingGuide = new GraphicalVoiceLeadingGuide(guide, part,
+                new PointF2D(x, start.center.y - pad), new PointF2D(x, end.center.y + pad));
+            bracket.Width = rules.VoiceLeadingGuideLineWidth;
+            bracket.Color = guide.Color;
+            return bracket;
+        }
         if (startSystem !== endSystem) {
             // Lay the two systems end to end, so the line keeps one slope across the break:
             // the other note is placed where it would be if its system continued this one.
@@ -171,6 +185,13 @@ export class GraphicalVoiceLeadingGuide {
                     staffLineHere.PositionAndShape.AbsolutePosition.y + start.center.y - startStaffLine.PositionAndShape.AbsolutePosition.y);
                 start.boxes = [];
                 clipX = GraphicalVoiceLeadingGuide.contentLeft(endStaffLine) + rules.VoiceLeadingGuideSystemBreakInset;
+                // For a low ledger-line arrival the continuation can use the blank space
+                // below the opening signatures, otherwise the entire second stroke may vanish.
+                const origin: PointF2D = endStaffLine.PositionAndShape.AbsolutePosition;
+                if (guide.LineType === VoiceLeadingGuideLineType.Solid && start.center.y > end.center.y &&
+                    end.center.y > origin.y + rules.StaffHeight + 0.5) {
+                    clipX = Math.max(origin.x + rules.VoiceLeadingGuideSystemBreakInset, Math.min(clipX, end.center.x - 1.9));
+                }
             } else {
                 return undefined;
             }

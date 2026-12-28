@@ -43,6 +43,12 @@ export class VoiceLeadingGuideReader {
             // Stops first: a note that ends one guide and starts the next one can use the same number for both.
             const stopNodes: IXmlElement[] = guideNodes.filter(node => node.attribute("type")?.value === "stop");
             const startNodes: IXmlElement[] = guideNodes.filter(node => node.attribute("type")?.value === "start");
+            for (const node of guideNodes.filter(n => n.attribute("type")?.value === "single")) {
+                const single: PendingGuideEnd = this.readEnd(node, currentNote);
+                if (single.lineType === VoiceLeadingGuideLineType.Bracket) {
+                    this.createGuide(single, single, this.readNumber(node));
+                }
+            }
             for (const node of stopNodes) {
                 this.addStop(node, currentNote);
             }
@@ -79,7 +85,7 @@ export class VoiceLeadingGuideReader {
     }
 
     private createGuide(start: PendingGuideEnd, stop: PendingGuideEnd, number: number): void {
-        if (start.note === stop.note) {
+        if (start.note === stop.note && start !== stop) {
             return;
         }
         const guide: VoiceLeadingGuide = new VoiceLeadingGuide(start.note, stop.note, start.lineType);
@@ -87,7 +93,7 @@ export class VoiceLeadingGuideReader {
         guide.Color = start.color ?? stop.color;
         guide.PrintObject = start.printObject && stop.printObject;
         start.note.VoiceLeadingGuides.push(guide);
-        stop.note.VoiceLeadingGuides.push(guide);
+        if (start !== stop) { stop.note.VoiceLeadingGuides.push(guide); }
         this.musicSheet.HasVoiceLeadingGuides = true;
     }
 
@@ -98,6 +104,7 @@ export class VoiceLeadingGuideReader {
             if (key !== "line-type") {
                 continue;
             }
+            if (value === VoiceLeadingGuideLineType.Bracket) { lineType = VoiceLeadingGuideLineType.Bracket; }
             if (value === VoiceLeadingGuideLineType.Dashed) {
                 lineType = VoiceLeadingGuideLineType.Dashed;
             } else if (value === VoiceLeadingGuideLineType.Solid) {

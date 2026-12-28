@@ -1099,6 +1099,7 @@ export class VexFlowConverter {
 
         if (gve.parentVoiceEntry.IsGrace || gve.notes[0].sourceNote.IsCueNote) {
             vfnote = new VF.GraceNote(vfnoteStruct);
+            (vfnote as any).editorialBracket = gve.parentVoiceEntry.graceBracket;
         } else {
             vfnote = new VF.StaveNote(vfnoteStruct);
             (vfnote as any).stagger_same_whole_notes = rules.StaggerSameWholeNotes;
@@ -1717,6 +1718,19 @@ export class VexFlowConverter {
                 }
                 if (articulationEnum === ArticulationEnum.fermata || articulationEnum === ArticulationEnum.invertedfermata) {
                     VexFlowConverter.stackOutsideOrnament(vfArt, markNote);
+                    (vfArt as any).centerRestPair = markNote.sourceNote.ParentVoiceEntry.centerRestFermata;
+                    if ((vfArt as any).centerRestPair) {
+                        const owner: VoiceEntry = markNote.sourceNote.ParentVoiceEntry;
+                        const mid: number = owner.Timestamp.RealValue + markNote.sourceNote.Length.RealValue / 2;
+                        const column = markNote.sourceNote.SourceMeasure.VerticalSourceStaffEntryContainers.find(
+                            c => Math.abs(c.Timestamp.RealValue - mid) < 1e-8);
+                        const peer = column?.StaffEntries.filter(s => !!s).map(s => s.VoiceEntries.find(e =>
+                            e.ParentVoice.Parent === owner.ParentVoice.Parent && e.Notes[0]?.isRest() &&
+                            e.Articulations.some(a => a.articulationEnum === articulationEnum))).find(e => !!e);
+                        if (peer) {
+                            (vfArt as any).restPartner = () => (rules.GNote(peer.Notes[0])?.parentVoiceEntry as VexFlowVoiceEntry)?.vfStaveNote;
+                        }
+                    }
                 }
                 if (articulation.isBowing) {
                     const first: { vfArt: VF.Articulation, placed: boolean } = firstBowings.get(vfArtPosition);
@@ -2032,6 +2046,7 @@ export class VexFlowConverter {
                 vfOrna.setUpperAccidental(oContainer.UpperMarks.reduce((codes, mark) =>
                     codes.concat(VexFlowConverter.ornamentAccidentals(mark.accidental, mark.xml)), [] as string[]) as any);
             } else if (oContainer.AccidentalAbove !== AccidentalEnum.NONE) {
+                (vfOrna as any).upperParentheses = oContainer.accidentalAboveParentheses;
                 vfOrna.setUpperAccidental(
                     VexFlowConverter.ornamentAccidentals(oContainer.AccidentalAbove, oContainer.AccidentalAboveXml) as any);
             }

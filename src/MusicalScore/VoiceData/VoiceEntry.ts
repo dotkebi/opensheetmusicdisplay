@@ -16,6 +16,8 @@ import { Slur } from "./Expressions/ContinuousExpressions/Slur";
  * A [[VoiceEntry]] contains the notes in a voice at a timestamp.
  */
 export class VoiceEntry {
+    public graceBracket: number = 0;
+    public centerRestFermata: boolean = false;
     /**
      *
      * @param timestamp The relative timestamp within the source measure.
@@ -72,6 +74,9 @@ export class VoiceEntry {
     /** MusicXML <non-arpeggiate number="n">, undefined if not given. Only used while reading, to group the notes. */
     public NonArpeggiateXmlNumber: string;
     private ornamentContainer: OrnamentContainer;
+    /** Preserve the owning head when above and below signs share a chord. */
+    public writtenTrills?: Map<Note, OrnamentContainer>;
+    public stealPreviousPercent?: number;
     /** The <accidental-mark>s directly in the note's <notations>, not in <ornaments>: editorial accidentals drawn above or
      *  below the note (Saint-Saëns, Bassoon Sonata Op. 168: an accidental printed over the note). Those in <ornaments> belong
      *  to the ornament (OrnamentContainer.AccidentalAbove). */
@@ -155,6 +160,11 @@ export class VoiceEntry {
             }
         }
         return !resolved;
+    }
+    /** Whether a slur of the XML runs from this grace note to its group's main note: the group's arc starts here.
+     *  As osmd_dart VoiceEntry.startsGraceGroupSlur. */
+    public get StartsGraceGroupSlur(): boolean {
+        return this.notes.some((note: Note) => note.NoteSlurs.some((slur: Slur) => slur.StartNote === note && slur.isGraceGroupSlur()));
     }
     /** Whether a slur the XML gives this placement runs from this grace note to its group's main note (see Slur.isGraceGroupSlur).
      *  As osmd_dart VoiceEntry.hasGraceGroupSlur. */

@@ -4274,6 +4274,9 @@ export class VexFlowMeasure extends GraphicalMeasure {
                         graceNotes.push(vfStaveNote);
                     }
                     const graceNoteGroup: VF.GraceNoteGroup = new VF.GraceNoteGroup(graceNotes, graceSlur);
+                    // the group's arc starts at the grace note the XML slurs to the main note
+                    (graceNoteGroup as any).slur_grace_index = Math.max(0, gracesOfMainNote.findIndex(
+                        (graceGve: GraphicalVoiceEntry) => graceGve.parentVoiceEntry.StartsGraceGroupSlur));
                     // the group's arc to the main note follows the grace note's stem unless the XML places the slur
                     const graceSlurPlacement: PlacementEnum = gracesOfMainNote.find(
                         (graceGve: GraphicalVoiceEntry) => graceGve.parentVoiceEntry.DrawsGraceGroupSlur)?.parentVoiceEntry.GraceSlurPlacement;
@@ -4613,6 +4616,17 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     span_notes_resolver: () => this.arpeggioSpanNotes(voiceEntry as VexFlowVoiceEntry, arpeggio.notes)
                 };
                 const stroke: VF.Stroke = new VF.Stroke(type, strokeOptions);
+                // Reserve the rest column before a cross-staff roll on the other hand.
+                if (arpeggio.notes.some(n => {
+                    if (n.ParentStaff === arpeggio.notes[0].ParentStaff) { return false; }
+                    const entries = n.ParentVoiceEntry.ParentVoice.VoiceEntries;
+                    const prev = entries[entries.indexOf(n.ParentVoiceEntry) - 1]?.Notes[0];
+                    return prev?.isRest() && prev.SourceMeasure === n.SourceMeasure;
+                })) {
+                    const closeHeads = arpeggio.notes.some(a => arpeggio.notes.some(b =>
+                        a.ParentStaff === b.ParentStaff && a.halfTone < b.halfTone && b.halfTone - a.halfTone <= 2));
+                    (stroke as any).setWidth(stroke.getWidth() + (closeHeads ? 3.6 : 1.4) * unitInPixels);
+                }
                 if (this.rules.RenderArpeggios) {
                     (voiceEntry as VexFlowVoiceEntry).vfStaveNote.addStroke(0, stroke);
                 }
@@ -5008,6 +5022,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 this.applyTupletStaveBound(vftuplet);
                 const ink: { left: number, right: number, top: number, bottom: number } = this.tupletNumberInk(vftuplet);
                 if (ink) {
+                    this.moveInkBetweenVoices(ink, vftuplet, tuplet, voiceID);
                     inks.push({
                         tuplet: vftuplet, above: vftuplet.location === VF.Tuplet.LOCATION_TOP, bracketed: !!vftuplet.bracketed,
                         left: x + ink.left, right: x + ink.right, top: ink.top, bottom: ink.bottom,
@@ -5135,11 +5150,12 @@ export class VexFlowMeasure extends GraphicalMeasure {
     private tupletNumberMove(vftuplet: any, tuplet: Tuplet, voiceID: string): TupletNumberMove {
         const isNested: boolean = TupletNumberPlacement.isNested(tuplet);
         const isPlaced: boolean = TupletNumberPlacement.isPlacedNumber(tuplet);
-        if (!isNested && !isPlaced) {
+        const others: any[] = this.notesOverNumber(vftuplet, tuplet, voiceID);
+        if (!isNested && !isPlaced && !others) {
             return undefined;
         }
         const peer: VF.Tuplet = isPlaced ? this.tupletSharingNumber(tuplet, voiceID) : undefined;
-        if (!isNested && !peer && !TupletNumberPlacement.isChromaticPair(tuplet)) {
+        if (!isNested && !peer && !others && !TupletNumberPlacement.isChromaticPair(tuplet)) {
             return undefined;
         }
         const units: { left: number, right: number, top: number, bottom: number } = this.tupletNumberInk(vftuplet);
@@ -5147,19 +5163,65 @@ export class VexFlowMeasure extends GraphicalMeasure {
             return undefined;
         }
         const stave: VF.Stave = vftuplet.notes[0].getStave();
-        const line: number = stave.getYForLine(0);
-        const ink: { left: number, right: number, top: number, bottom: number } = {
-            bottom: line + units.bottom * unitInPixels, left: stave.getX() + units.left * unitInPixels,
-            right: stave.getX() + units.right * unitInPixels, top: line + units.top * unitInPixels,
-        };
+        const ink: { left: number, right: number, top: number, bottom: number } = VexFlowMeasure.inkInPixels(units, stave);
         const nested: TupletNumberMove = isNested ? TupletNumberPlacement.nestedMove(vftuplet, ink) : undefined;
-        if (nested || !isPlaced) {
+        if (nested || !isPlaced && !others) {
             return nested;
         }
         if (peer) {
             return TupletNumberPlacement.sharedMove(vftuplet, peer, ink);
         }
+        if (others) {
+            return TupletNumberPlacement.betweenVoicesMove(vftuplet, others, ink);
+        }
         return TupletNumberPlacement.isChromaticPair(tuplet) ? TupletNumberPlacement.chromaticMove(tuplet, vftuplet, ink) : undefined;
+    }
+
+    /**
+     * The notes of the other voices, where one of them has a numbered tuplet of its own starting with the given one, which
+     * has its number on its noteheads' side towards that voice (TupletNumberPlacement.betweenVoicesMove()); undefined else.
+     */
+    private notesOverNumber(vftuplet: any, tuplet: Tuplet, voiceID: string): any[] {
+        if (this.isTabMeasure || !TupletNumberPlacement.isOnHeadSideOfNotes(vftuplet)) {
+            return undefined;
+        }
+        const start: number = tuplet.Notes[0][0].ParentVoiceEntry.Timestamp.RealValue;
+        const others: VexFlowVoiceEntry[] = this.staffEntries.flatMap(entry => entry.graphicalVoiceEntries as VexFlowVoiceEntry[])
+            .filter(gve => gve.parentVoiceEntry.ParentVoice.VoiceId.toString() !== voiceID && !gve.parentVoiceEntry.IsGrace &&
+                gve.vfStaveNote && !(gve.vfStaveNote as any).isRest());
+        const numbered: boolean = others.some(gve => gve.vfStaveNote.getStemDirection() === vftuplet.location &&
+            gve.notes[0].sourceNote.NoteTuplets.some(other => other !== tuplet && other.RenderTupletNumber && !other.ShowNumberNoneGivenInXml &&
+                other.TupletLabelNumber === tuplet.TupletLabelNumber &&
+                other.Notes[0][0].ParentVoiceEntry.Timestamp.RealValue === start));
+        return numbered ? others.map(gve => gve.vfStaveNote) : undefined;
+    }
+
+    /** Moves the number's ink where notesOverNumber() has it drawn. Not of a tuplet crossing the staves: how far they are apart
+     *  is only known when it is drawn. */
+    private moveInkBetweenVoices(ink: { left: number, right: number, top: number, bottom: number }, vftuplet: any, tuplet: Tuplet,
+                                 voiceID: string): void {
+        const others: any[] = vftuplet.bracketed ? undefined : this.notesOverNumber(vftuplet, tuplet, voiceID);
+        const staff: any = tuplet.Notes[0][0].ParentStaffEntry?.ParentStaff;
+        if (!others || tuplet.Notes.some(notes => notes[0].ParentStaffEntry?.ParentStaff !== staff)) {
+            return;
+        }
+        const stave: VF.Stave = vftuplet.notes[0].getStave();
+        const move: TupletNumberMove = TupletNumberPlacement.betweenVoicesMove(vftuplet, others, VexFlowMeasure.inkInPixels(ink, stave));
+        if (move) {
+            ink.left += move.dx / unitInPixels;
+            ink.right += move.dx / unitInPixels;
+            ink.top += move.dy / unitInPixels;
+            ink.bottom += move.dy / unitInPixels;
+        }
+    }
+
+    private static inkInPixels(units: { left: number, right: number, top: number, bottom: number }, stave: VF.Stave):
+        { left: number, right: number, top: number, bottom: number } {
+        const line: number = stave.getYForLine(0);
+        return {
+            bottom: line + units.bottom * unitInPixels, left: stave.getX() + units.left * unitInPixels,
+            right: stave.getX() + units.right * unitInPixels, top: line + units.top * unitInPixels,
+        };
     }
 
     /** The tuplet of another voice that leaves its number to the given one, see [[TupletNumberPlacement]]. */

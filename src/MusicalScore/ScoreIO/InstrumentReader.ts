@@ -263,7 +263,39 @@ export class InstrumentReader {
       let previousNode: IXmlElement; // needs a null check when accessed because of node index 0!
       // the <duration>s of the <figured-bass> elements read since the last note: where the next one stands after its note
       let figuredBassOffset: Fraction = new Fraction(0, 1);
+      // A separate editorial parenthesis may belong to a hairpin or to a run of graces.
+      // Bind only the dedicated words with matching staff and print offset.
+      const brackets: Map<number, number> = new Map();
+      xmlMeasureListArr.forEach((node: IXmlElement, i: number) => {
+        if (node.name !== "direction" || node.elements("direction-type").length !== 1 || node.element("sound")) { return; }
+        const dt: IXmlElement = node.element("direction-type");
+        const word: IXmlElement = dt?.element("words");
+        if (!word || dt.elements().length !== 1 || (word.value !== "(" && word.value !== ")")) { return; }
+        const left: boolean = word.value === "(";
+        const j: number = i + (left ? 1 : -1);
+        const target: IXmlElement = xmlMeasureListArr[j];
+        if (!target || target.element("staff")?.value !== node.element("staff")?.value ||
+            target.element("offset")?.value !== node.element("offset")?.value) { return; }
+        const edge: string = target.element("direction-type")?.element("wedge")?.attribute("type")?.value;
+        if (left ? edge === "crescendo" || edge === "diminuendo" : edge === "stop") {
+          brackets.set(i, -1);
+          brackets.set(j, left ? 1 : 2);
+        } else if (left && target.element("grace")) {
+          let k: number = j;
+          while (xmlMeasureListArr[k]?.element("grace") && xmlMeasureListArr[k].element("staff")?.value === node.element("staff")?.value) { k++; }
+          const close: IXmlElement = xmlMeasureListArr[k];
+          if (k > j + 1 && close?.element("staff")?.value === node.element("staff")?.value &&
+              close.elements("direction-type").length === 1 && close.element("direction-type").elements().length === 1 &&
+              close.element("direction-type").element("words")?.value === ")" && !close.element("sound") && !close.element("offset")) {
+            brackets.set(i, -1);
+            brackets.set(k, -1);
+            brackets.set(j, 1);
+            brackets.set(k - 1, 2);
+          }
+        }
+      });
       for (let xmlNodeIndex: number = 0; xmlNodeIndex < xmlMeasureListArr.length; xmlNodeIndex++) {
+        if (brackets.get(xmlNodeIndex) === -1) { continue; }
         const xmlNode: IXmlElement = xmlMeasureListArr[xmlNodeIndex];
         if (xmlNode.name === "note" || xmlNode.name === "forward" || xmlNode.name === "backup") {
           movedSinceNote = xmlNode.name !== "note";
@@ -616,6 +648,11 @@ export class InstrumentReader {
               dots
             );
             if (note) {
+              if (brackets.has(xmlNodeIndex)) { note.ParentVoiceEntry.graceBracket = brackets.get(xmlNodeIndex); }
+              if (xmlNode.element("rest") && xmlNode.element("notations")?.elements("other-notation")
+                  .some(n => n.value === "fermata-center-next-rest" && n.attribute("type")?.value === "single")) {
+                note.ParentVoiceEntry.centerRestFermata = true;
+              }
               const velocity: string = xmlNode.attribute("dynamics")?.value?.trim();
               note.PlaybackMuted = !!velocity && Number(velocity) === 0;
               // A tie without a printed arc can end in a hidden duration carrier.
@@ -756,6 +793,10 @@ export class InstrumentReader {
                expressionReader = this.expressionReaders[staffIndex];
              }
              if (expressionReader) {
+               expressionReader.wedgeBracket = brackets.get(xmlNodeIndex) ?? 0;
+               expressionReader.wedgeVoice = xmlNode.element("voice")?.value;
+               [expressionReader.GraceNotesBefore, expressionReader.GraceNoteFollows] =
+                 InstrumentReader.graceNotesAround(xmlMeasureListArr, xmlNode);
                if (directionTypeNodes.some(dt => dt.element("octave-shift"))) {
                  expressionReader.readExpressionParameters(
                    xmlNode, this.instrument, this.divisions, currentFraction, previousFraction, this.currentMeasure.MeasureNumber, true
@@ -1176,6 +1217,7 @@ export class InstrumentReader {
       //   and for the last main note of each voice, which is the main note they belong to
       const lastMainVoiceEntries: { [voiceId: number]: VoiceEntry } = {};
       let graceVoiceEntriesAfterMainNote: VoiceEntry[] = [];
+      const writtenAfter: Map<VoiceEntry, VoiceEntry> = new Map();
       for (const container of this.currentMeasure.VerticalSourceStaffEntryContainers) {
         const staffEntry: SourceStaffEntry = container.StaffEntries[staffIndex];
         if (!staffEntry) {
@@ -1183,15 +1225,23 @@ export class InstrumentReader {
         }
         for (const voiceEntry of staffEntry.VoiceEntries) {
           if (voiceEntry.IsGrace) {
-            graceVoiceEntriesAfterMainNote.push(voiceEntry);
+            const previous: VoiceEntry = lastMainVoiceEntries[voiceEntry.ParentVoice.VoiceId];
+            if (voiceEntry.stealPreviousPercent && previous) {
+              writtenAfter.set(voiceEntry, previous);
+            } else {
+              graceVoiceEntriesAfterMainNote.push(voiceEntry);
+            }
           } else {
             lastMainVoiceEntries[voiceEntry.ParentVoice.VoiceId] = voiceEntry;
             graceVoiceEntriesAfterMainNote = []; // grace notes before this main note stay in its staff entry
           }
         }
       }
-      for (const graceVoiceEntry of graceVoiceEntriesAfterMainNote) {
-        const mainStaffEntry: SourceStaffEntry = lastMainVoiceEntries[graceVoiceEntry.ParentVoice.VoiceId]?.ParentSourceStaffEntry;
+      for (const grace of graceVoiceEntriesAfterMainNote) {
+        writtenAfter.set(grace, lastMainVoiceEntries[grace.ParentVoice.VoiceId]);
+      }
+      for (const [graceVoiceEntry, main] of writtenAfter) {
+        const mainStaffEntry: SourceStaffEntry = main?.ParentSourceStaffEntry;
         if (!mainStaffEntry) {
           continue; // no main note of this voice in the measure: leave the grace note where it is
         }
@@ -1886,6 +1936,20 @@ export class InstrumentReader {
   private hasStaffEntryInMeasure(staffNumber: number): boolean {
     const staffIndex: number = this.inSourceMeasureInstrumentIndex + staffNumber - 1;
     return this.currentMeasure?.VerticalSourceStaffEntryContainers.some(container => container.StaffEntries[staffIndex]) ?? false;
+  }
+
+  /** The number of grace notes (chords as one) right before the direction, and whether the next note is one, too. Same as osmd-dart. */
+  private static graceNotesAround(nodes: IXmlElement[], direction: IXmlElement): [number, boolean] {
+    const index: number = nodes.indexOf(direction);
+    const isGrace: (node: IXmlElement) => boolean = node => node?.name === "note" && !!node.element("grace");
+    const moves: (node: IXmlElement) => boolean = node => ["note", "backup", "forward"].includes(node.name);
+    let before: number = 0;
+    for (let i: number = index - 1; i >= 0 && (isGrace(nodes[i]) || !moves(nodes[i])); i--) {
+      if (isGrace(nodes[i]) && !nodes[i].element("chord")) {
+        before++;
+      }
+    }
+    return [before, isGrace(nodes.slice(index + 1).find(moves))];
   }
 
   /** The direction's `<offset>` in divisions, 0 without one. */
