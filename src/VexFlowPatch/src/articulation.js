@@ -35,6 +35,17 @@ const OSMD_BREATH_TICK_FONT = {
   },
 };
 
+// VexFlowPatch: an <other-articulation>/ ('a/'): a thin stroke rising to the right, about one staff space wide and high,
+//   placed as a staccato is. No font has it for an articulation; this outline is OSMD's own (font units as above).
+//   Same as vexflow-dart's osmdSlash.
+const OSMD_SLASH = 'osmdSlash';
+const OSMD_SLASH_FONT = {
+  resolution: 1000,
+  glyphs: {
+    [OSMD_SLASH]: { x_min: 0, x_max: 340, ha: 340, o: 'm 0 0 l 60 0 l 340 360 l 280 360 l 0 0' },
+  },
+};
+
 const { ABOVE, BELOW } = Modifier.Position;
 
 // VexFlowPatch: articulations of one note closer than the first (staff spaces) are parted by the second, see
@@ -302,13 +313,15 @@ export class Articulation extends Modifier {
     } else if (this.isCaesura()) {
       // VexFlowPatch: 'acs': the caesura (<caesura>), the two strokes v34, see isCaesura()
       this.articulation = { code: 'v34', between_lines: false };
+    } else if (this.type === 'a/') {
+      this.articulation = { code: OSMD_SLASH, between_lines: true }; // see OSMD_SLASH_FONT
     }
     if (!this.articulation) {
       throw new Vex.RERR('ArgumentError', `Articulation not found: ${this.type}`);
     }
 
     this.glyph = new Glyph(this.articulation.code, this.render_options.font_scale,
-      this.type === 'abrv' ? { font: OSMD_BREATH_TICK_FONT } : undefined);
+      this.type === 'abrv' ? { font: OSMD_BREATH_TICK_FONT } : this.type === 'a/' ? { font: OSMD_SLASH_FONT } : undefined);
 
     // (the tick takes the comma's width in the spacing: it is drawn towards the next note like the comma, and its wider
     //   glyph moved notes onto another system, Leo, Dal tuo soglio luminoso; the app's spacing doesn't change either)

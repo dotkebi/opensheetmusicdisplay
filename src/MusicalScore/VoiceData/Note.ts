@@ -102,6 +102,11 @@ export class Note {
      *  measure, until a pizzicato="no"), or the note itself says pizzicato="yes". Playback only; nothing is drawn from it
      *  (the printed "pizz." is the direction's words). Same as osmd-dart (Tchaikovsky Op.35 A review, 2026-12-03). */
     public PlaybackPizzicato: boolean = false;
+    /** The other-notation text that marks a hidden note (print-object="no") as played: one written out only for playback
+     *  under an abbreviated repetition (Vieuxtemps, Élégie Op. 30 m121: "//" for the last six notes). */
+    public static readonly PlayHiddenXmlToken: string = "play-hidden-note";
+    /** A hidden note that is played (see PlayHiddenXmlToken). Hidden notes without the mark stay silent. Same as osmd-dart. */
+    public PlayHidden: boolean = false;
     public IsGraceNote: boolean;
     /** The stem direction asked for in XML. Not necessarily final or wanted stem direction. */
     private stemDirectionXml: StemDirectionType;

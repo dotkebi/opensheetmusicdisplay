@@ -794,7 +794,7 @@ export class SourceMeasure {
             instruction.parentRepetition !== undefined && instruction.parentRepetition.FromWords;
     }
 
-    public canBeReducedToMultiRest(): boolean {
+    public canBeReducedToMultiRest(visibleStaves: Staff[] = []): boolean {
         // a multiple rest measure would hide the repetition instructions, except the start markers that aren't drawn anyway
         if (this.firstRepetitionInstructions.some(instruction => !SourceMeasure.isUndrawnStartMarker(instruction)) ||
             this.lastRepetitionInstructions.length > 0) {
@@ -872,10 +872,15 @@ export class SourceMeasure {
         }
         // a clef change at the end (for the next measure) is no reason against it: the multiple rest measure then ends
         //   with this measure and draws the clef at its end (see MusicSheetCalculator.prepareGraphicalMusicSheet())
-        // a measure with nothing in it but <forward>s (a soloist's tutti) is a whole rest measure even before the first
-        //   <time>, where its time signature isn't known (and is taken as 4/4): it goes into the multiple rest measure
-        if (!hasEntries && this.Duration?.RealValue > 0) {
-            return true;
+        // A measure with nothing in it but <forward>s has no rest written: its staff is left blank in the print (Telemann,
+        //   Viola Concerto TWV 51:G9 III, second violin m5-10, viola m6-10, blank in the score of Graupner's copy). It stays
+        //   an empty measure, as in the full score: a multiple rest measure would say that the part rests there.
+        // Where the XML hides the staff itself (<staff-details print-object="no">), nothing is left blank: the part is left
+        //   out of the score's systems while it rests, and shown alone it gets its multiple rest measures (Tchaikovsky,
+        //   Violin Concerto III, cellos and basses; Strauss, Horn Concerto No. 2, second horn, 338 measures).
+        if (!hasEntries) {
+            return this.Duration?.RealValue > 0 && visibleStaves.length > 0 &&
+                visibleStaves.every(staff => this.isStaffHidden(staff.idInMusicSheet));
         }
         // don't auto-rest pickup measures that aren't whole measure rests
         return this.Duration?.RealValue === this.ActiveTimeSignature?.RealValue;

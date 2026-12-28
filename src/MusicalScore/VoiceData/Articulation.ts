@@ -14,6 +14,9 @@ export class Articulation {
      *  an empty pair of parentheses, see ArticulationReader.addFermata(). Also a breath mark in parentheses, of a
      *  `<notations>` with `<level parentheses="yes"/>`. */
     public parentheses: boolean = false;
+    /** The text of an `<other-articulation>` (ArticulationEnum.otherarticulation). The only one read is "/", a slanted
+     *  stroke at the note (see ArticulationReader). */
+    public value: string;
 
     constructor(articulationEnum: ArticulationEnum, placement: PlacementEnum) {
         this.articulationEnum = articulationEnum;
@@ -29,7 +32,7 @@ export class Articulation {
     public Equals(otherArticulation: Articulation): boolean {
         return otherArticulation.articulationEnum === this.articulationEnum && otherArticulation.placement === this.placement &&
             otherArticulation.breathMark === this.breathMark && otherArticulation.printObject === this.printObject &&
-            otherArticulation.parentheses === this.parentheses;
+            otherArticulation.parentheses === this.parentheses && otherArticulation.value === this.value;
     }
 }
 
