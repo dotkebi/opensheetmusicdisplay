@@ -123,6 +123,7 @@ export class InstrumentReader {
    *  measure, yes/no) and its notes with their time and their own pizzicato="yes": see setPlaybackPizzicato(). */
   private pizzicatoAtMeasureStart: boolean = false;
   private pizzicatoChanges: [Fraction, boolean][] = [];
+  private readonly soundTies: Map<string, { note: Note; onset: number }> = new Map();
   private pizzicatoNotes: [Note, Fraction, boolean][] = [];
   //TODO: remove line below if it is not needed anymore?
   //private openChordSymbolContainers: ChordSymbolContainer[] = [];
@@ -615,6 +616,33 @@ export class InstrumentReader {
               dots
             );
             if (note) {
+              const velocity: string = xmlNode.attribute("dynamics")?.value?.trim();
+              note.PlaybackMuted = !!velocity && Number(velocity) === 0;
+              // A tie without a printed arc can end in a hidden duration carrier.
+              // Keep the voice, including each chord pitch, but draw no extra tie.
+              if (!isGraceNote && !restNote && !note.PlaybackMuted) {
+                const key: string = (xmlNode.element("voice")?.value ?? "1") + ":" + note.halfTone;
+                const pending = this.soundTies.get(key);
+                const start: Note = pending?.note;
+                const onset: number = measureStartAbsoluteTimestamp.RealValue + musicTimestamp.RealValue;
+                this.soundTies.delete(key);
+                const ties: string[] = xmlNode.elements("tie").map((t: IXmlElement) => t.attribute("type")?.value);
+                // One sound tie can have two printed arcs. The explicit stop wins.
+                note.PlaybackTieEnd = ties.includes("stop") && !ties.includes("start");
+                if (!printObject && start && ties.includes("stop")) {
+                  const gap: number = onset - pending.onset
+                    - start.Length.RealValue - start.PlaybackTail;
+                  if (Math.abs(gap) < 1e-6) {
+                    start.PlaybackTail += note.Length.RealValue;
+                    if (ties.includes("start")) {
+                      this.soundTies.set(key, pending);
+                    }
+                  }
+                } else if (printObject && ties.includes("start") &&
+                    !xmlNode.elements("notations").some((ns: IXmlElement) => ns.element("tied"))) {
+                  this.soundTies.set(key, { note, onset });
+                }
+              }
               this.pizzicatoNotes.push([note, musicTimestamp, xmlNode.attribute("pizzicato")?.value === "yes"]);
             }
             if (note && (this.ossiaStaves.has(noteStaff - 1) || this.isOssiaPart())) {
@@ -663,6 +691,30 @@ export class InstrumentReader {
               previousFraction = new Fraction(0, 1);
             }
           } else if (xmlNode.name === "direction") {
+            // Only an isolated middle dot immediately before a hidden tied continuation at the bar.
+            if (currentFraction.RealValue === 0 && xmlNode.elements("direction-type").length === 1 &&
+                xmlNode.element("direction-type")?.element("words")?.value === "·" && !xmlNode.element("sound")) {
+              const staff: number = Number(xmlNode.element("staff")?.value ?? 1) - 1;
+              const clef: ClefInstruction = this.activeClefs[staff];
+              const reference: number = clef?.ClefType === ClefEnum.G ? 32 : clef?.ClefType === ClefEnum.F ? 24 :
+                clef?.ClefType === ClefEnum.C ? 28 : undefined;
+              const dots: Set<number> = new Set();
+              for (let i: number = xmlNodeIndex + 1; reference !== undefined && i < xmlMeasureListArr.length; i++) {
+                const n: IXmlElement = xmlMeasureListArr[i];
+                const pitch: IXmlElement = n.element("pitch");
+                if (n.name !== "note" || (i > xmlNodeIndex + 1 && !n.element("chord")) || !pitch ||
+                    n.attribute("print-object")?.value !== "no" || Number(n.element("staff")?.value ?? 1) !== staff + 1 ||
+                    n.element("tie")?.attribute("type")?.value !== "stop") {
+                  break;
+                }
+                const steps: number = Number(pitch.element("octave").value) * 7 + "CDEFGAB".indexOf(pitch.element("step").value);
+                dots.add(Math.floor(clef.Line + (steps - reference) / 2) + 0.5);
+              }
+              if (dots.size) {
+                currentMeasure.carryDots.set(this.inSourceMeasureInstrumentIndex + staff, Array.from(dots));
+                continue;
+              }
+            }
             this.readPizzicato(xmlNode.element("sound"), currentFraction);
             const directionTypeNodes: IXmlElement[] = xmlNode.elements("direction-type");
             const directionTypeNode: IXmlElement = directionTypeNodes[0]; // kept for repetition handler
@@ -797,7 +849,13 @@ export class InstrumentReader {
             if (isEndingBarline || locationValue === "right") {
               const stringValue: string = xmlNode.element("bar-style")?.value;
               // TODO apparently we didn't anticipate bar-style not existing (the ? above was missing). how to handle?
-              if (stringValue) {
+              // A hidden bar belongs to this part only. Keep the shared bar for the other instruments.
+              if (stringValue === "none") {
+                for (let staff: number = 0; staff < this.instrument.Staves.length; staff++) {
+                  currentMeasure.omittedEndBars.add(this.inSourceMeasureInstrumentIndex + staff);
+                }
+              }
+              if (stringValue && (stringValue !== "none" || currentMeasure.omittedEndBars.size === currentMeasure.CompleteNumberOfStaves)) {
                 this.currentMeasure.endingBarStyleXml = stringValue;
                 this.currentMeasure.endingBarStyleEnum = SystemLinesEnumHelper.xmlBarlineStyleToSystemLinesEnum(stringValue);
               }
@@ -1963,7 +2021,8 @@ export class InstrumentReader {
       }
       const staffIndex: number = instruction[0] - 1;
       const keyInstruction: KeyInstruction = <KeyInstruction>instruction[1];
-      if (!this.activeKeys[staffIndex] || this.activeKeys[staffIndex].Key !== keyInstruction.Key) {
+      if (!this.activeKeys[staffIndex] || this.activeKeys[staffIndex].Key !== keyInstruction.Key ||
+          this.activeKeys[staffIndex].PrintObject !== keyInstruction.PrintObject) {
         this.activeKeys[staffIndex] = keyInstruction;
         let sourceMeasure: SourceMeasure = this.currentMeasure;
         if (!this.activeKeysHaveBeenInitialized[staffIndex]) {
@@ -2295,6 +2354,20 @@ export class InstrumentReader {
       if (actualNotes > 0 && normalNotes > 0 && Number.isFinite(actualNotes * normalNotes) &&
           actualNotes !== normalNotes && typeDuration.RealValue > 0 &&
           Math.abs(xmlDuration.RealValue - typeDuration.RealValue) < 1e-6) {
+        // In polymeter the exporter may stretch every written beat by actual/normal.
+        // An ordinary note in the same voice then independently confirms the scale.
+        const voice: string = xmlNode.element("voice")?.value;
+        if (this.xmlMeasureList[this.currentXmlMeasureIndex]?.elements("note").some((peer: IXmlElement): boolean => {
+          if (peer.element("time-modification") || peer.element("grace") || peer.element("rest") ||
+              peer.element("voice")?.value !== voice || !peer.element("type")) {
+            return false;
+          }
+          const written: number = this.getDottedNoteDurationFromTypeNode(peer).RealValue;
+          const ticks: number = Number(peer.element("duration")?.value);
+          return written > 0 && Math.abs(ticks * normalNotes - written * 4 * this.divisions * actualNotes) < 1e-6;
+        })) {
+          return xmlDuration;
+        }
         let ratioNumerator: number = normalNotes;
         let ratioDenominator: number = actualNotes;
         // a dotted normal-note reference occupies 1.5x the time; keep the ratio integer (x3 / x2 per dot)

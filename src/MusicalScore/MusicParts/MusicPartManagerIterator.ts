@@ -669,12 +669,12 @@ export class MusicPartManagerIterator {
      */
     private recursiveMoveBack(): void {
        if (this.currentVoiceEntryIndex > 0 ) {
-            if (this.currentVoiceEntryIndex === this.currentMeasure.VerticalSourceStaffEntryContainers.length) {
+            if (this.currentVoiceEntryIndex === this.currentMeasure.playbackColumnCount) {
                 // coming back from the end of the sheet: recursiveMove() left the index behind the last container of the
                 //   last measure and had added the measure's duration to the enrolled timestamp when it left the measure,
                 //   which the positions inside the measure must not include.
                 //   (An end set by Sheet.SelectionEnd is reached at a container of the measure, without that addition.)
-                this.currentEnrolledMeasureTimestamp.Sub(this.currentMeasure.Duration);
+                this.currentEnrolledMeasureTimestamp.Sub(this.currentMeasure.alternativePlaybackDuration ?? this.currentMeasure.Duration);
             }
             this.currentVoiceEntryIndex--;
             const currentContainer: VerticalSourceStaffEntryContainer = this.currentMeasure.VerticalSourceStaffEntryContainers[this.currentVoiceEntryIndex];
@@ -694,13 +694,13 @@ export class MusicPartManagerIterator {
         else if (this.currentVoiceEntryIndex === 0  && this.currentMeasureIndex !== 0) {
             const m: SourceMeasure = this.musicSheet.SourceMeasures[this.currentMeasureIndex-1];
             // moving back into the previous measure: undo what recursiveMove() added when it left that measure forward
-            this.currentEnrolledMeasureTimestamp.Sub(m.Duration);
+            this.currentEnrolledMeasureTimestamp.Sub(m.alternativePlaybackDuration ?? m.Duration);
             this.currentMeasureIndex--;
             this.currentMeasure = this.musicSheet.SourceMeasures[this.currentMeasureIndex];
-            const currentContainer: VerticalSourceStaffEntryContainer = m.VerticalSourceStaffEntryContainers[m.VerticalSourceStaffEntryContainers.length-1];
+            const currentContainer: VerticalSourceStaffEntryContainer = m.VerticalSourceStaffEntryContainers[m.playbackColumnCount-1];
             this.currentVoiceEntries = this.getVoiceEntries(currentContainer);
             this.currentVerticalContainerInMeasureTimestamp = currentContainer.Timestamp;
-            this.currentVoiceEntryIndex = m.VerticalSourceStaffEntryContainers.length-1;
+            this.currentVoiceEntryIndex = m.playbackColumnCount-1;
             this.currentRelativeInMeasureTimestamp = this.currentVerticalContainerInMeasureTimestamp;
             this.currentTimeStamp = Fraction.plus(this.currentMeasure.AbsoluteTimestamp, currentContainer.Timestamp);
             this.activateCurrentDynamicOrTempoInstructions();
@@ -723,7 +723,7 @@ export class MusicPartManagerIterator {
             this.activateCurrentRhythmInstructions();
         }
         // everything fine, no complications
-        if (this.currentVoiceEntryIndex >= 0 && this.currentVoiceEntryIndex < this.currentMeasure.VerticalSourceStaffEntryContainers.length) {
+        if (this.currentVoiceEntryIndex >= 0 && this.currentVoiceEntryIndex < this.currentMeasure.playbackColumnCount) {
             const currentContainer: VerticalSourceStaffEntryContainer = this.currentMeasure.VerticalSourceStaffEntryContainers[this.currentVoiceEntryIndex];
             this.currentVoiceEntries = this.getVoiceEntries(currentContainer);
             this.currentVerticalContainerInMeasureTimestamp = currentContainer.Timestamp;
@@ -737,7 +737,7 @@ export class MusicPartManagerIterator {
             this.activateCurrentDynamicOrTempoInstructions();
             return;
         }
-        this.currentEnrolledMeasureTimestamp.Add(this.currentMeasure.Duration);
+        this.currentEnrolledMeasureTimestamp.Add(this.currentMeasure.alternativePlaybackDuration ?? this.currentMeasure.Duration);
         this.handleRepetitionsAtMeasureEnd();
         if (this.currentMeasureIndex >= 0 && this.currentMeasureIndex < this.musicSheet.SourceMeasures.length) {
             this.currentMeasure = this.musicSheet.SourceMeasures[this.currentMeasureIndex];

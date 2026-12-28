@@ -1872,12 +1872,23 @@ export class OpenSheetMusicDisplay {
         // Could be calculated by canvas-size module.
         // see #678 on Github and here: https://stackoverflow.com/a/11585939/10295942
 
-        // TODO check if resize is necessary. set needResize or something when size was changed
+        const viewportWidth: number = width;
         for (const page of this.graphic.MusicPages) {
             if (page.PageNumber > this.rules.MaxPageToDrawNumber) {
                 break; // don't add the bounding boxes of pages that aren't drawn to the container height etc
             }
             const backend: VexFlowBackend = this.createBackend(this.backendType, page);
+            width = viewportWidth;
+            if (backend.getOSMDBackendType() === BackendType.SVG && (!this.rules.PageFormat || this.rules.PageFormat.IsUndefined)) {
+                // Match the scroll surface to oversized single-measure systems on this page only.
+                for (const system of page.MusicSystems) {
+                    const line = system.StaffLines[0];
+                    if (line?.Measures.length === 1 && line.PositionAndShape.Size.width * 10 * this.zoom > viewportWidth) {
+                        width = Math.max(width, Math.ceil((line.PositionAndShape.AbsolutePosition.x +
+                            line.PositionAndShape.Size.width + this.rules.PageRightMargin) * 10 * this.zoom));
+                    }
+                }
+            }
             const sizeWarningPartTwo: string = " exceeds CanvasBackend limit of 32767. Cutting off score.";
             if (backend.getOSMDBackendType() === BackendType.Canvas && width > canvasDimensionsLimit) {
                 log.warn("[OSMD] Warning: width of " + width + sizeWarningPartTwo);
@@ -1913,6 +1924,9 @@ export class OpenSheetMusicDisplay {
             }
 
             backend.resize(width, height); // this resets strokeStyle for Canvas
+            if (width > viewportWidth && backend instanceof SvgVexFlowBackend) {
+                backend.getSvgElement().setAttribute("data-oversized-system", "true");
+            }
             backend.clear(); // set bgcolor if defined (this.rules.PageBackgroundColor, see OSMDOptions)
             backend.getContext().setFillStyle(this.rules.DefaultColorMusic);
             backend.getContext().setStrokeStyle(this.rules.DefaultColorMusic); // needs to be set after resize()

@@ -24,6 +24,13 @@ describe("Forward to the barline", () => {
         container.remove();
     });
 
+    it("keeps the entire written wait of an implicit cadenza", async () => {
+        const score: Document = TestUtils.getScore("test_forward_to_barline_duration.musicxml").cloneNode(true) as Document;
+        score.querySelector('measure[number="6"]').setAttribute("implicit", "yes");
+        await osmd.load(score);
+        expect(osmd.Sheet.SourceMeasures[5].Duration.RealValue).to.equal(0.75);
+    });
+
     it("counts in the measure duration", () => {
         const measures: SourceMeasure[] = osmd.Sheet.SourceMeasures;
         expect(measures.map(m => m.Duration.RealValue)).to.deep.equal([0.5, 0.5, 0.5, 0.5, 0.5, 0.5]);

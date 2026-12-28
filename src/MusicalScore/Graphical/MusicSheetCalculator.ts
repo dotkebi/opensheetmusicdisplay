@@ -247,6 +247,7 @@ export abstract class MusicSheetCalculator {
         // Start from the multiple rest measures given in the MusicXML: the source measures still have the ones of the previous
         //   calculation when updateGraphic() follows e.g. a change of RenderMultipleRestMeasures or of an instrument's visibility.
         for (const sourceMeasure of musicSheet.SourceMeasures) {
+            sourceMeasure.multiRestEnd = undefined;
             sourceMeasure.multipleRestMeasures = sourceMeasure.multipleRestMeasuresXml;
             sourceMeasure.isReducedToMultiRest = false;
             sourceMeasure.multipleRestMeasureNumber = 0;
@@ -299,6 +300,7 @@ export abstract class MusicSheetCalculator {
                     }
                     const nextSourceMeasure: SourceMeasure = musicSheet.SourceMeasures[nextMeasureIndex];
                     // TODO handle the case that a measure after the first multiple rest measure can't be reduced
+                    sourceMeasure.multiRestEnd = nextSourceMeasure;
                     nextSourceMeasure.multipleRestMeasureNumber = idx2 + 1;
                     nextSourceMeasure.isReducedToMultiRest = true;
                     MusicSheetCalculator.updateActiveClefsOfMultiRestMeasure(nextSourceMeasure, activeClefs);
@@ -313,7 +315,9 @@ export abstract class MusicSheetCalculator {
             }
         }
 
-        if (this.rules.AutoGenerateMultipleRestMeasuresFromRestMeasures && this.rules.RenderMultipleRestMeasures) {
+        // Keep independent rests on a grand staff. Explicit MusicXML groups were processed above.
+        if (this.rules.AutoGenerateMultipleRestMeasuresFromRestMeasures && this.rules.RenderMultipleRestMeasures &&
+            !(musicSheet.Instruments.length === 1 && musicSheet.Staves.length > 1)) {
             //track number of multirests
             let beginMultiRestMeasure: SourceMeasure = undefined;
             let multiRestCount: number = 0;

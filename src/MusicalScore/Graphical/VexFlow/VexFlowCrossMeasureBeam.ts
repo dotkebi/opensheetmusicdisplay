@@ -64,6 +64,10 @@ export class VexFlowCrossMeasureBeam {
         if (beam.GoesOn) {
             const start: any = isStart ? note : other;
             const next: any = isStart ? other : note;
+            // Two complete local groups: only their primary beam crosses the bar.
+            if (start.beam && next.beam && start.beam !== next.beam && !this.joinedBeams.has(start.beam)) {
+                return { drawFlag: note.drawFlag, isStart, note, other, sameStaffLine };
+            }
             if (!next.beam || start.beam && !this.joinedBeams.has(start.beam)) {
                 return undefined;
             }

@@ -1460,6 +1460,11 @@ export class MusicSystemBuilder {
         }
         const currentSystem: MusicSystem = this.currentSystemParams.currentSystem;
         const systemEndX: number = currentSystem.StaffLines[0].PositionAndShape.Size.width;
+        // Keep a single unbreakable cadenza at its natural width on a scrolling page.
+        if (systemEndX > 0 && systemVarWidth > 3 * systemEndX && currentSystem.StaffLines[0].Measures.length === 1 &&
+            (!this.rules.PageFormat || this.rules.PageFormat.IsUndefined)) {
+            return 1;
+        }
         const scalingFactor: number = (systemEndX - this.systemEndOverhang - systemFixWidth) / systemVarWidth;
         return scalingFactor;
     }
@@ -1588,7 +1593,8 @@ export class MusicSystemBuilder {
                     && this.currentSystemParams.systemMeasures[measureIndex + 1].beginLine === SystemLinesEnum.BoldThinDots;
                 let endLine: SystemLinesEnum = SystemLinesEnum.SingleThin;
                 if (measureIndex < this.currentSystemParams.systemMeasures.length) {
-                    endLine = this.currentSystemParams.systemMeasures[measureIndex].endLine;
+                    endLine = measure.parentSourceMeasure?.omittedEndBars.has(staffLine.ParentStaff.idInMusicSheet) ?
+                        SystemLinesEnum.None : this.currentSystemParams.systemMeasures[measureIndex].endLine;
                 }
                 // an end repeat barline stays before a start repeat barline that follows a key change (getMeasureEndLine()), and
                 //   the double barline before a thick and thin line without a repeat that follows one
@@ -1606,7 +1612,8 @@ export class MusicSystemBuilder {
                 currentXPosition = measure.PositionAndShape.RelativePosition.x + measure.PositionAndShape.BorderRight;
             }
         }
-        if (systemEndsPart) {
+        if (systemEndsPart || (currentSystem.StaffLines[0].Measures.length === 1 &&
+            currentSystem.StaffLines[0].Measures[0].PositionAndShape.Size.width > currentSystem.StaffLines[0].PositionAndShape.Size.width)) {
             this.decreaseMusicSystemBorders();
         }
     }

@@ -71,6 +71,25 @@ export class SourceMeasure {
      */
     public endingBarStyleXml: string;
     public endingBarStyleEnum: SystemLinesEnum;
+    public multiRestEnd?: SourceMeasure;
+    /** Only the enrolled clock changes when a shorter solo cadenza is selected. */
+    private alternativeDuration?: Fraction;
+    private alternativeColumns?: number;
+    public get alternativePlaybackDuration(): Fraction {
+        return this.alternativeDuration;
+    }
+    public set alternativePlaybackDuration(duration: Fraction) {
+        this.alternativeDuration = duration;
+        // Count the prefix once at selection, not on every step through a long cadenza.
+        const end: number = duration ? this.VerticalSourceStaffEntryContainers.findIndex(c => c.Timestamp.gte(duration)) : -1;
+        this.alternativeColumns = end >= 0 ? end : undefined;
+    }
+    public get playbackColumnCount(): number {
+        return this.alternativeColumns ?? this.VerticalSourceStaffEntryContainers.length;
+    }
+    /** Augmentation dots carried across the bar, indexed by staff; lines count from the bottom. */
+    public readonly carryDots: Map<number, number[]> = new Map();
+    public readonly omittedEndBars: Set<number> = new Set();
     /** The style of the barline the measure begins with (MusicXML <barline location="left"><bar-style>), None without one or
      *  with a <repeat>, which the repetition instructions hold. Only heavy-light is drawn (Joachim, Hebräische Melodien Op.9
      *  III m130, the viola part), see beginsWithHeavyBarline(). Same as osmd-dart. */

@@ -757,6 +757,10 @@ export class CrossStaffCurve {
             }
         }
         for (const [p0, p3, usual, startAtStem, endAtStem] of pairs) {
+            // Leave room over the augmentation dot before descending to the lower staff.
+            if (!startAtStem && this.startNote.numberOfDots && p0.y < start.headY && end.headY > start.headY) {
+                p0.y -= 0.9;
+            }
             // (a slur between two notes at one time is nearly upright: Myrthen has none, a test of measure repeats does)
             if (CrossStaffCurve.distance(p0, p3) < 0.5) {
                 continue;

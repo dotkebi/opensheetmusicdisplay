@@ -664,7 +664,9 @@ export class MusicSheetReader /*implements IMusicSheetReader*/ {
             //   played a quarter short; a measure with only forwards (a soloist's tutti) was empty
             let instrumentEnd: Fraction = instrumentReader.MaxTieNoteFraction;
             let forwardEnd: Fraction = instrumentReader.MaxForwardFraction;
-            if (activeRythmMeasure && activeRythmMeasure.RealValue > 0 && activeRythmMeasure.lt(forwardEnd)) {
+            // In an implicit cadenza the forward carries the accompaniment wait beyond the meter.
+            if (!this.currentMeasure.ImplicitMeasureFromXml && activeRythmMeasure &&
+                activeRythmMeasure.RealValue > 0 && activeRythmMeasure.lt(forwardEnd)) {
                 forwardEnd = activeRythmMeasure;
             }
             if (instrumentEnd.lt(forwardEnd)) {

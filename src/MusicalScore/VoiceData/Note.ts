@@ -89,6 +89,15 @@ export class Note {
     /** Whether the note is not played: a note of an ossia staff (see InstrumentReader.isOssiaPart). The front end also
      * sets it for <cue/> notes (02front midi-extraction); playback skips these notes. */
     public IsPlaybackCueNote: boolean;
+    /** MusicXML note@dynamics="0" silences this head, not its chord or printed staff. */
+    public PlaybackMuted: boolean = false;
+    /** Explicit other-notation glyph, independent of rhythmic dots and playback duration. */
+    public displayDotBelow: boolean = false;
+    /** Duration of a hidden sound-only tie ending, in whole notes. Does not affect layout. */
+    public PlaybackTail: number = 0;
+    /** Temporary choice for this playback plan, independent of the printed note. */
+    public PlaybackSelected?: boolean;
+    public PlaybackTieEnd: boolean = false;
     /** Played pizzicato: a <sound pizzicato="yes"> of the part is in force at the note (in a direction or alone in the
      *  measure, until a pizzicato="no"), or the note itself says pizzicato="yes". Playback only; nothing is drawn from it
      *  (the printed "pizz." is the direction's words). Same as osmd-dart (Tchaikovsky Op.35 A review, 2026-12-03). */
@@ -313,6 +322,11 @@ export class Note {
      * there is no such note. A note of a hidden voice (Voice.isHiddenInShownInstrument()) shares none: it isn't drawn
      * at all, not even its stem, beam or tie at another voice's notehead. */
     public visibleUnisonNoteSharingNotehead(): Note {
+        // A silent, explicitly hidden timing carrier must not borrow a visible
+        // unison's head, stem or beam. Printed muted string doublings are distinct.
+        if (!this.PrintObject && this.PlaybackMuted) {
+            return undefined;
+        }
         if (this.isVisible() && this.notehead?.Shape !== NoteHeadShape.NONE) {
             return undefined; // this note's own notehead is visible, nothing to share
         }

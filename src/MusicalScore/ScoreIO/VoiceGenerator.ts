@@ -152,6 +152,13 @@ export class VoiceGenerator {
    */
   public continueChordInStaffEntry(staffEntry: SourceStaffEntry): void {
     const chordVoiceEntry: VoiceEntry = this.currentVoiceEntry;
+    // A chord member may switch XML voices. An older entry of that voice (even at
+    // the same beat of another measure) cannot own this note or its tie stop.
+    if (chordVoiceEntry && staffEntry.Timestamp &&
+        chordVoiceEntry.ParentSourceStaffEntry.VerticalContainerParent !== staffEntry.VerticalContainerParent) {
+      this.createVoiceEntry(staffEntry.Timestamp, staffEntry, true);
+      return;
+    }
     if (!chordVoiceEntry || chordVoiceEntry.ParentSourceStaffEntry === staffEntry ||
         chordVoiceEntry.Timestamp.RealValue !== staffEntry.Timestamp?.RealValue) {
       return;
@@ -260,6 +267,11 @@ export class VoiceGenerator {
         }
         // read voice leading guides (visual only, see VoiceLeadingGuide)
         const otherNotationElements: IXmlElement[] = notationNode.elements("other-notation");
+        if (otherNotationElements.some(n => n.attribute("type")?.value === "single" &&
+            n.attribute("smufl")?.value === "augmentationDot" && n.attribute("placement")?.value === "below" &&
+            n.attribute("print-object")?.value !== "no")) {
+          this.currentNote.displayDotBelow = true;
+        }
         if (this.voiceLeadingGuideReader && otherNotationElements.length > 0) {
           this.voiceLeadingGuideReader.addGuides(otherNotationElements, this.currentNote);
         }
@@ -446,12 +458,14 @@ export class VoiceGenerator {
     this.eighthBeamedOverBarline = undefined;
     this.eighthBeginningBeam = undefined;
     const beamNodes: IXmlElement[] = noteNode.elements("beam");
-    if (note.isRest() || !note.PrintObject || noteNode.element("grace") || noteNode.element("type")?.value !== "eighth" ||
-        beamNodes.length !== 1 || (beamNodes[0].attribute("number")?.value ?? "1") !== "1") {
+    const sixteenth: boolean = noteNode.element("type")?.value === "16th" && beamNodes.length === 2 &&
+        beamNodes[0].value === "continue" && (beamNodes[1].value === "end" || beamNodes[1].value === "begin");
+    if (note.isRest() || !note.PrintObject || noteNode.element("grace") ||
+        (!sixteenth && (noteNode.element("type")?.value !== "eighth" || beamNodes.length !== 1)) || (beamNodes[0].attribute("number")?.value ?? "1") !== "1") {
       return;
     }
     const mark: string = beamNodes[0].value;
-    if (mark === "begin") {
+    if (mark === "begin" || (sixteenth && beamNodes[1].value === "end")) {
       this.eighthBeginningBeam = note;
     } else if (start && (mark === "end" || mark === "continue") && start.ParentStaffEntry.ParentStaff === note.ParentStaffEntry.ParentStaff) {
       start.CrossMeasureBeam = note.CrossMeasureBeam = new CrossMeasureBeam(start, note, mark === "continue");
