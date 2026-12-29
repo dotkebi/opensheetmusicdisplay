@@ -3,12 +3,16 @@ import { TestUtils } from "../../Util/TestUtils";
 import { OpenSheetMusicDisplay } from "../../../src/OpenSheetMusicDisplay/OpenSheetMusicDisplay";
 import { GraphicalSlur } from "../../../src/MusicalScore/Graphical/GraphicalSlur";
 import { VoiceEntry, StemDirectionType } from "../../../src/MusicalScore/VoiceData/VoiceEntry";
+import { GraphicalContinuousDynamicExpression } from "../../../src/MusicalScore/Graphical/GraphicalContinuousDynamicExpression";
+import { GraphicalStaffEntry } from "../../../src/MusicalScore/Graphical/GraphicalStaffEntry";
+import { GraphicalVoiceEntry } from "../../../src/MusicalScore/Graphical/GraphicalVoiceEntry";
+import { GraphicalMeasure } from "../../../src/MusicalScore/Graphical/GraphicalMeasure";
 import { PlacementEnum } from "../../../src/MusicalScore/VoiceData/Expressions/AbstractExpression";
 
 /**
  * Notes with grace notes before or after them (a trill's termination) and no stem in the file, as in Quantz, Flute Concerto
  * QV 5:174. Same as osmd-dart's after_grace_notes_stem_slur_test. test_after_grace_notes_stem_slur.musicxml, by measure:
- * 1 E5 slurred below to the grace notes after it, 2 a slur above from F5 to such an E5 with a trill, 3 a grace note before B5,
+ * 1 E5 slurred below to the grace notes after it and a wedge stopped before them (in 5 after them), 2 a slur above from F5 to such an E5 with a trill, 3 a grace note before B5,
  * 4 grace notes after D5 over a second voice, 5 like 1, 6 like 1 without a placement of the slur,
  * 7 a slur between the grace notes after E5 only and one above from F5 over the system break to 8, E5 with a trill and grace
  * notes after it.
@@ -92,5 +96,27 @@ describe("Grace notes after a note: its stem and the slur to them", () => {
         const pieces: GraphicalSlur[] = slurs(7, false);
         expect(pieces.length).to.equal(2);
         expect(pieces[1].bezierEndPt.y - pieces[1].bezierStartPt.y).to.be.lessThan(1.5);
+    });
+
+    it("ends a wedge whose stop is written before the grace notes there, one after them at the barline", () => {
+        // [the wedge's end, the first grace note's head, the barline], relative to the staff line
+        const ends: (measureNumber: number) => [number, number, number] = measureNumber => {
+            const measure: GraphicalMeasure = osmd.GraphicSheet.MeasureList[measureNumber - 1][0];
+            const wedge: GraphicalContinuousDynamicExpression = measure.ParentStaffLine.AbstractExpressions.find(expression =>
+                expression instanceof GraphicalContinuousDynamicExpression &&
+                expression.ContinuousDynamic.StartMultiExpression.SourceMeasureParent.MeasureNumber === measureNumber
+            ) as GraphicalContinuousDynamicExpression;
+            const entry: GraphicalStaffEntry = measure.staffEntries[measure.staffEntries.length - 1];
+            const grace: GraphicalVoiceEntry = entry.graphicalVoiceEntries.find(gve => gve.parentVoiceEntry.IsGrace);
+            const x: number = measure.PositionAndShape.RelativePosition.x;
+            return [Math.max(...wedge.Lines.flatMap(line => [line.Start.x, line.End.x])),
+                x + entry.PositionAndShape.RelativePosition.x + grace.PositionAndShape.RelativePosition.x - 0.5,
+                x + measure.PositionAndShape.BorderRight];
+        };
+        const [before, grace]: [number, number, number] = ends(1);
+        expect(before).to.be.lessThan(grace);
+        expect(before).to.be.greaterThan(grace - 1.5);
+        const [after, , barline]: [number, number, number] = ends(5);
+        expect(after).to.be.greaterThan(barline - 1.5);
     });
 });
