@@ -182,6 +182,8 @@ Fix the length of voltas for first measures in a system
 (whose lengths were wrongly extended by the width of the clef, key signature, etc. (beginInstructions) in Vexflow 1.2.93)
 draw(): draw the hooks, the number and the line in a group, class vf-volta (custom addition), which a volta of one shape
   (the line of a middle measure) is merged into (see svgcontext.js)
+draw(): the text centred over the hook's height as a square beside it, instead of at a fixed offset, but never less than
+  MIN_TEXT_OFFSET right of the hook, so that a longer text ("1st and 2nd verse.") doesn't lie across it (custom fix)
 
 strokes.js (custom addition):
 option span_notes_resolver: the stroke spans the Y range of its note and of the notes the resolver returns
