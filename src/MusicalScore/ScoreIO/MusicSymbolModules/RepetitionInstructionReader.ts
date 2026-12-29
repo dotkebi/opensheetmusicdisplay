@@ -656,8 +656,10 @@ export class RepetitionInstructionReader {
           // }
           break;
         case RepetitionInstructionEnum.Segno:
-          if (RepetitionInstruction.IsSignOfJump(instruction, this.repetitionInstructions, this.musicSheet.SourceMeasures[instruction.measureIndex])) {
-            // the sign printed with a D.S. (<direction> with "D.S. al Fine" and <segno/>): drawn, neither a segno of its own nor a D.S.
+          if (RepetitionInstruction.IsSignOfJump(instruction, this.repetitionInstructions, this.musicSheet.SourceMeasures[instruction.measureIndex]) ||
+              RepetitionInstruction.IsSignUnderNamedJump(instruction, this.repetitionInstructions)) {
+            // the sign printed with a D.S. (<direction> with "D.S. al Fine" and <segno/>), or one that no D.S. goes back to
+            //   while the D.S. after it names its segno: drawn, neither a segno of its own nor a D.S.
             signsOfJumps.add(instruction);
             break;
           }

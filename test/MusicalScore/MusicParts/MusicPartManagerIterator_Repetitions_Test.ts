@@ -4,6 +4,9 @@ import { OpenSheetMusicDisplay } from "../../../src/OpenSheetMusicDisplay/OpenSh
 import { MusicPartManagerIterator } from "../../../src/MusicalScore/MusicParts/MusicPartManagerIterator";
 import { RepetitionInstruction, RepetitionInstructionEnum } from "../../../src/MusicalScore/VoiceData/Instructions/RepetitionInstruction";
 import { Repetition } from "../../../src/MusicalScore/MusicSource/Repetition";
+import { DynamicsContainer } from "../../../src/MusicalScore/VoiceData/HelperObjects/DynamicsContainer";
+import { ContinuousDynamicExpression } from "../../../src/MusicalScore/VoiceData/Expressions/ContinuousExpressions/ContinuousDynamicExpression";
+import { InstantaneousDynamicExpression } from "../../../src/MusicalScore/VoiceData/Expressions/InstantaneousDynamicExpression";
 
 /**
  * The order in which the iterator (cursor and playback) plays the measures of repetitions: repeat signs, endings, D.C.
@@ -322,5 +325,88 @@ describe("MusicPartManagerIterator measure order with repetitions", () => {
             4, 5, 6, 7, 5, 6, 8, 9, 5, 6, 7,
             10, 11, 10, 12, 10, 11, 13,
         ]);
+    });
+    const whole: string =
+        "<note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type></note>";
+    const attributes: string = "<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time>" +
+        "<clef><sign>G</sign><line>2</line></clef></attributes>";
+    /** A one-part score of the contents of its measures. */
+    function scoreOf(...contents: string[]): Document {
+        return new DOMParser().parseFromString("<?xml version=\"1.0\" encoding=\"UTF-8\"?><score-partwise version=\"4.0\"><part-list>" +
+            "<score-part id=\"P1\"><part-name>Voice</part-name></score-part></part-list><part id=\"P1\">" +
+            contents.map((content, i) => `<measure number="${i + 1}">${i === 0 ? attributes : ""}${content}</measure>`).join("") +
+            "</part></score-partwise>", "application/xml");
+    }
+    function ending(side: string, number: number, type: string, more: string = ""): string {
+        return `<barline location="${side}"><ending number="${number}" type="${type}"/>${more}</barline>`;
+    }
+    const segno: string = "<direction placement=\"above\"><direction-type><segno/></direction-type>";
+    const backward: string = "<repeat direction=\"backward\"/>";
+
+    /**
+     * Harris, After the Ball (Ditson): the D.S. of m112 names the segno of m9 (<sound dalsegno="verse">). The piano prints another
+     * sign at m25, the voice one after its "D. S." in m112, both without a name: drawn only, neither a D.S. nor a segno to go back to.
+     */
+    it("takes unnamed segnos before a D.S. that names its segno as signs only", async () => {
+        expect(await playedMeasures(scoreOf(
+            whole, segno + "<sound segno=\"verse\"/></direction>" + whole, whole, segno + "</direction>" + whole,
+            "<direction placement=\"above\"><direction-type><words>D. S.</words></direction-type></direction>" +
+            segno + "<offset>3</offset></direction>" + whole + "<sound dalsegno=\"verse\"/>"
+        ))).to.deep.equal([0, 1, 2, 3, 4, 1, 2, 3, 4]);
+        const types: RepetitionInstructionEnum[][] = osmd.Sheet.SourceMeasures.map(measure =>
+            measure.FirstRepetitionInstructions.concat(measure.LastRepetitionInstructions)
+                .filter(instruction => !instruction.Implicit).map(instruction => instruction.type));
+        expect(types[2]).to.not.include(RepetitionInstructionEnum.DalSegno);
+        expect(types[3]).to.include(RepetitionInstructionEnum.Segno);
+        expect(types[4]).to.include.members([RepetitionInstructionEnum.Segno, RepetitionInstructionEnum.DalSegno]);
+    });
+
+    /**
+     * Cohan, The Yankee Doodle Boy (Mills): a segno (m5), endings 1 (m81-82, with a backward repeat, no forward repeat is printed)
+     * and 2 (m83-84, "D.S."). The D.S.'s repetition took the endings, so the second pass of the repeat played both.
+     */
+    it("gives the endings after a segno to the repeat that has them", async () => {
+        expect(await playedMeasures(scoreOf(
+            whole, segno + "<sound segno=\"entry\"/></direction>" + whole, whole,
+            ending("left", 1, "start") + whole + ending("right", 1, "stop", backward),
+            ending("left", 2, "start") + whole + "<direction placement=\"below\"><direction-type><words>D.S.</words></direction-type>" +
+            "</direction><sound dalsegno=\"entry\"/>" + ending("right", 2, "stop")
+        ))).to.deep.equal([0, 1, 2, 3, 1, 2, 4, 1, 2, 4]);
+    });
+
+    /**
+     * Strauss, Mein Herr Marquis: p before the endings, a crescendo in the first one (m62), nothing in the second (m72). The second
+     * ending is played without the first, so the p goes on; the crescendo stayed active there and after it.
+     */
+    it("doesn't keep a dynamic of an earlier ending active in the later one", async () => {
+        function wedge(type: string): string {
+            return `<direction><direction-type><wedge type="${type}"/></direction-type></direction>`;
+        }
+        await osmd.load(scoreOf(
+            "<direction><direction-type><dynamics><p/></dynamics></direction-type></direction>" + whole,
+            ending("left", 1, "start") + wedge("crescendo") + whole + wedge("stop") + ending("right", 1, "stop", backward),
+            ending("left", 2, "start") + whole + ending("right", 2, "discontinue"),
+            whole
+        ));
+        const dynamics: DynamicsContainer[] = osmd.Sheet.TimestampSortedDynamicExpressionsList;
+        if (dynamics.length === 0) { // the list is filled by the application (see 02front osmd-dynamics-patch)
+            for (const measure of osmd.Sheet.SourceMeasures) {
+                for (const expression of measure.StaffLinkedExpressions[0]) {
+                    const dynamic: ContinuousDynamicExpression | InstantaneousDynamicExpression =
+                        expression.StartingContinuousDynamic ?? expression.InstantaneousDynamic;
+                    if (dynamic) {
+                        dynamics.push(new DynamicsContainer(dynamic, 0));
+                    }
+                }
+            }
+        }
+        const active: string[] = [];
+        const iterator: MusicPartManagerIterator = osmd.Sheet.MusicPartManager.getIterator();
+        while (!iterator.EndReached) {
+            const isWedge: boolean = iterator.ActiveDynamicExpressions[0] instanceof ContinuousDynamicExpression;
+            active.push(`${iterator.CurrentMeasureIndex + 1}:${isWedge ? "cresc" : "p"}`);
+            iterator.moveToNext();
+        }
+        expect(active).to.deep.equal(["1:p", "2:cresc", "1:p", "3:p", "4:p"]);
     });
 });

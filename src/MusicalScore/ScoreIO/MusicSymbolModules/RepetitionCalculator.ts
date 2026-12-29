@@ -303,9 +303,21 @@ export class RepetitionCalculator {
         case RepetitionInstructionEnum.Ending:
             // without a forward repeat, the repetition starts after the previous one (or at the start of the movement)
             currentRepetition = this.getOrCreateCurrentRepetition(this.lastRepetitionCommonPartStartIndex);
-            currentRepetitionInstruction.parentRepetition = currentRepetition.RepetitonUnderConstruction;
             const isFirstEndingStart: boolean = currentRepetitionInstruction.endingIndices.includes(1) &&
                                                 currentRepetitionInstruction.alignment === AlignmentType.Begin;
+            if (isFirstEndingStart && currentRepetition.SegnoFound &&
+                currentRepetition.RepetitonUnderConstruction.BackwardJumpInstructions.length === 0 &&
+                Object.keys(currentRepetition.RepetitonUnderConstruction.EndingIndexDict).length === 0 &&
+                this.endingIsRepeated(this.currentMeasureIndex)) {
+                // the endings of the backward repeat after the segno, not of the segno's D.S. after them: taken by the D.S., the repeat
+                //   had no endings and its second pass played both (Cohan, The Yankee Doodle Boy: m1-82, 5-84, 5-80, 83-84).
+                const repeatStart: number = currentRepetition.RepetitonUnderConstruction.StartIndex;
+                currentRepetition = this.createNewRepetition(repeatStart);
+                currentRepetition.RepetitonUnderConstruction.startMarker =
+                  new RepetitionInstruction(repeatStart, RepetitionInstructionEnum.None, AlignmentType.Begin,
+                                            currentRepetition.RepetitonUnderConstruction);
+            }
+            currentRepetitionInstruction.parentRepetition = currentRepetition.RepetitonUnderConstruction;
             if (isFirstEndingStart) {
                 if (currentRepetition.RepetitonUnderConstruction.BackwardJumpInstructions.length > 0 ||
                     currentRepetition.RepetitonUnderConstruction.EndingIndexDict.hasOwnProperty(1)) {
@@ -932,13 +944,22 @@ export class RepetitionCalculator {
       return this.findInstructionInMainListBackwards(RepetitionInstructionEnum.Segno, startMeasureIndex);
   }
 
+  /** Whether the ending that starts at the measure ends with a backward repeat. */
+  private endingIsRepeated(measureIndex: number): boolean {
+      const end: RepetitionInstruction = this.repetitionInstructions.find(instruction => instruction.measureIndex >= measureIndex &&
+        instruction.type === RepetitionInstructionEnum.Ending && instruction.alignment !== AlignmentType.Begin);
+      return end !== undefined && this.repetitionInstructions.some(instruction =>
+        instruction.type === RepetitionInstructionEnum.BackJumpLine && instruction.measureIndex === end.measureIndex);
+  }
+
   /**
    * Whether the instruction is a named segno that no D.S. names while D.S. name their segno: drawn only (see RepetitionInstruction.SegnoLabel),
-   * or the sign printed with the D.S. of its measure.
+   * or the sign printed with the D.S. of its measure, or an unnamed one before a D.S. that names its segno (IsSignUnderNamedJump).
    */
   private isDrawnOnlySegno(instruction: RepetitionInstruction): boolean {
       return instruction.type === RepetitionInstructionEnum.Segno && (
         instruction.SegnoLabel !== undefined && this.dalSegnoLabels.size > 0 && !this.dalSegnoLabels.has(instruction.SegnoLabel) ||
+        RepetitionInstruction.IsSignUnderNamedJump(instruction, this.repetitionInstructions) ||
         // the sign printed with a D.S. at the end of its measure: no D.S. goes back to it (RepetitionInstruction.IsSignOfJump)
         RepetitionInstruction.IsSignOfJump(instruction, this.repetitionInstructions, this.musicSheet.SourceMeasures[instruction.measureIndex]));
   }
