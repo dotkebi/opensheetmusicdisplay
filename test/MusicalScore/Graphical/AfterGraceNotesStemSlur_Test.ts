@@ -64,7 +64,7 @@ describe("Grace notes after a note: its stem and the slur to them", () => {
     });
 
     it("draws the slur to the grace notes below, from the notehead and not from the end of the stem", () => {
-        for (const measureNumber of [1, 2, 5]) {
+        for (const measureNumber of [1, 2, 5, 6]) {
             const toGrace: GraphicalSlur[] = slurs(measureNumber, true);
             expect(toGrace.length, `m${measureNumber}`).to.equal(1);
             expect(toGrace[0].placement, `m${measureNumber}`).to.equal(PlacementEnum.Below);
@@ -80,6 +80,12 @@ describe("Grace notes after a note: its stem and the slur to them", () => {
         const highest: number = Math.min(...Array.from({ length: 21 }, (_, i) => slur.calculateCurvePointAtIndex(i / 20).y));
         expect(slur.bezierStartPt.y - highest).to.be.lessThan(0.8);
         expect(slur.bezierEndPt.y).to.be.greaterThan(-1); // at the notehead
+    });
+
+    it("draws a slur between the grace notes after a note below them", () => {
+        const between: GraphicalSlur[] = slurs(7, true);
+        expect(between.length).to.equal(1);
+        expect(between[0].placement).to.equal(PlacementEnum.Below);
     });
 
     it("keeps the end of a slur from the system before low, at a first note with a trill and grace notes after it", () => {

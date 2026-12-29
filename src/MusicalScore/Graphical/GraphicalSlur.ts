@@ -3227,6 +3227,19 @@ export class GraphicalSlur extends GraphicalCurve {
                 return;
             }
         }
+        // A slur to the grace notes after its own start note (a trill's termination) goes on the side of their heads, whatever
+        //   the start note's stem: below them with their stems up (Quantz, Flute Concerto QV 5:174 I m85, m86: F#5 with its
+        //   stem down). Same as osmd-dart. A slur to grace notes before a later main note goes by the start note, see below.
+        // So does one between those grace notes, which share the main note's staff entry (Haydn, Cello Concerto No. 2 m142).
+        const ownAfterGrace: VoiceEntry = this.slur.EndNote?.ParentVoiceEntry;
+        const slurStart: VoiceEntry = this.slur.StartNote?.ParentVoiceEntry;
+        if ((GraphicalSlur.isToOwnAfterGrace(slurStart, ownAfterGrace) ||
+            slurStart?.IsGrace && slurStart.GraceAfterMainNote && ownAfterGrace?.IsGrace && ownAfterGrace.GraceAfterMainNote &&
+            slurStart.ParentSourceStaffEntry === ownAfterGrace.ParentSourceStaffEntry) &&
+            (ownAfterGrace.StemDirection === StemDirectionType.Up || ownAfterGrace.StemDirection === StemDirectionType.Down)) {
+            this.placement = ownAfterGrace.StemDirection === StemDirectionType.Up ? PlacementEnum.Below : PlacementEnum.Above;
+            return;
+        }
         const startStaffEntry: GraphicalStaffEntry = this.staffEntries[0];
         const endStaffEntry: GraphicalStaffEntry = this.staffEntries[this.staffEntries.length - 1];
 
