@@ -66,6 +66,12 @@
    static get ARTICULATION_CLEARANCE() {
      return 1.5;
    }
+
+   // VexFlowPatch: how much farther (staff spaces) the line of a tuplet of one note is over its stem's tip: the number is right
+   //   over the stem, which reached into it (Schubert, Impromptu D 899 No. 1 m120). As in osmd-dart.
+   static get SINGLE_NOTE_CLEARANCE() {
+     return 0.6;
+   }
    // VexFlowPatch: the arc of a curved bracket (see drawCurvedBracket()), in staff spaces: how far its ends are from the
    //   tuplet's line towards the notes, how far its control points are from its ends (the arc's top is at 3/4 of that), and
    //   its control points' distance that makes its thickness. The arc passes over the
@@ -456,7 +462,7 @@
  
        for (let i = 0; i < notes.length; ++i) {
          const top_y = notes[i].getStemDirection() === Stem.UP
-           ? notes[i].getStemExtents().topY - 10
+           ? notes[i].getStemExtents().topY - 10 * (this.notes.length === 1 ? 1 + Tuplet.SINGLE_NOTE_CLEARANCE : 1)
            : notes[i].getStemExtents().baseY - 20;
  
          if (top_y < y_pos) {

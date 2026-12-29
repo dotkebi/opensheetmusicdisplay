@@ -1447,6 +1447,52 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
             new PointF2D(stopX - offsetX, stopY + totalStrokesHeight / 2 - offsetY));
     }
 
+    /** The least room over and under the strokes of a tremolo between two notes to an accidental that isn't beside them, in
+     *  staff spaces (tremoloStrokesBetweenNotes(), VexFlowConverter.tremoloStrokesMeetAccidental()). */
+    public static readonly TremoloAccidentalGapY: number = 0.1;
+
+    /**
+     * The centers of the strokes of a tremolo between two notes at its two notes, for notes with stems in the same direction: in
+     * staff spaces towards the stem tips, as startTip and stopTip (the tips) and startEdge and stopEdge (the outer edges of the
+     * noteheads nearest them, from which the free stems begin). height: of all strokes together; part: the strokes' length as a
+     * part of the space between the stems. Used for the drawn notes (tremoloStrokesBetweenNotes()) and, to reserve room before
+     * they are laid out, for the notes' lines (VexFlowConverter.tremoloStrokesMeetAccidental()). Same as osmd-dart.
+     */
+    public static tremoloStrokeHeights(startTip: number, stopTip: number, startEdge: number, stopEdge: number,
+                                       height: number, part: number, rules: EngravingRules): [number, number] {
+        const maxSlant: number = rules.TremoloBetweenNotesMaxSlant;
+        const yPadding: number = rules.TremoloBetweenNotesYPadding;
+        let startAnchor: number = (startTip + startEdge) / 2;
+        let stopAnchor: number = (stopTip + stopEdge) / 2;
+        // Stems of different lengths (VexFlowMeasure.alignTremoloPairStems() lengthens the shorter one to the line of the
+        //   tips): the strokes lie in the middle of the stem region both stems share, parallel to the line of the tips,
+        //   instead of each end in the middle of its own stem's region, which slanted them from the lower notehead up to the
+        //   other stem (Mozart, Bassoon Concerto K.191 I, piano LH m1-4). With stems of the same length, it is the same place.
+        const sharedFrom: number = Math.max(startEdge, stopEdge);
+        const sharedTo: number = Math.min(startTip, stopTip);
+        if (sharedTo - sharedFrom >= height + yPadding) {
+            const tipSlant: number = Math.min(maxSlant, Math.max(-maxSlant, stopTip - startTip));
+            startAnchor = (sharedFrom + sharedTo - tipSlant) / 2;
+            stopAnchor = (sharedFrom + sharedTo + tipSlant) / 2;
+        }
+        // The slant is limited, and is the rise or fall from one anchor to the other: the strokes lie on that line, so a stroke
+        //   shorter than the space between the anchors rises or falls only its part of it. The whole slant over the short,
+        //   centred strokes between long notes stood them up steeply (Mozart, K.191 III piano RH m380: A4/C5 and E-flat4 dotted
+        //   halves, one unit over about one unit of stroke; the print's strokes run along the line of the stem tips).
+        const middle: number = (startAnchor + stopAnchor) / 2;
+        const slant: number = part * Math.min(maxSlant, Math.max(-maxSlant, stopAnchor - startAnchor));
+        const start: number = middle - slant / 2;
+        const stop: number = middle + slant / 2;
+        // The strokes keep their distance from the noteheads and don't go past the stem tips: they are moved, e.g. when the
+        //   slant was limited above (for notes far apart), which takes them out of the middle of the stems' free regions.
+        const minimumShift: number = Math.max(startEdge - start, stopEdge - stop) + yPadding + height / 2;
+        const maximumShift: number = Math.min(startTip - start, stopTip - stop) - height / 2;
+        const shift: number = minimumShift <= maximumShift
+            ? Math.min(Math.max(0, minimumShift), maximumShift) // the smallest shift within both
+            : (minimumShift + maximumShift) / 2; // not possible (e.g. very short stems): balance the violations
+        return [start + shift, stop + shift];
+    }
+
     /**
      * Where the strokes between the two notes of a TremoloBetweenNotes go: the line on which they are centered, from (startX, startY)
      * to (stopX, stopY), and their total height, in units of the frame of each note (frameOf(), from the notes' VexFlow pixels),
@@ -1474,26 +1520,20 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
         if (vfStartNote.getAttribute("type") === "GhostNote" || vfStopNote.getAttribute("type") === "GhostNote") {
             return undefined; // invisible notes (print-object="no")
         }
-        let accidentalLimit = Infinity;
         const startFrame: ITremoloNoteFrame = frameOf(startGNote);
         const stopFrame: ITremoloNoteFrame = frameOf(stopGNote);
 
         // stroke dimensions (in units):
         const totalStrokesHeight: number = tremolo.strokes * rules.TremoloBetweenNotesStrokeThickness +
             (tremolo.strokes - 1) * rules.TremoloBetweenNotesStrokeGap;
-        const yPadding: number = rules.TremoloBetweenNotesYPadding;
 
         // calculate the anchor points of the line on which the strokes are centered (in units):
         let leftX: number;
         let rightX: number;
-        let startAnchorY: number;
-        let stopAnchorY: number;
-        // allowed y range for the stroke group center at each note (in units), so that the strokes
-        //   keep their distance from the noteheads and don't exceed the stem tips (used for stemmed notes):
-        let startCenterMinY: number = -Infinity;
-        let startCenterMaxY: number = Infinity;
-        let stopCenterMinY: number = -Infinity;
-        let stopCenterMaxY: number = Infinity;
+        // the centers of the strokes at both notes for strokes over a part of the space between the anchors:
+        let heights: (part: number) => [number, number];
+        // the ink of the second chord's accidentals, for strokes between stems:
+        const accidentals: { left: number, top: number, bottom: number }[] = [];
         const startNoteHasStem: boolean = (vfStartNote as any).hasStem?.() && !!vfStartNote.getStem();
         const stopNoteHasStem: boolean = (vfStopNote as any).hasStem?.() && !!vfStopNote.getStem();
         if (startNoteHasStem && stopNoteHasStem && vfStartNote.getStemDirection() === vfStopNote.getStemDirection()) {
@@ -1503,12 +1543,6 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
             rightX = stopFrame.x(vfStopNote.getStemX());
             const startYs: number[] = vfStartNote.getYs();
             const stopYs: number[] = vfStopNote.getYs();
-            // Keep the three-stroke group clear of the following chord's accidental.
-            if (tremolo.strokes >= 3 && tremolo.stopNote.Pitch?.AccidentalXml && vfStopNote instanceof VF.StaveNote) {
-                const edge = Math.min(...stopYs.flatMap((_, i) =>
-                    (VF.GraceNoteGroup as any).accidentalInk(vfStopNote, i).map((box: any) => stopFrame.x(box.getX()))));
-                if (edge - leftX >= 1.5) { accidentalLimit = edge - 0.22; }
-            }
             // y of the notehead the free stem region begins at (for chords, the notehead closest to the stem tip):
             const startInnerNoteheadY: number = direction === 1 ? Math.min(...startYs) : Math.max(...startYs);
             const stopInnerNoteheadY: number = direction === 1 ? Math.min(...stopYs) : Math.max(...stopYs);
@@ -1519,31 +1553,19 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
             const stopTipY: number = stopFrame.y(vfStopNote.getStemExtents().topY);
             const startNoteheadEdgeY: number = startFrame.y(startInnerNoteheadY) - noteheadEdgeOffset;
             const stopNoteheadEdgeY: number = stopFrame.y(stopInnerNoteheadY) - noteheadEdgeOffset;
-            startAnchorY = (startTipY + startNoteheadEdgeY) / 2;
-            stopAnchorY = (stopTipY + stopNoteheadEdgeY) / 2;
-            // Stems of different lengths (VexFlowMeasure.alignTremoloPairStems() lengthens the shorter one to the line of the
-            //   tips): the strokes lie in the middle of the stem region both stems share, parallel to the line of the tips,
-            //   instead of each end in the middle of its own stem's region, which slanted them from the lower notehead up to the
-            //   other stem (Mozart, Bassoon Concerto K.191 I, piano LH m1-4). With stems of the same length, it is the same place.
-            const sharedFrom: number = direction === 1 ? Math.max(startTipY, stopTipY) : Math.max(startNoteheadEdgeY, stopNoteheadEdgeY);
-            const sharedTo: number = direction === 1 ? Math.min(startNoteheadEdgeY, stopNoteheadEdgeY) : Math.min(startTipY, stopTipY);
-            if (sharedTo - sharedFrom >= totalStrokesHeight + yPadding) {
-                const sharedCenter: number = (sharedFrom + sharedTo) / 2;
-                const maxSlantOfTips: number = rules.TremoloBetweenNotesMaxSlant;
-                const tipSlant: number = Math.min(maxSlantOfTips, Math.max(-maxSlantOfTips, stopTipY - startTipY));
-                startAnchorY = sharedCenter - tipSlant / 2;
-                stopAnchorY = sharedCenter + tipSlant / 2;
-            }
-            if (direction === 1) { // stems up: tips above the noteheads (lower y)
-                startCenterMinY = startTipY + totalStrokesHeight / 2; // group must not exceed the stem tip
-                startCenterMaxY = startNoteheadEdgeY - yPadding - totalStrokesHeight / 2; // group must keep its distance from the notehead
-                stopCenterMinY = stopTipY + totalStrokesHeight / 2;
-                stopCenterMaxY = stopNoteheadEdgeY - yPadding - totalStrokesHeight / 2;
-            } else { // stems down: tips below the noteheads
-                startCenterMinY = startNoteheadEdgeY + yPadding + totalStrokesHeight / 2;
-                startCenterMaxY = startTipY - totalStrokesHeight / 2;
-                stopCenterMinY = stopNoteheadEdgeY + yPadding + totalStrokesHeight / 2;
-                stopCenterMaxY = stopTipY - totalStrokesHeight / 2;
+            // (from here in units towards the stem tips)
+            heights = (part: number): [number, number] => {
+                const [start, stop]: [number, number] = VexFlowMusicSheetDrawer.tremoloStrokeHeights(
+                    -direction * startTipY, -direction * stopTipY, -direction * startNoteheadEdgeY, -direction * stopNoteheadEdgeY,
+                    totalStrokesHeight, part, rules);
+                return [-direction * start, -direction * stop];
+            };
+            if (vfStopNote instanceof VF.StaveNote) {
+                for (let i: number = 0; i < stopYs.length; i++) {
+                    for (const box of (VF.GraceNoteGroup as any).accidentalInk(vfStopNote, i)) {
+                        accidentals.push({left: stopFrame.x(box.getX()), top: stopFrame.y(box.getY()), bottom: stopFrame.y(box.getY() + box.getH())});
+                    }
+                }
             }
         } else {
             // stemless notes (e.g. whole notes) or opposite stem directions: anchor the strokes between the noteheads
@@ -1553,8 +1575,14 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
             rightX = stopFrame.x(stopBoundingBox.getX()); // starts at the leftmost modifier, so the strokes also avoid e.g. accidentals
             const startNoteheadBounds: {y_top: number, y_bottom: number} = (vfStartNote as any).getNoteHeadBounds();
             const stopNoteheadBounds: {y_top: number, y_bottom: number} = (vfStopNote as any).getNoteHeadBounds();
-            startAnchorY = startFrame.y((startNoteheadBounds.y_top + startNoteheadBounds.y_bottom) / 2);
-            stopAnchorY = stopFrame.y((stopNoteheadBounds.y_top + stopNoteheadBounds.y_bottom) / 2);
+            const startAnchorY: number = startFrame.y((startNoteheadBounds.y_top + startNoteheadBounds.y_bottom) / 2);
+            const stopAnchorY: number = stopFrame.y((stopNoteheadBounds.y_top + stopNoteheadBounds.y_bottom) / 2);
+            heights = (part: number): [number, number] => {
+                const middle: number = (startAnchorY + stopAnchorY) / 2;
+                const slant: number = part * Math.min(rules.TremoloBetweenNotesMaxSlant,
+                    Math.max(-rules.TremoloBetweenNotesMaxSlant, stopAnchorY - startAnchorY));
+                return [middle - slant / 2, middle + slant / 2];
+            };
         }
 
         // horizontal start/end of the strokes (in units), centered between the stems (or noteheads):
@@ -1574,43 +1602,33 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
             log.debug("VexFlowMusicSheetDrawer.drawTremoloBetweenTwoNotes: not enough horizontal space to draw tremolo strokes.");
             return undefined;
         }
-        const midpoint = (leftX + rightX) / 2;
+        const midpoint: number = (leftX + rightX) / 2;
+        // An accidental of the second note or chord, whichever of its notes has it, that reaches the strokes' height: they end
+        //   before it (Wieniawski Op.17, piano m125-141). One above or below them leaves them centred. As in osmd-dart.
+        let accidentalLimit: number = Infinity;
+        if (accidentals.length > 0) {
+            const [startCenterY, stopCenterY]: [number, number] = heights(strokeLength / availableSpace);
+            const half: number = totalStrokesHeight / 2 + VexFlowMusicSheetDrawer.TremoloAccidentalGapY;
+            let edge: number = Infinity;
+            for (const {left, top, bottom} of accidentals) {
+                // (the strokes' center where they come to the accidental)
+                const along: number = Math.min(1, Math.max(0, (left - midpoint) / strokeLength + 0.5));
+                const centerY: number = startCenterY + (stopCenterY - startCenterY) * along;
+                if (bottom > Math.min(centerY, stopCenterY) - half && top < Math.max(centerY, stopCenterY) + half) {
+                    edge = Math.min(edge, left);
+                }
+            }
+            if (edge - leftX >= 1.5) {
+                accidentalLimit = edge - 0.22;
+            }
+        }
         // Shorten symmetrically before moving a minimum-length stroke off centre.
         strokeLength = Math.min(strokeLength, Math.max(minimumStrokeLength, 2 * (accidentalLimit - midpoint)));
-        const xCenter = Math.min(midpoint, accidentalLimit - strokeLength / 2);
+        const xCenter: number = Math.min(midpoint, accidentalLimit - strokeLength / 2);
         const startX: number = xCenter - strokeLength / 2;
         const stopX: number = xCenter + strokeLength / 2;
 
-        // vertical center of the strokes at start and stop (in units), with the slant (vertical rise/fall) limited:
-        const yMiddle: number = (startAnchorY + stopAnchorY) / 2;
-        let slant: number = stopAnchorY - startAnchorY;
-        const maxSlant: number = rules.TremoloBetweenNotesMaxSlant;
-        if (Math.abs(slant) > maxSlant) {
-            slant = Math.sign(slant) * maxSlant;
-        }
-        // that is the rise or fall from one anchor to the other: the strokes lie on that line, so a stroke shorter than the
-        //   space between the anchors rises or falls only its part of it. The whole slant over the short, centred strokes
-        //   between long notes stood them up steeply (Mozart, K.191 III piano RH m380: A4/C5 and E-flat4 dotted halves, one
-        //   unit over about one unit of stroke; the print's strokes run along the line of the stem tips). Same as osmd-dart.
-        if (availableSpace > 0) {
-            slant *= strokeLength / availableSpace;
-        }
-        let startY: number = yMiddle - slant / 2;
-        let stopY: number = yMiddle + slant / 2;
-
-        // shift the stroke group vertically if necessary to keep it within the allowed range at both notes,
-        //   e.g. when the slant was limited above (for notes far apart),
-        //   which moves the group out of the middle of the stems' free regions:
-        const minimumYShift: number = Math.max(startCenterMinY - startY, stopCenterMinY - stopY);
-        const maximumYShift: number = Math.min(startCenterMaxY - startY, stopCenterMaxY - stopY);
-        let yShift: number = 0;
-        if (minimumYShift <= maximumYShift) {
-            yShift = Math.min(Math.max(0, minimumYShift), maximumYShift); // smallest shift that satisfies both ranges
-        } else {
-            yShift = (minimumYShift + maximumYShift) / 2; // both ranges can't be satisfied (e.g. very short stems): balance the violations
-        }
-        startY += yShift;
-        stopY += yShift;
+        const [startY, stopY]: [number, number] = heights(availableSpace > 0 ? strokeLength / availableSpace : 1);
         return {startX, stopX, startY, stopY, totalStrokesHeight};
     }
 

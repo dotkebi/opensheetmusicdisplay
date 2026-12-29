@@ -34,7 +34,7 @@ import { VexFlowAccidentalMark } from "./VexFlowAccidentalMark";
 import { VexFlowHarmonicGlyph } from "./VexFlowHarmonicGlyph";
 import { OtherTechnical } from "../../VoiceData/OtherTechnical";
 import { VexFlowTremoloStaccato } from "./VexFlowTremoloStaccato";
-import { unitInPixels } from "./VexFlowMusicSheetDrawer";
+import { unitInPixels, VexFlowMusicSheetDrawer } from "./VexFlowMusicSheetDrawer";
 import { EngravingRules } from "../EngravingRules";
 import { Note, TremoloBetweenNotes, TremoloInfo } from "../../../MusicalScore/VoiceData/Note";
 import StaveNote = VF.StaveNote;
@@ -648,6 +648,66 @@ export class VexFlowConverter {
         return direction === StemDirectionType.Up ? 1 : -1;
     }
 
+    /** How far (staff spaces) an accidental reaches over and under its note's centre line, by its MusicXML name; a sharp's or
+     *  natural's by default. */
+    private static readonly accidentalReach: {[name: string]: [number, number]} = {
+        "double-sharp": [0.5, 0.5],
+        "flat": [1.75, 0.7],
+        "flat-flat": [1.75, 0.7],
+        "natural-flat": [1.75, 1.35],
+    };
+
+    /** Whether the strokes of a tremolo between two notes come at the height of an accidental printed at any note of its second
+     *  chord, as far as the notes tell before they are laid out: the strokes lie in the middle of the stems
+     *  (VexFlowMusicSheetDrawer.tremoloStrokeHeights(), by which they are drawn too), taken at VexFlow's length.
+     *  False for notes without stems or with opposite ones: their strokes go between the noteheads, before the accidentals.
+     *  Same as osmd-dart. */
+    public static tremoloStrokesMeetAccidental(pair: TremoloBetweenNotes, rules: EngravingRules): boolean {
+        const stop: Note = pair.stopNote;
+        if (!stop || !(pair.strokes > 0) || pair.startNote.isRest() || stop.isRest() || pair.startNote.TypeLength.RealValue >= 1) {
+            return false;
+        }
+        const line: (note: Note) => number = note =>
+            (note.Pitch.Octave * 7 + [0, 2, 4, 5, 7, 9, 11].indexOf(note.Pitch.FundamentalNote)) / 2;
+        const drawn: (note: Note) => Note[] = note =>
+            note.ParentVoiceEntry.Notes.filter(other => !other.isRest() && other.PrintObject && other.Pitch);
+        const starts: Note[] = drawn(pair.startNote);
+        const stops: Note[] = drawn(stop);
+        if (starts.length === 0 || stops.length === 0) {
+            return false;
+        }
+        const startSide: number = VexFlowConverter.entryStemSide(pair.startNote.ParentVoiceEntry);
+        const stopSide: number = VexFlowConverter.entryStemSide(stop.ParentVoiceEntry);
+        if (startSide !== undefined && stopSide !== undefined && startSide !== stopSide) {
+            return false;
+        }
+        const side: number = stopSide ?? startSide;
+        const height: number = pair.strokes * rules.TremoloBetweenNotesStrokeThickness +
+            (pair.strokes - 1) * rules.TremoloBetweenNotesStrokeGap;
+        const long: boolean = pair.startNote.TypeLength.RealValue >= 0.25 && stop.TypeLength.RealValue >= 0.25;
+        const part: number = Math.min(rules.TremoloBetweenNotesMaxLengthFactor, long ? rules.TremoloBetweenNotesLongNoteStrokeFactor : 1);
+        const stemLength: number = (VF.Stem as any).HEIGHT / unitInPixels;
+        // (the stems' direction not given: either)
+        return (side === undefined ? [1, -1] : [side]).some(up => {
+            const inner: (notes: Note[]) => number = notes => Math.max(...notes.map(note => up * line(note)));
+            const start: number = inner(starts);
+            const end: number = inner(stops);
+            // (as VexFlowMeasure.alignTremoloPairStems() lengthens the shorter stem)
+            const tip: number = Math.max(start, end) + stemLength - rules.TremoloBetweenNotesMaxSlant;
+            const [startCenter, stopCenter]: [number, number] = VexFlowMusicSheetDrawer.tremoloStrokeHeights(
+                Math.max(start + stemLength, tip), Math.max(end + stemLength, tip), start + 0.5, end + 0.5, height, part, rules);
+            const edge: number = Math.min((startCenter + stopCenter) / 2, stopCenter) - height / 2;
+            return stops.some(note => {
+                const accidental: string = note.Pitch.AccidentalXml;
+                if (!accidental) {
+                    return false;
+                }
+                const [over, under]: [number, number] = VexFlowConverter.accidentalReach[accidental] ?? [1.4, 1.4];
+                return up * line(note) + (up === 1 ? over : under) > edge - VexFlowMusicSheetDrawer.TremoloAccidentalGapY;
+            });
+        });
+    }
+
     /** The side of the stems of a rest's voice in its measure on its staff (entryStemSide()): 1 all up, -1 all down, else
      *  (none, both, or notes without stems) undefined. */
     public static voiceStemSide(rest: VoiceEntry): number {
@@ -1231,10 +1291,10 @@ export class VexFlowConverter {
                 }
             }
         }
-        // Reserve a lane between the first stem and a written accidental on the second tremolo note.
+        // Room for the strokes of a tremolo to the next note before an accidental of that note or chord at their height.
         if (gve.notes.some(gn => {
-            const pair = gn.sourceNote.TremoloInfo?.tremoloBetweenNotes;
-            return pair?.startNote === gn.sourceNote && pair.strokes >= 3 && !!pair.stopNote?.Pitch?.AccidentalXml;
+            const pair: TremoloBetweenNotes = gn.sourceNote.TremoloInfo?.tremoloBetweenNotes;
+            return pair?.startNote === gn.sourceNote && VexFlowConverter.tremoloStrokesMeetAccidental(pair, rules);
         })) {
             (vfnote as any).paddingRight = Math.max((vfnote as any).paddingRight ?? 0, 18);
         }

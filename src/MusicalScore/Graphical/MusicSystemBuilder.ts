@@ -1079,9 +1079,6 @@ export class MusicSystemBuilder {
      */
     protected checkAndCreateExtraInstructionMeasure(measures: GraphicalMeasure[], endCourtesy: boolean = false): void {
         const sourceMeasure: SourceMeasure = measures[0].parentSourceMeasure;
-        const allowed = this.graphicalMusicSheet.ParentMusicSheet.courtesyBreaks;
-        if (!endCourtesy && allowed.size > 0 && (!allowed.has(sourceMeasure.measureListIndex + 1) ||
-            !(sourceMeasure.printNewSystemXml || sourceMeasure.printNewPageXml))) { return; }
         const firstStaffEntries: SourceStaffEntry[] = sourceMeasure.FirstInstructionsStaffEntries;
         const visibleInstructions: AbstractNotationInstruction[][] = [];
         for (let idx: number = 0, len: number = measures.length; idx < len; ++idx) {

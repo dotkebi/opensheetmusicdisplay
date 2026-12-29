@@ -5190,7 +5190,13 @@ export abstract class MusicSheetCalculator {
         //   Same as osmd-dart)
         if (graceEndX !== undefined) {
             endPosInStaffLine.x = graceEndX;
-        } else if (startCollideBox && !startIsClipped && !isSoftAccent) {
+        }
+        // (a wedge ending in the grace notes keeps its start where its dynamic went to the main note, past its end, and where it
+        //   starts at a later grace note; a dynamic before it moves it as ever: the wedge touched it, and the two went to a row
+        //   further down. Same as osmd-dart)
+        if (startCollideBox && !startIsClipped && !isSoftAccent && (graceEndX === undefined ||
+            startCollideBox.RelativePosition.x < graceEndX &&
+            graphicalContinuousDynamic.ContinuousDynamic.GraceNotesBeforeStart === undefined)) {
             if ((startCollideBox.DataObject as any).ParentStaffLine === staffLine) {
                 // TODO the dynamicExpressionMap doesn't distinguish between staffLines, so we may react to a different staffline otherwise
                 //   so the more fundamental solution would be to fix dynamicExpressionMap mapping across stafflines.
