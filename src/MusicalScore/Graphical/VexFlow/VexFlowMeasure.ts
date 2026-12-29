@@ -887,6 +887,34 @@ export class VexFlowMeasure extends GraphicalMeasure {
         // Draw stave lines
         this.stave.setContext(ctx).draw();
         this.drawBarlineFermatas(ctx);
+        for (const entry of this.staffEntries) {
+            for (const gve of entry.graphicalVoiceEntries) {
+                if (gve.notes.length !== 1 || !gve.notes[0].sourceNote.displayDotBelow ||
+                    !gve.notes[0].sourceNote.PrintObject || gve.notes[0].numberOfDots) {
+                    continue;
+                }
+                const note: any = (gve as VexFlowVoiceEntry).vfStaveNote;
+                if (!note?.getYs()?.length || note.isRest() || note.getStave() !== this.stave) {
+                    continue;
+                }
+                const space: number = this.stave.getSpacingBetweenLines();
+                ctx.openGroup("display-dot-below");
+                ctx.beginPath();
+                ctx.arc(note.getNoteHeadEndX() + space * 0.55, this.stave.getYForLine(this.stave.getNumLines() - note.getKeyLine(0) + 0.5),
+                    space * 0.18, 0, Math.PI * 2, false);
+                ctx.fill();
+                ctx.closeGroup();
+            }
+        }
+        for (const line of this.parentSourceMeasure?.carryDots.get(this.ParentStaff.idInMusicSheet) ?? []) {
+            const space: number = this.stave.getSpacingBetweenLines();
+            ctx.openGroup("carry-dot");
+            ctx.beginPath();
+            ctx.arc(this.stave.getNoteStartX() + space * 0.55, this.stave.getYForLine(this.stave.getNumLines() - line),
+                space * 0.18, 0, Math.PI * 2, false);
+            ctx.fill();
+            ctx.closeGroup();
+        }
         if (this.MeasureRepeat) {
             this.MeasureRepeat.draw(ctx, this);
         } else {
@@ -1381,6 +1409,10 @@ export class VexFlowMeasure extends GraphicalMeasure {
         for (const staffEntry of this.staffEntries) {
             for (const gve of staffEntry.graphicalVoiceEntries) {
                 const rest: any = (gve as VexFlowVoiceEntry).vfStaveNote;
+                if (rest?.osmdCueRestShift) {
+                    rest.setXShift(rest.getXShift() - rest.osmdCueRestShift);
+                    rest.osmdCueRestShift = undefined;
+                }
                 if (rest?.osmdAlignedRestLines) {
                     rest.setKeyLine(0, rest.getKeyLine(0) - rest.osmdAlignedRestLines);
                     rest.osmdAlignedRestLines = undefined;
@@ -1397,9 +1429,31 @@ export class VexFlowMeasure extends GraphicalMeasure {
      * Same as osmd-dart (clearRestsOfCueNotes()).
      */
     private clearRestsOfCueNotes(): void {
+        // A centered measure rest can cover the staccato of a later cue, even across tick contexts.
+        const accents: any[] = [];
+        for (const entry of this.staffEntries) {
+            for (const gve of entry.graphicalVoiceEntries) {
+                const note: any = (gve as VexFlowVoiceEntry).vfStaveNote;
+                if (note && gve.notes[0]?.sourceNote.IsCueNote && gve.notes[0].sourceNote.PrintObject &&
+                    gve.parentVoiceEntry.Articulations.some(a => a.printObject && a.articulationEnum === ArticulationEnum.staccato) &&
+                    note.getStemDirection() === VF.Stem.DOWN && Math.max(...note.getKeyProps().map((k: any) => k.line)) <= 2.5) {
+                    accents.push(note);
+                }
+            }
+        }
         for (const staffEntry of this.staffEntries) {
             const entries: VexFlowVoiceEntry[] = (staffEntry.graphicalVoiceEntries as VexFlowVoiceEntry[])
                 .filter(gve => !gve.parentVoiceEntry.IsGrace && gve.notes[0]?.sourceNote.PrintObject && gve.vfStaveNote);
+            for (const gve of entries) {
+                const rest: any = gve.vfStaveNote;
+                if (rest.isRest() && rest.isCenterAligned() && !rest.osmdExplicitRest && !rest.osmdInvisible &&
+                    rest.getKeyLine(0) === 4 && accents.some(cue => cue.getStave() === rest.getStave() &&
+                        Math.abs(cue.getAbsoluteX() + cue.getXShift() + cue.getGlyphWidth() / 2 -
+                        (rest.getAbsoluteX() + rest.getXShift() + rest.getGlyphWidth() / 2)) < 11)) {
+                    rest.setXShift(rest.getXShift() - 9);
+                    rest.osmdCueRestShift = -9;
+                }
+            }
             const cues: any[] = entries.filter(gve => gve.notes[0].sourceNote.IsCueNote && !gve.notes[0].sourceNote.isRest())
                 .map(gve => gve.vfStaveNote);
             if (cues.length !== 1) {
@@ -1414,6 +1468,16 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     continue;
                 }
                 const isQuarter: boolean = rest.getDuration() === "4" || rest.getDuration() === "q";
+                // A beam to a low note extends the stem beyond the nominal cue length.
+                if (isQuarter && cue.beam && cue.getStemDirection() === VF.Stem.DOWN &&
+                    Math.min(...lines) > rest.getKeyLine(0) + 1.5 &&
+                    cue.beam.notes.some((n: any) => !n.isRest() && n.getKeyLine(0) <= rest.getKeyLine(0))) {
+                    const shift: number = cue.getStemX() + 3 - rest.getAbsoluteX() - rest.getXShift();
+                    if (shift > 0 && shift <= 10) {
+                        rest.setXShift(rest.getXShift() + shift);
+                        rest.osmdCueRestShift = shift;
+                    }
+                }
                 const move: number = VexFlowMeasure.moveOffCueNote(rest.getKeyLine(0), isQuarter ? 1.5 : 1,
                     Math.min(...lines), Math.max(...lines), cue.getStemDirection() === VF.Stem.UP);
                 if (move) {
@@ -1610,7 +1674,19 @@ export class VexFlowMeasure extends GraphicalMeasure {
             VexFlowMeasure.fitTieContinuationToSystemStart(tie);
             this.liftTieOverBeams(tie);
             tie.setContext(ctx);
-            tie.draw();
+            const options: any = (tie as any).render_options;
+            if (options.curve_by_length && !options.curve_lift && this.hasOpposingTie(tie)) {
+                // Both arches must fit in the two spaces between the voices.
+                const saved: any = { ...options };
+                try {
+                    Object.assign(options, { curve_by_length: false, y_shift: 4.5, cp1: 4, cp2: 8 });
+                    tie.draw();
+                } finally {
+                    Object.assign(options, saved);
+                }
+            } else {
+                tie.draw();
+            }
             // Vexflow draws the text of a tie, e.g. "H" of a hammer-on in a TAB staff (TabTie), after the tie's SVG group:
             //   move it into the group, so that hiding or coloring the tie includes it (VexFlowGraphicalNote.setVisible(), setColor()).
             const group: Element = (tie as any).getAttribute("el"); // undefined without SVG
@@ -1618,6 +1694,24 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 group.appendChild(group.nextSibling);
             }
         }
+    }
+
+    /** Single heads a fifth apart with inward ties in the same horizontal interval. */
+    private hasOpposingTie(tie: any): boolean {
+        const onStaff: (t: any) => boolean = (t: any): boolean =>
+            t.first_note?.getStave() === this.stave && t.last_note?.getStave() === this.stave &&
+            t.first_note.getYs().length === 1 && t.last_note.getYs().length === 1 &&
+            t.first_note.getYs()[0] === t.last_note.getYs()[0];
+        if (!onStaff(tie)) {
+            return false;
+        }
+        const direction: number = tie.direction || tie.last_note.getStemDirection();
+        return this.vfTies.some((peer: any) =>
+            peer !== tie && onStaff(peer) && (peer.direction || peer.last_note.getStemDirection()) === -direction &&
+            Math.abs((peer.first_note.getYs()[0] - tie.first_note.getYs()[0]) * direction -
+                2 * this.stave.getSpacingBetweenLines()) < 0.01 &&
+            Math.max(tie.first_note.getTieRightX(), peer.first_note.getTieRightX()) <
+            Math.min(tie.last_note.getTieLeftX(), peer.last_note.getTieLeftX()));
     }
 
     /** The space (staff spaces) between a tie and the beam it passes over, see liftTieOverBeams(). */
@@ -4016,7 +4110,12 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     for (const tupletVoiceEntry of tupletVoiceEntries) {
                       tupletStaveNotes.push(((tupletVoiceEntry).vfStaveNote as StaveNote));
                     }
-                    if (tupletStaveNotes.length > 1) {
+                    // A single dotted tremolo chord can carry an explicit, unbracketed ratio.
+                    // Do not show a fragment of a larger tuplet or an implicit time modification.
+                    const singleLabel = tupletStaveNotes.length === 1 && tupletBuilder[0].Notes.length === 1 &&
+                        tupletBuilder[0].ShowNumberActualGivenInXml && tupletBuilder[0].BracketedXmlValue === false &&
+                        tupletBuilder[0].TupletLabelNumber > 0;
+                    if (tupletStaveNotes.length > 1 || singleLabel) {
                       const tuplet: Tuplet = tupletBuilder[0];
                       const notesOccupied: number = tuplet.Notes[0][0].NormalNotes;
                       const bracketed: boolean = this.isTupletBracketed(tuplet);
@@ -4562,6 +4661,17 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     span_notes_resolver: () => this.arpeggioSpanNotes(voiceEntry as VexFlowVoiceEntry, arpeggio.notes)
                 };
                 const stroke: VF.Stroke = new VF.Stroke(type, strokeOptions);
+                // Reserve the rest column before a cross-staff roll on the other hand.
+                if (arpeggio.notes.some(n => {
+                    if (n.ParentStaff === arpeggio.notes[0].ParentStaff) { return false; }
+                    const entries = n.ParentVoiceEntry.ParentVoice.VoiceEntries;
+                    const prev = entries[entries.indexOf(n.ParentVoiceEntry) - 1]?.Notes[0];
+                    return prev?.isRest() && prev.SourceMeasure === n.SourceMeasure;
+                })) {
+                    const closeHeads = arpeggio.notes.some(a => arpeggio.notes.some(b =>
+                        a.ParentStaff === b.ParentStaff && a.halfTone < b.halfTone && b.halfTone - a.halfTone <= 2));
+                    (stroke as any).setWidth(stroke.getWidth() + (closeHeads ? 3.6 : 1.4) * unitInPixels);
+                }
                 if (this.rules.RenderArpeggios) {
                     (voiceEntry as VexFlowVoiceEntry).vfStaveNote.addStroke(0, stroke);
                 }

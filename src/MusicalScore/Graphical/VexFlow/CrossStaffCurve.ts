@@ -19,6 +19,7 @@ import { VexFlowMeasure } from "./VexFlowMeasure";
 /** A note of a [[CrossStaffCurve]]: its notehead box and stem, in units. */
 export interface CrossStaffCurveNote {
     headLeft: number;
+    accidentals?: {left: number, right: number, top: number, bottom: number}[];
     headRight: number;
     /** the notehead's centre line */
     headY: number;
@@ -78,6 +79,10 @@ export class CrossStaffCurveDrawGeometry implements CrossStaffCurveGeometry {
         const u: number = this.unitInPixels;
         const result: CrossStaffCurveNote = {
             headLeft: vfNote.getNoteHeadBeginX() / u,
+            accidentals: (VF.GraceNoteGroup as any).accidentalInk(vfNote, index).map((box: any) => ({
+                left: box.getX() / u, right: (box.getX() + box.getW()) / u,
+                top: box.getY() / u, bottom: (box.getY() + box.getH()) / u,
+            })),
             headRight: vfNote.getNoteHeadEndX() / u,
             headY: ys[Math.min(Math.max(index, 0), ys.length - 1)] / u,
             stem: 0, stemX: 0, stemTip: 0, beamCount: 0,
@@ -730,6 +735,12 @@ export class CrossStaffCurve {
             ...CrossStaffCurve.lineObstacles(rules, far, farOrigin, below, fromX, toX).filter(point => !overEdge(point)),
             ...inner.flatMap(note => CrossStaffCurve.noteObstacles(note, below)),
             ...(geometry.hasBeams ? this.beamObstacles(geometry, below) : []),
+            // The number on the outside of the starting staff belongs inside
+            // a descending (ascending below) slur, just like the first beam.
+            ...(!sameStaff && !between && !steep && (below ? start.headY > end.headY : start.headY < end.headY) ?
+                this.tupletNumberBoxes(geometry, [below ? lower : upper])
+                    .filter(([a, b]) => a.x > fromX && b.x < toX && (below ? b.y > start.headY : a.y < start.headY))
+                    .flatMap(([a, b]) => [new PointF2D(a.x, below ? b.y : a.y), new PointF2D(b.x, below ? b.y : a.y)]) : []),
         ];
         // the two notes themselves: a stem to the slur's side is an obstacle of a slur from the notehead
         //   (between the staves the end is reached from its facing side: its stem is no obstacle)
@@ -757,6 +768,10 @@ export class CrossStaffCurve {
             }
         }
         for (const [p0, p3, usual, startAtStem, endAtStem] of pairs) {
+            // Leave room over the augmentation dot before descending to the lower staff.
+            if (!startAtStem && this.startNote.numberOfDots && p0.y < start.headY && end.headY > start.headY) {
+                p0.y -= 0.9;
+            }
             // (a slur between two notes at one time is nearly upright: Myrthen has none, a test of measure repeats does)
             if (CrossStaffCurve.distance(p0, p3) < 0.5) {
                 continue;
@@ -1202,6 +1217,12 @@ export class CrossStaffCurve {
     private static noteObstacles(note: CrossStaffCurveNote, below: boolean): PointF2D[] {
         const y: number = below ? headBottom(note) : headTop(note);
         const result: PointF2D[] = [new PointF2D(note.headLeft, y), new PointF2D(note.headRight, y)];
+        for (const acc of note.accidentals ?? []) {
+            // Account for the full slur stroke and its approach at an angle.
+            const far: number = below ? acc.bottom : acc.top - 0.3;
+            const shoulder = below ? 0 : 0.14;
+            result.push(new PointF2D(acc.left - shoulder, far), new PointF2D(acc.right + shoulder, far));
+        }
         if (note.stem === (below ? -1 : 1)) {
             result.push(new PointF2D(note.stemX, note.stemTip));
         }

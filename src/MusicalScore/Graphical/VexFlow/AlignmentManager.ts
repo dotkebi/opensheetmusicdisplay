@@ -150,7 +150,9 @@ export class AlignmentManager {
                         for (const neighbour of before) {
                             const overlapLeft: PointF2D = this.getOverlap(neighbour.PositionAndShape, expr.PositionAndShape);
                             if (overlapLeft.x + this.rules.DynamicExpressionSpacer > 0) {
-                                (expr as VexFlowContinuousDynamicExpression).squeeze(overlapLeft.x + this.rules.DynamicExpressionSpacer);
+                                const labelBefore = neighbour instanceof GraphicalContinuousDynamicExpression && neighbour.IsVerbal;
+                                (expr as VexFlowContinuousDynamicExpression).squeeze(overlapLeft.x + this.rules.DynamicExpressionSpacer,
+                                    labelBefore && after.length === 0 ? this.rules.WedgeMinLength : 0);
                             }
                         }
                     }

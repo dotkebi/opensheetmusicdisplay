@@ -94,6 +94,8 @@ export class ExpressionReader {
     /** The number of grace notes right before the direction to read, and whether another one follows it (set by the
      *  InstrumentReader), see ContinuousDynamicExpression.GraceNotesBeforeStart. */
     public GraceNotesBefore: number = 0;
+    public wedgeBracket: number = 0;
+    public wedgeVoice: string;
     public GraceNoteFollows: boolean = false;
     private divisions: number;
     private offsetDivisions: number;
@@ -1211,7 +1213,9 @@ export class ExpressionReader {
                 let markingEnum: DynamicEnum = dynamicEnum;
                 if (existingDynamic && existingDynamic.StaffNumber === this.staffNumber &&
                     existingDynamic.DynamicExpression.toLowerCase() !== expressionText.toLowerCase()) {
-                    markingText = existingDynamic.DynamicExpression + " " + expressionText;
+                    if (existingDynamic.Placement === this.placement) {
+                        markingText = existingDynamic.DynamicExpression + " " + expressionText;
+                    }
                     markingEnum = existingDynamic.DynEnum ?? dynamicEnum; // the playback dynamic of "ff marcato" is the ff
                 }
                 const instantaneousDynamicExpression: InstantaneousDynamicExpression =
@@ -1226,7 +1230,7 @@ export class ExpressionReader {
                 instantaneousDynamicExpression.YPositionXml = ExpressionReader.readYPositionXml(dynamicsNode);
                 this.getMultiExpression.addExpression(instantaneousDynamicExpression, "");
                 if (existingDynamic) {
-                    if (markingText !== existingDynamic.DynamicExpression) {
+                    if (markingText !== existingDynamic.DynamicExpression && existingDynamic.Placement === this.placement) {
                         this.getMultiExpression.OtherSideDynamic = undefined;
                     } else if (existingDynamic.Placement === PlacementEnum.Above && this.placement === PlacementEnum.Below ||
                                existingDynamic.Placement === PlacementEnum.Below && this.placement === PlacementEnum.Above) {
@@ -1393,6 +1397,7 @@ export class ExpressionReader {
                     const open: ContinuousDynamicExpression = this.openContinuousDynamicExpressions.find(dyn => dyn.NumberXml === wedgeNumberXml);
                     if (open) {
                         this.openContinuousDynamicExpressions = this.openContinuousDynamicExpressions.filter(dyn => dyn !== open);
+                        open.wedgeBracket |= this.wedgeBracket;
                         this.pendingWedgeStops.push({ wedge: open, measure: currentMeasure, stopAt, endOffset });
                     } else {
                         // no wedge of this number open: the stop of a start written after it in this measure (addWedge(),
@@ -1743,6 +1748,10 @@ export class ExpressionReader {
                     }
                     multiExpression.StartingContinuousDynamic = continuousDynamicExpression;
                     continuousDynamicExpression.StartMultiExpression = multiExpression;
+                    continuousDynamicExpression.wedgeBracket = this.wedgeBracket;
+                    if (this.wedgeVoice) {
+                        currentMeasure.voiceWedges.push({staff: this.globalStaffIndex, voice: this.wedgeVoice, wedge: continuousDynamicExpression});
+                    }
                     if (this.GraceNotesBefore > 0 && this.GraceNoteFollows && this.offsetDivisions === 0) {
                         continuousDynamicExpression.GraceNotesBeforeStart = this.GraceNotesBefore;
                     }
@@ -1775,7 +1784,8 @@ export class ExpressionReader {
                     for (const openCont of this.openContinuousDynamicExpressions) {
                         if (openCont.NumberXml === numberXml) {
                             // if (openCont.NumberXml === numberXml) { // was there supposed to be another check here? someone wrote the same check twice.
-                            if (this.GraceNotesBefore > openCont.GraceNotesBeforeStart && this.offsetDivisions === 0 &&
+                            openCont.wedgeBracket |= this.wedgeBracket;
+                            if (this.GraceNotesBefore > (openCont.GraceNotesBeforeStart ?? 0) && this.offsetDivisions === 0 &&
                                 openCont.parentMeasure === currentMeasure && openCont.StartMultiExpression.Timestamp.Equals(this.directionTimestamp)) {
                                 openCont.GraceNotesBeforeStop = this.GraceNotesBefore;
                             }
@@ -1928,6 +1938,11 @@ export class ExpressionReader {
                     stringTrimmed);
             continuousDynamicExpression.ColorXML = fontColor;
             continuousDynamicExpression.language = language;
+            if (this.wordsHalign === "left" && Number.isFinite(this.wordsRelativeX)) {
+                continuousDynamicExpression.wordRelativeX = this.wordsRelativeX;
+            }
+            this.wordsRelativeX = undefined;
+            this.wordsHalign = undefined;
             // Close the word dynamic ("cresc.") still open at the last multi expression. A wedge is ended by its stop only:
             //   the last multi expression may be a wedge read before this text (Parisotti, Zingarella Canto m62: the wedge
             //   at beat 1.75 is read before "cres." at beat 1.5 and was closed before it began, a 2-space stub), or an already

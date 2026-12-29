@@ -540,6 +540,17 @@ export class Articulation extends Modifier {
     if (pause) return pause.getRenderX();
     // Articulations are centered over/under the note head.
     let { x } = note.getModifierStartXY(position, index);
+    if (this.centerRestPair && note.isRest()) {
+      const ticks = note.getVoice().getTickables();
+      const next = ticks[ticks.indexOf(note) + 1];
+      const right = next && isStaveNote(next) && next.isRest()
+        ? x + next.getAbsoluteX() - note.getAbsoluteX() : stave.getNoteEndX();
+      // A rest in the other hand halfway through this rest may carry its own fermata.
+      const partner = this.restPartner && this.restPartner();
+      const partnerX = partner && partner.getTickContext().getX() - note.getTickContext().getX();
+      if (partnerX > 0 && partnerX < right - x - 1) x += partnerX;
+      else if (right > x) x = (x + right) / 2;
+    }
     // VexFlowPatch: breath mark support
     if (this.isBreathMark() || this.isCaesura()) { // breath mark, caesura
       // placed by the distance to the next note's time (tick context), so not moved with a note moved aside from another

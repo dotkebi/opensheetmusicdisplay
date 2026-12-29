@@ -197,6 +197,30 @@ export class CrossStaffExpressionClearance {
     public static readonly WedgeStemGap: number = 0.3;
     public static readonly WedgeMinLength: number = 3;
 
+    /** Preserve the ends of an unavoidable cross-staff crossing. Leave a
+     * narrow break in the stroke only where a vertical stem actually crosses it. */
+    public wedgeSpans(start: PointF2D, end: PointF2D): [PointF2D, PointF2D][] {
+        const dx = end.x - start.x;
+        if (Math.abs(dx) < CrossStaffExpressionClearance.WedgeMinLength) { return [[start, end]]; }
+        const reach = CrossStaffExpressionClearance.WedgeStemGap / Math.abs(dx);
+        const at = (t: number): PointF2D => new PointF2D(start.x + t * dx, start.y + (end.y - start.y) * t);
+        const cuts: number[] = [];
+        for (const {bounds} of this.stemInk) {
+            const t = ((bounds.left + bounds.right) / 2 - start.x) / dx;
+            if (t < 2 * reach || t > 1 - 2 * reach) { continue; }
+            const y = at(t).y;
+            if (y >= bounds.top && y <= bounds.bottom) { cuts.push(t); }
+        }
+        const spans: [PointF2D, PointF2D][] = [];
+        let cursor = 0;
+        for (const t of cuts.sort((a, b) => a - b)) {
+            if (t - reach > cursor + reach) { spans.push([at(cursor), at(t - reach)]); }
+            cursor = t + reach;
+        }
+        spans.push([at(cursor), end]);
+        return spans;
+    }
+
     /** The beam lines, the stems and the curves of the ink. */
     private bars: Ink[] = [];
     private stemInk: Ink[] = [];
@@ -405,8 +429,8 @@ export class CrossStaffExpressionClearance {
      * closed end cut off a stem near it if need be (tipX), and of the curves; where there is none within WedgeMaxMove, over a
      * curve: the print has the one of m92 between the beam and the right hand's first note, across the slur from the beam's
      * start, and the one of m94 after the stem of the fourth note, under the end of the beam. Else off the beam lines alone,
-     * over stems. The open end keeps WedgeStemGap from a stem it ended at (openX). Undefined when the wedge is clear of the
-     * beam lines or nowhere would be. Same as osmd-dart.
+     * over stems. The open end keeps WedgeStemGap from a stem it ended at (openX). A stem or curve alone triggers a shorter search with no new crossings.
+     * Undefined if already clear or there is no safe move. Same as osmd-dart.
      */
     public wedgeOffset(left: number, right: number, top: number, bottom: number, tipX: number,
                        others: ClearanceBox[]): { dy: number, tipX: number, openX: number } | undefined {
@@ -443,24 +467,43 @@ export class CrossStaffExpressionClearance {
         const touches: (ink: Ink[], boxes: ClearanceBox[], gap: number) => boolean = (ink, boxes, gap) =>
             boxes.some(box => ink.some(i => i.intersects(new ClearanceBox(box.left, box.top - gap, box.right, box.bottom + gap))));
         const placed: ClearanceBox[] = slices(0, 0);
-        if (!touches(this.bars, placed, c.Clearance)) {
+        const beamHit: boolean = touches(this.bars, placed, c.Clearance);
+        const trimmed = (closedLeft ? right : left) !== open &&
+            this.stemInk.some(stem => stem.intersects(new ClearanceBox(open - c.WedgeStemGap, top, open + c.WedgeStemGap, bottom)));
+        if (!beamHit && !trimmed && !touches(this.stemInk, placed, 0) && !touches(this.curveInk, placed, 0)) {
             return undefined;
         }
         const inTheWay: ClearanceBox[] = others.filter(other => !placed.some(box => other.overlaps(box)));
         const free: (boxes: ClearanceBox[], overCurves: boolean, overStems: boolean) => boolean = (boxes, overCurves, overStems) =>
-            !touches(this.bars, boxes, c.WedgeGap) && (overStems || !touches(this.stemInk, boxes, 0)) &&
+            !touches(this.bars, boxes, c.WedgeGap) &&
+            // Even when the interior can pass a stem, keep the closed tip legible.
+            !touches(this.stemInk, overStems ? (closedLeft ? boxes.slice(0, 2) : boxes.slice(-2)) : boxes, 0) &&
             (overCurves || !touches(this.curveInk, boxes, c.Clearance)) &&
             boxes.every(box => !inTheWay.some(other => other.overlaps(box)) && this.clearOfStaves(box));
         const cuts: number[] = [0];
+        // A long tip at the last cross-staff stem may sit under its notehead.
+        // Give that head one note margin, capping the extra trim at 10% of the span.
+        const maxCut = beamHit ? Math.max(c.WedgeMaxTipCut, Math.min(6, (right - left) / 10)) : c.WedgeMaxTipCut;
         for (const stem of this.stems) {
-            const cut: number = closedLeft ? stem + c.WedgeGap - left : right - stem + c.WedgeGap;
-            if (cut > 0 && cut <= c.WedgeMaxTipCut && right - left - cut >= c.WedgeMinLength) {
+            const cut: number = (closedLeft ? stem - left : right - stem) + c.WedgeGap;
+            if (cut > 0 && cut <= maxCut && right - left - cut >= c.WedgeMinLength) {
+                if (beamHit && cut + c.NoteGap <= maxCut && right - left - cut - c.NoteGap >= c.WedgeMinLength) {
+                    cuts.push(cut + c.NoteGap);
+                }
                 cuts.push(cut);
             }
         }
         cuts.sort((a, b) => a - b);
-        for (const [overCurves, overStems] of [[false, false], [true, false], [true, true]]) {
-            const steps: number = Math.round((overCurves && !overStems ? c.WedgeMaxMoveOverCurve : c.WedgeMaxMove) / c.Step);
+        // First try a horizontal clearance at the offending stem, on the original row.
+        for (const cut of cuts) {
+            if ((trimmed || cut > 0) && free(slices(0, cut), false, false)) {
+                return { dy: 0, tipX: closedLeft ? left + cut : right - cut, openX: closedLeft ? right : left };
+            }
+        }
+        for (const [overCurves, overStems] of [[false, false], [true, false], [false, true], [true, true]]) {
+            // A stem-only collision must not introduce a new crossing as a fallback.
+            if (!beamHit && (overCurves || overStems)) { break; }
+            const steps: number = Math.round((beamHit && (overCurves || overStems) ? c.WedgeMaxMoveOverCurve + c.WedgeGap : c.WedgeMaxMove) / c.Step);
             for (let k: number = 1; k <= steps; k++) {
                 for (const dy of [k * c.Step, -k * c.Step]) {
                     for (const cut of cuts) {

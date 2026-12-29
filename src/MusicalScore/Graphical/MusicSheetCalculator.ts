@@ -247,6 +247,7 @@ export abstract class MusicSheetCalculator {
         // Start from the multiple rest measures given in the MusicXML: the source measures still have the ones of the previous
         //   calculation when updateGraphic() follows e.g. a change of RenderMultipleRestMeasures or of an instrument's visibility.
         for (const sourceMeasure of musicSheet.SourceMeasures) {
+            sourceMeasure.multiRestEnd = undefined;
             sourceMeasure.multipleRestMeasures = sourceMeasure.multipleRestMeasuresXml;
             sourceMeasure.isReducedToMultiRest = false;
             sourceMeasure.multipleRestMeasureNumber = 0;
@@ -299,6 +300,7 @@ export abstract class MusicSheetCalculator {
                     }
                     const nextSourceMeasure: SourceMeasure = musicSheet.SourceMeasures[nextMeasureIndex];
                     // TODO handle the case that a measure after the first multiple rest measure can't be reduced
+                    sourceMeasure.multiRestEnd = nextSourceMeasure;
                     nextSourceMeasure.multipleRestMeasureNumber = idx2 + 1;
                     nextSourceMeasure.isReducedToMultiRest = true;
                     MusicSheetCalculator.updateActiveClefsOfMultiRestMeasure(nextSourceMeasure, activeClefs);
@@ -314,6 +316,7 @@ export abstract class MusicSheetCalculator {
         }
 
         if (this.rules.AutoGenerateMultipleRestMeasuresFromRestMeasures && this.rules.RenderMultipleRestMeasures) {
+            const grandStaff: boolean = musicSheet.Instruments.length === 1 && musicSheet.Staves.length > 1;
             //track number of multirests
             let beginMultiRestMeasure: SourceMeasure = undefined;
             let multiRestCount: number = 0;
@@ -322,7 +325,10 @@ export abstract class MusicSheetCalculator {
             for (let idx: number = 0, len: number = musicSheet.SourceMeasures.length; idx < len; ++idx) {
                 const sourceMeasure: SourceMeasure = musicSheet.SourceMeasures[idx];
                 // console.log(sourceMeasure.MeasureNumber + " can be reduced: " + sourceMeasure.canBeReducedToMultiRest());
-                const canBeReduced: boolean = !sourceMeasure.isReducedToMultiRest && sourceMeasure.canBeReducedToMultiRest(visibleStaves);
+                // Keep individual whole-bar rests on a grand staff, but let the normal rule group repeated beats.
+                const canBeReduced: boolean = !sourceMeasure.isReducedToMultiRest &&
+                    !(grandStaff && sourceMeasure.VerticalSourceStaffEntryContainers.length === 1) &&
+                    sourceMeasure.canBeReducedToMultiRest(visibleStaves);
                 const drawRangeBoundary: boolean = drawRangeBoundaries.includes(idx);
                 if (multiRestCount > 0 && canBeReduced && drawRangeBoundary) {
                     // (also when the sequence ends here for another reason: then multiRestsFitDrawRange() makes them again needlessly)
@@ -2397,6 +2403,9 @@ export abstract class MusicSheetCalculator {
             const ownMeasureStart: number = ownMeasure.PositionAndShape.RelativePosition.x + ownMeasure.beginInstructionsWidth;
             relative.x = Math.max(relative.x, ownMeasureStart - inRow.rowLeft) + this.wordsRowPlacement(inRow.entry, placement).offset;
         }
+        if (!inRow && entries.length === 1 && (entries[0].expression as UnknownExpression)?.halignXml === "left") {
+            relative.x += MusicSheetCalculator.wordsRelativeX(entries[0]) / 10;
+        }
         const bracketBeforeNote: GraphicalLabel = inRow ? undefined : this.placeOpeningBracketBeforeNote(measures[staffIndex], staffLine,
                                                                                     multiExpression.Timestamp, combinedExprString,
                                                                                     fontStyle, fontHeight);
@@ -2600,7 +2609,11 @@ export abstract class MusicSheetCalculator {
         const followingWedges: GraphicalContinuousDynamicExpression[] = this.wedgesStartingAfter(staffLine, dynamic, placement);
         // The wedges that end at the dynamic end before the words that go left of it: "< poco f" (Brahms, Sonata Op.120 No.2 I
         //   piano m87). The words lay on the wedge, or went under the dynamic. Same as osmd-dart.
-        const precedingWedges: GraphicalContinuousDynamicExpression[] = MusicSheetCalculator.wordsQualifyFollowingDynamic(text) ?
+        const entries = multiExpression.EntriesList;
+        const postposed = entries.some(e => e.expression instanceof UnknownExpression &&
+            e.expression.halignXml === "left" && e.expression.relativeXXml > 0 && e.label?.trim() === text);
+        const beforeDynamic = MusicSheetCalculator.wordsQualifyFollowingDynamic(text) && !postposed;
+        const precedingWedges: GraphicalContinuousDynamicExpression[] = beforeDynamic ?
             this.wedgesEndingAt(staffLine, dynamic, placement) : [];
         // The words after the dynamic at gap (units) right of its box, or undefined if they don't fit there.
         // pushVerbal: a verbal dynamic after the dynamic that is in the way ("cresc.") makes room, moved right of it
@@ -2614,7 +2627,7 @@ export abstract class MusicSheetCalculator {
             // the boxes touch: their margins leave about a word space between the texts
             let wordsLeft: number = dynamicRight + gap;
             let dynamicShift: number = 0;
-            if (MusicSheetCalculator.wordsQualifyFollowingDynamic(text)) {
+            if (beforeDynamic) {
                 wordsLeft = dynamicLeft - width;
                 const firstNoteX: number = from === "firstNote" ? this.firstNoteX(measure) :
                     from === "measure" ? measure.PositionAndShape.RelativePosition.x + measure.beginInstructionsWidth : -Infinity;
@@ -2699,7 +2712,7 @@ export abstract class MusicSheetCalculator {
         // Qualifying words that can't start at the first note, the dynamic moved after them (the wedge from the dynamic on would
         //   get too short: Schubert/Reger, Gretchen am Spinnrade m8, m37 "mezzo f" and a diminuendo), start at the start of the
         //   measure's content, the dynamic moved less, or else go left of the dynamic at its note, where they are clear of the rest.
-        const qualifying: boolean = MusicSheetCalculator.wordsQualifyFollowingDynamic(text);
+        const qualifying: boolean = beforeDynamic;
         // Else a "cresc." after the dynamic makes room for them: under the dynamic "più" read as "f più cresc." (Massenet,
         //   Méditation de Thaïs, violin m14).
         const placed: ReturnType<typeof fit> = fit(reach) ?? (reach > 0 ? fit(0) : undefined) ??
@@ -6684,6 +6697,17 @@ export abstract class MusicSheetCalculator {
             title.SVGClass = "osmd-title";
             this.graphicalMusicSheet.Title = title;
             title.setLabelPositionAndShapeBorders();
+            const lines = title.TextLines.length;
+            if (lines > 2 && this.rules.TitleTopDistance > 0) {
+                // Keep the third and subsequent lines inside the first-page title area,
+                // leaving space for the dedication or part name below.
+                const available = this.rules.TitleTopDistance + this.rules.SheetTitleHeight + this.rules.TitleBottomDistance;
+                const height = Math.min(this.rules.SheetTitleHeight, (available - 0.75) / lines);
+                if (height > 0 && height < title.Label.fontHeight) {
+                    title.Label.fontHeight = height;
+                    title.setLabelPositionAndShapeBorders();
+                }
+            }
         } else if (!this.rules.RenderTitle) {
             this.graphicalMusicSheet.Title = undefined; // clear label if rendering it was disabled after last render
         }
@@ -7026,6 +7050,10 @@ export abstract class MusicSheetCalculator {
             }
             //relative.x = firstStaffLine.PositionAndShape.RelativePosition.x + firstStaffLine.PositionAndShape.Size.width / 2; // half of first staffline width
             relative.y = this.rules.TitleTopDistance + this.rules.SheetTitleHeight;
+            // CenterBottom anchors the entire label, not its first line.
+            if (title.TextLines?.length > 1) {
+                relative.y = Math.max(relative.y, -title.PositionAndShape.BorderTop + 1.25);
+            }
             title.PositionAndShape.RelativePosition = relative;
             page.Labels.push(title);
         }
@@ -7219,6 +7247,11 @@ export abstract class MusicSheetCalculator {
     private subtitleRelativeY(subtitle: GraphicalLabel): number {
         let y: number = this.rules.TitleTopDistance + this.rules.SheetTitleHeight +
             this.rules.SheetMinimumDistanceBetweenTitleAndSubtitle;
+        const title: GraphicalLabel = this.graphicalMusicSheet.Title;
+        if (title?.TextLines?.length > 1) {
+            // The next label must clear the last title line, including descenders.
+            y = Math.max(y, -title.PositionAndShape.BorderTop + 2.75);
+        }
         const lines: number = subtitle.TextLines?.length;
         if (lines > 1) {
             y += subtitle.PositionAndShape.BorderBottom * (lines - 1) / lines;

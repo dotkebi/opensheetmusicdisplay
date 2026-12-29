@@ -49,6 +49,9 @@ export class ContinuousDynamicExpression extends AbstractExpression {
      *  is drawn from the next one (to the last one before the stop), not from the first one of the group (Vieuxtemps, Elegie
      *  Op.30 viola m49: a crescendo under the last eight of 28 small notes). Playback has no time between them. Same as osmd-dart. */
     public GraceNotesBeforeStart: number;
+    public wedgeBracket: number = 0;
+    /** Horizontal offset of an explicitly left-aligned word in MusicXML tenths. */
+    public wordRelativeX?: number;
     public GraceNotesBeforeStop: number;
     private startVolume: number;
     private endVolume: number;

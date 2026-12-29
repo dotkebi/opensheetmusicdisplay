@@ -664,7 +664,9 @@ export class MusicSheetReader /*implements IMusicSheetReader*/ {
             //   played a quarter short; a measure with only forwards (a soloist's tutti) was empty
             let instrumentEnd: Fraction = instrumentReader.MaxTieNoteFraction;
             let forwardEnd: Fraction = instrumentReader.MaxForwardFraction;
-            if (activeRythmMeasure && activeRythmMeasure.RealValue > 0 && activeRythmMeasure.lt(forwardEnd)) {
+            // In an implicit cadenza the forward carries the accompaniment wait beyond the meter.
+            if (!this.currentMeasure.ImplicitMeasureFromXml && activeRythmMeasure &&
+                activeRythmMeasure.RealValue > 0 && activeRythmMeasure.lt(forwardEnd)) {
                 forwardEnd = activeRythmMeasure;
             }
             if (instrumentEnd.lt(forwardEnd)) {
@@ -831,6 +833,13 @@ export class MusicSheetReader /*implements IMusicSheetReader*/ {
      * @param filePath
      */
     private pushSheetLabels(root: IXmlElement, filePath: string): void {
+        const fields = root.element("identification")?.element("miscellaneous")?.elements("miscellaneous-field") ?? [];
+        for (const field of fields) {
+            if (field.attribute("name")?.value !== "opusis:courtesy-breaks") { continue; }
+            for (const token of (field.value ?? "").trim().split(/\s+/)) {
+                if (/^[1-9]\d*$/.test(token)) { this.musicSheet.courtesyBreaks.add(Number(token)); }
+            }
+        }
         this.readComposer(root);
         this.readTitle(root);
         // Opusis: <identification><rights> is read only with EngravingRules.ReadIdentificationRights (default false). It holds the

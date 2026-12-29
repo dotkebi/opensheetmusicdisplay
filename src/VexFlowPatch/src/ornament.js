@@ -360,6 +360,11 @@ export class Ornament extends Modifier {
     if (this.accidentalUpper) {
       glyphY -= this.render_options.accidentalUpperPadding;
       this.accidentalUpper.render(ctx, glyphX, glyphY);
+      if (this.upperParentheses) {
+        const size = this.accidentalUpper.getMetrics();
+        drawLevelEnclosure(ctx, 'parentheses', glyphX - size.width / 2, glyphY - size.height,
+          glyphX + size.width / 2, glyphY, this.note.getStave().getSpacingBetweenLines());
+      }
     }
 
     // VexFlowPatch: record the ink of an ornament above or below the note (see slurClearanceYShift)

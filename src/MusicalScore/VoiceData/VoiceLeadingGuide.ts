@@ -3,6 +3,7 @@ import { Note } from "./Note";
 export enum VoiceLeadingGuideLineType {
     Dotted = "dotted",
     Dashed = "dashed",
+    Bracket = "bracket",
     Solid = "solid",
 }
 

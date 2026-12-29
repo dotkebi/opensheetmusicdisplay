@@ -1,5 +1,6 @@
 import Vex from "vexflow";
 import VF = Vex.Flow;
+import {ArticulationEnum} from "../../VoiceData/VoiceEntry";
 import {SourceMeasure} from "../../VoiceData/SourceMeasure";
 import {Staff} from "../../VoiceData/Staff";
 import {StaffLine} from "../StaffLine";
@@ -74,6 +75,17 @@ export class VexFlowMultiRestMeasure extends VexFlowMeasure {
         this.multiRestElement.setStave(this.stave);
         this.multiRestElement.setContext(ctx);
         this.multiRestElement.draw();
+        // Draw once above the count. Leave the actual hold on the final rest for playback.
+        const end: SourceMeasure = this.parentSourceMeasure.multiRestEnd;
+        const staff: number = this.ParentStaff.idInMusicSheet;
+        if (end?.VerticalSourceStaffEntryContainers.some(c => c.StaffEntries[staff]?.VoiceEntries.some(v =>
+            v.Articulations.some(a => a.printObject && a.articulationEnum === ArticulationEnum.fermata)))) {
+            const x: number = (this.stave.getNoteStartX() + this.stave.getNoteEndX()) / 2;
+            const y: number = this.stave.getYForLine(0) - 3 * this.stave.getSpacingBetweenLines();
+            ctx.openGroup("multirest-fermata");
+            (VF.Glyph as any).renderGlyph(ctx, x, y, (VF as any).DEFAULT_NOTATION_FONT_SCALE, "v43");
+            ctx.closeGroup();
+        }
         ctx.closeGroup();
 
         ctx.closeGroup();

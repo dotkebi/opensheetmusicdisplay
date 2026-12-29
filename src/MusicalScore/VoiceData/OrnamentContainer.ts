@@ -14,6 +14,7 @@ export class OrnamentContainer {
     /** The MusicXML value of the accidental mark above, e.g. "sharp-sharp", which AccidentalAbove doesn't tell apart
      *  from "double-sharp" (like Pitch.AccidentalXml for notes). */
     public AccidentalAboveXml: string;
+    public accidentalAboveParentheses: boolean = false;
     /** The MusicXML value of the accidental mark below, see AccidentalAboveXml. */
     public AccidentalBelowXml: string;
     /** Printed marks in source order. The single accidental still controls playback. */

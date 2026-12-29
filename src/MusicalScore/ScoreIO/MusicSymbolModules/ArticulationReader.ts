@@ -517,6 +517,7 @@ export class ArticulationReader {
               }
               ornament.AccidentalAbove = accidental;
               ornament.AccidentalAboveXml = accidentalXml;
+              ornament.accidentalAboveParentheses = accidentalNode.attribute("parentheses")?.value === "yes";
             } else if (placement === PlacementEnum.Below) {
               if (accidental !== AccidentalEnum.NONE) {
                 ornament.LowerMarks.push({ accidental, xml: accidentalXml });

@@ -192,7 +192,11 @@ export class MusicSystemBuilder {
             const doXmlPageBreak: boolean = this.rules.NewPageAtXMLNewPageAttribute && sourceMeasure.printNewPageXml;
             const impliedSystemBreak: boolean = doXmlPageBreak || // also create new system if doing page break
                 (this.rules.NewSystemAtXMLNewPageAttribute && sourceMeasure.printNewPageXml);
-            const doExplicitLineBreak: boolean = impliedSystemBreak ||
+            // Reuse the normal end-of-system courtesy measure. Never alter the logical signature.
+            const courtesyBreak = !this.rules.RenderSingleHorizontalStaffline &&
+                (sourceMeasure.printNewSystemXml || sourceMeasure.printNewPageXml) &&
+                this.graphicalMusicSheet.ParentMusicSheet.courtesyBreaks.has(this.measureListIndex + 1);
+            const doExplicitLineBreak: boolean = impliedSystemBreak || courtesyBreak ||
                 (this.rules.NewSystemAtXMLNewSystemAttribute && sourceMeasure.printNewSystemXml) ||
                 this.hiddenStavesBeginSystem(sourceMeasure);
             const doXmlLineBreak: boolean = doExplicitLineBreak ||
@@ -1075,6 +1079,9 @@ export class MusicSystemBuilder {
      */
     protected checkAndCreateExtraInstructionMeasure(measures: GraphicalMeasure[], endCourtesy: boolean = false): void {
         const sourceMeasure: SourceMeasure = measures[0].parentSourceMeasure;
+        const allowed = this.graphicalMusicSheet.ParentMusicSheet.courtesyBreaks;
+        if (!endCourtesy && allowed.size > 0 && (!allowed.has(sourceMeasure.measureListIndex + 1) ||
+            !(sourceMeasure.printNewSystemXml || sourceMeasure.printNewPageXml))) { return; }
         const firstStaffEntries: SourceStaffEntry[] = sourceMeasure.FirstInstructionsStaffEntries;
         const visibleInstructions: AbstractNotationInstruction[][] = [];
         for (let idx: number = 0, len: number = measures.length; idx < len; ++idx) {
@@ -1460,6 +1467,11 @@ export class MusicSystemBuilder {
         }
         const currentSystem: MusicSystem = this.currentSystemParams.currentSystem;
         const systemEndX: number = currentSystem.StaffLines[0].PositionAndShape.Size.width;
+        // Keep a single unbreakable cadenza at its natural width on a scrolling page.
+        if (systemEndX > 0 && systemVarWidth > 3 * systemEndX && currentSystem.StaffLines[0].Measures.length === 1 &&
+            (!this.rules.PageFormat || this.rules.PageFormat.IsUndefined)) {
+            return 1;
+        }
         const scalingFactor: number = (systemEndX - this.systemEndOverhang - systemFixWidth) / systemVarWidth;
         return scalingFactor;
     }
@@ -1588,7 +1600,8 @@ export class MusicSystemBuilder {
                     && this.currentSystemParams.systemMeasures[measureIndex + 1].beginLine === SystemLinesEnum.BoldThinDots;
                 let endLine: SystemLinesEnum = SystemLinesEnum.SingleThin;
                 if (measureIndex < this.currentSystemParams.systemMeasures.length) {
-                    endLine = this.currentSystemParams.systemMeasures[measureIndex].endLine;
+                    endLine = measure.parentSourceMeasure?.omittedEndBars.has(staffLine.ParentStaff.idInMusicSheet) ?
+                        SystemLinesEnum.None : this.currentSystemParams.systemMeasures[measureIndex].endLine;
                 }
                 // an end repeat barline stays before a start repeat barline that follows a key change (getMeasureEndLine()), and
                 //   the double barline before a thick and thin line without a repeat that follows one
@@ -1606,7 +1619,8 @@ export class MusicSystemBuilder {
                 currentXPosition = measure.PositionAndShape.RelativePosition.x + measure.PositionAndShape.BorderRight;
             }
         }
-        if (systemEndsPart) {
+        if (systemEndsPart || (currentSystem.StaffLines[0].Measures.length === 1 &&
+            currentSystem.StaffLines[0].Measures[0].PositionAndShape.Size.width > currentSystem.StaffLines[0].PositionAndShape.Size.width)) {
             this.decreaseMusicSystemBorders();
         }
     }

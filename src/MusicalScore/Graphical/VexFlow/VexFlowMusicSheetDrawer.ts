@@ -1474,6 +1474,7 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
         if (vfStartNote.getAttribute("type") === "GhostNote" || vfStopNote.getAttribute("type") === "GhostNote") {
             return undefined; // invisible notes (print-object="no")
         }
+        let accidentalLimit = Infinity;
         const startFrame: ITremoloNoteFrame = frameOf(startGNote);
         const stopFrame: ITremoloNoteFrame = frameOf(stopGNote);
 
@@ -1502,6 +1503,12 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
             rightX = stopFrame.x(vfStopNote.getStemX());
             const startYs: number[] = vfStartNote.getYs();
             const stopYs: number[] = vfStopNote.getYs();
+            // Keep the three-stroke group clear of the following chord's accidental.
+            if (tremolo.strokes >= 3 && tremolo.stopNote.Pitch?.AccidentalXml && vfStopNote instanceof VF.StaveNote) {
+                const edge = Math.min(...stopYs.flatMap((_, i) =>
+                    (VF.GraceNoteGroup as any).accidentalInk(vfStopNote, i).map((box: any) => stopFrame.x(box.getX()))));
+                if (edge - leftX >= 1.5) { accidentalLimit = edge - 0.22; }
+            }
             // y of the notehead the free stem region begins at (for chords, the notehead closest to the stem tip):
             const startInnerNoteheadY: number = direction === 1 ? Math.min(...startYs) : Math.max(...startYs);
             const stopInnerNoteheadY: number = direction === 1 ? Math.min(...stopYs) : Math.max(...stopYs);
@@ -1567,7 +1574,10 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
             log.debug("VexFlowMusicSheetDrawer.drawTremoloBetweenTwoNotes: not enough horizontal space to draw tremolo strokes.");
             return undefined;
         }
-        const xCenter: number = (leftX + rightX) / 2;
+        const midpoint = (leftX + rightX) / 2;
+        // Shorten symmetrically before moving a minimum-length stroke off centre.
+        strokeLength = Math.min(strokeLength, Math.max(minimumStrokeLength, 2 * (accidentalLimit - midpoint)));
+        const xCenter = Math.min(midpoint, accidentalLimit - strokeLength / 2);
         const startX: number = xCenter - strokeLength / 2;
         const stopX: number = xCenter + strokeLength / 2;
 
@@ -2023,7 +2033,7 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
             return 0;
         }
         const [first, second] = wedge.Lines;
-        const opensRight: boolean = Math.abs(first.Start.y - second.Start.y) < Math.abs(first.End.y - second.End.y);
+        const opensRight: boolean = (first.Start.x < first.End.x) === (Math.abs(first.Start.y - second.Start.y) < Math.abs(first.End.y - second.End.y));
         const system: MusicSystem = wedge.ParentStaffLine.ParentMusicSystem;
         const clearance: CrossStaffExpressionClearance | undefined = this.crossStaffClearanceOf(system);
         if (!clearance) {
@@ -2121,14 +2131,30 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
                                                    graphicalExpression.ParentStaffLine.PositionAndShape.AbsolutePosition.y + line.End.y + dy);
                 if (ends) {
                     const [first, second] = graphicalExpression.Lines;
-                    const opensRight: boolean = Math.abs(first.Start.y - second.Start.y) < Math.abs(first.End.y - second.End.y);
+                    const opensRight: boolean = (first.Start.x < first.End.x) === (Math.abs(first.Start.y - second.Start.y) < Math.abs(first.End.y - second.End.y));
                     const tipFirst: boolean = opensRight === start.x < end.x;
                     start.x = tipFirst ? ends.tipX : ends.openX;
                     end.x = tipFirst ? ends.openX : ends.tipX;
                 }
-                line.SVGElement = this.drawLine(start, end, line.colorHex ?? "#000000", line.Width);
-                // the null check for colorHex is not strictly necessary anymore, but the previous default color was red.
-                this.addSVGClass(line.SVGElement, "osmd-wedge");
+                const mask: number = graphicalExpression.ContinuousDynamic.wedgeBracket;
+                if (mask && line === graphicalExpression.Lines[0] && graphicalExpression.Lines.length === 2) {
+                    const other: typeof line = graphicalExpression.Lines[1];
+                    const mid: number = start.y + (other.Start.y - line.Start.y) / 2;
+                    for (const sign of [-1, 1]) {
+                        if (!(mask & (sign < 0 ? 1 : 2))) { continue; }
+                        const x: number = sign < 0 ? Math.min(start.x, end.x) : Math.max(start.x, end.x);
+                        const at: (v: number) => PointF2D = v => new PointF2D(x + sign * (0.64 - 0.37 * v * v), mid + v);
+                        for (let i: number = -4; i < 4; i++) {
+                            this.drawLine(at(i / 4), at((i + 1) / 4), line.colorHex ?? "#000000", 0.12);
+                        }
+                    }
+                }
+                const ink = this.rules.CrossStaffTextClearance && graphicalExpression.Lines.length === 2 ?
+                    this.crossStaffClearances.get(graphicalExpression.ParentStaffLine.ParentMusicSystem) : undefined;
+                for (const [a, b] of ink?.wedgeSpans(start, end) ?? [[start, end]]) {
+                    line.SVGElement = this.drawLine(a, b, line.colorHex ?? "#000000", line.Width);
+                    this.addSVGClass(line.SVGElement, "osmd-wedge");
+                }
             }
         }
     }

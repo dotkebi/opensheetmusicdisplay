@@ -166,6 +166,9 @@ function clearOfWholeHeads(stemmed, whole) {
     const tip = Math.min(...lines) - stemLength;
     return wholeLines.some(line => line > highest) && wholeLines.some(line => line < highest && line + 0.5 > tip) ? whole.voice_shift + 3 + dotRoom : 0;
   }
+  // Clear the oval of an inner whole head a third from a chord tone as well as its stem.
+  if (wholeLines.some(line => line > Math.min(...lines) && line < Math.max(...lines) &&
+    lines.some(key => Math.abs(key - line) === 1))) return whole.voice_shift + 3 + dotRoom;
   const tip = Math.max(...lines) + stemLength;
   if (!wholeLines.some(line => line > Math.min(...lines) && line - 0.5 < tip)) return 0;
   return Math.max(0, whole.voice_shift - stemmed.note.getGlyphWidth()) + 3 + dotRoom;

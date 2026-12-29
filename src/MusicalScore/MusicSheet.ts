@@ -117,6 +117,61 @@ export class MusicSheet /*implements ISettableMusicSheet, IComparable<MusicSheet
     public static getIndexFromStaff(staff: Staff): number {
         return staff.idInMusicSheet;
     }
+    /** Select an explicitly named, silent alternative before building a playback plan.
+     * Half-open measure indices. A separate part replaces the whole passage; an
+     * ossia in the same part replaces only its written intervals. Omit the id to reset. */
+    public selectPlaybackAlternative(mainPart: string, alternative?: string, first: number = 0,
+                                     end: number = this.SourceMeasures.length): void {
+        for (const measure of this.SourceMeasures.slice(first, end)) {
+            measure.alternativePlaybackDuration = undefined;
+            let selectedEnd: Fraction = new Fraction(0, 1);
+            let onlyAlternative: boolean = this.Instruments.length === 2;
+            const notes: {note: Note, time: number, part: string}[] = [];
+            for (const container of measure.VerticalSourceStaffEntryContainers) {
+                for (const staff of container.StaffEntries) {
+                    for (const voice of staff?.VoiceEntries ?? []) {
+                        for (const note of voice.Notes) {
+                            const part: string = staff.ParentStaff.ParentInstrument.IdString;
+                            if (alternative && part !== mainPart) {
+                                if (!note.isRest() && (note.PlaybackInstrumentId !== alternative || !note.PlaybackMuted)) {
+                                    onlyAlternative = false;
+                                }
+                                const until: Fraction = Fraction.plus(container.Timestamp, note.Length);
+                                if (selectedEnd.lt(until)) {
+                                    selectedEnd = until;
+                                }
+                            }
+                            if (part === mainPart || note.PlaybackInstrumentId === alternative || note.PlaybackSelected !== undefined) {
+                                note.PlaybackSelected = undefined;
+                                notes.push({note, part, time: container.Timestamp.RealValue});
+                            }
+                        }
+                    }
+                }
+            }
+            if (!alternative || !notes.some(n => n.part === mainPart)) {
+                continue;
+            }
+            const selected = notes.filter(n => n.note.PlaybackMuted && !n.note.isRest() &&
+                n.note.PlaybackInstrumentId === alternative);
+            const whole: boolean = selected.some(n => n.part !== mainPart);
+            // Both versions exceed the meter. Count explicit rests, never trim an ensemble or an in-part ossia.
+            if (whole && onlyAlternative && measure.ActiveTimeSignature?.lt(selectedEnd) && selectedEnd.lt(measure.Duration)) {
+                measure.alternativePlaybackDuration = selectedEnd;
+            }
+            for (const {note, time, part} of notes) {
+                if (note.PlaybackMuted && note.PlaybackInstrumentId === alternative) {
+                    note.PlaybackSelected = true;
+                } else if (part === mainPart && (whole || selected.some(n =>
+                    time >= n.time && time < n.time + n.note.Length.RealValue - 1e-8))) {
+                    note.PlaybackSelected = false;
+                }
+            }
+        }
+    }
+
+    /** One-based MusicXML measure positions requiring an existing printed system/page break. */
+    public readonly courtesyBreaks: Set<number> = new Set<number>();
     public get SourceMeasures(): SourceMeasure[] {
         return this.sourceMeasures;
     }
