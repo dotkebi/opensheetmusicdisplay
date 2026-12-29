@@ -2051,7 +2051,7 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
             return 0;
         }
         const [first, second] = wedge.Lines;
-        const opensRight: boolean = Math.abs(first.Start.y - second.Start.y) < Math.abs(first.End.y - second.End.y);
+        const opensRight: boolean = (first.Start.x < first.End.x) === (Math.abs(first.Start.y - second.Start.y) < Math.abs(first.End.y - second.End.y));
         const system: MusicSystem = wedge.ParentStaffLine.ParentMusicSystem;
         const clearance: CrossStaffExpressionClearance | undefined = this.crossStaffClearanceOf(system);
         if (!clearance) {
@@ -2149,12 +2149,12 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
                                                    graphicalExpression.ParentStaffLine.PositionAndShape.AbsolutePosition.y + line.End.y + dy);
                 if (ends) {
                     const [first, second] = graphicalExpression.Lines;
-                    const opensRight: boolean = Math.abs(first.Start.y - second.Start.y) < Math.abs(first.End.y - second.End.y);
+                    const opensRight: boolean = (first.Start.x < first.End.x) === (Math.abs(first.Start.y - second.Start.y) < Math.abs(first.End.y - second.End.y));
                     const tipFirst: boolean = opensRight === start.x < end.x;
                     start.x = tipFirst ? ends.tipX : ends.openX;
                     end.x = tipFirst ? ends.openX : ends.tipX;
                 }
-                const mask: number = graphicalExpression.ContinuousDynamic.wedgeBracket;
+                const mask: number = graphicalExpression.wedgeBrackets;
                 if (mask && line === graphicalExpression.Lines[0] && graphicalExpression.Lines.length === 2) {
                     const other: typeof line = graphicalExpression.Lines[1];
                     const mid: number = start.y + (other.Start.y - line.Start.y) / 2;
@@ -2167,9 +2167,12 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
                         }
                     }
                 }
-                line.SVGElement = this.drawLine(start, end, line.colorHex ?? "#000000", line.Width);
-                // the null check for colorHex is not strictly necessary anymore, but the previous default color was red.
-                this.addSVGClass(line.SVGElement, "osmd-wedge");
+                const ink = this.rules.CrossStaffTextClearance && graphicalExpression.Lines.length === 2 ?
+                    this.crossStaffClearances.get(graphicalExpression.ParentStaffLine.ParentMusicSystem) : undefined;
+                for (const [a, b] of ink?.wedgeSpans(start, end) ?? [[start, end]]) {
+                    line.SVGElement = this.drawLine(a, b, line.colorHex ?? "#000000", line.Width);
+                    this.addSVGClass(line.SVGElement, "osmd-wedge");
+                }
             }
         }
     }

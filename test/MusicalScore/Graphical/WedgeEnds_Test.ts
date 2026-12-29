@@ -175,6 +175,25 @@ ${above("<wedge type=\"stop\" number=\"1\"/>")}
 <note><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>3</duration><voice>1</voice><type>quarter</type><dot/></note>
 </measure></part></score-partwise>`;
 
+    const bracketed: string = splitCrescendoBeforePp
+        .replace('<direction placement="below"><direction-type><wedge type="crescendo" number="3"/></direction-type></direction>',
+                 '<direction placement="below"><direction-type><words>(</words></direction-type><offset>0</offset></direction>' + '$&')
+        .replace('<direction placement="below"><direction-type><wedge type="stop" number="3"/></direction-type></direction>',
+                 '$&' + '<direction placement="below"><direction-type><words>)</words></direction-type></direction>');
+
+    it("draws editorial parentheses only at the original ends, including an explicit zero offset", async () => {
+        for (const split of [false, true]) {
+            const osmd: OpenSheetMusicDisplay = await render(bracketed, split);
+            const parts: GraphicalContinuousDynamicExpression[] = wedges(osmd).filter(w => w.ContinuousDynamic.NumberXml === 3);
+            expect(parts.map(w => w.wedgeBrackets)).to.deep.equal(split ? [1, 2] : [3]);
+        }
+    });
+
+    it("leaves a parenthesis at a different time independent of the wedge", async () => {
+        const osmd: OpenSheetMusicDisplay = await render(bracketed.replace("<offset>0</offset>", "<offset>1</offset>"));
+        expect(wedges(osmd).find(w => w.ContinuousDynamic.NumberXml === 3).wedgeBrackets).to.equal(2);
+    });
+
     it("keeps the shape of a split wedge's second half when it is aligned", async () => {
         const osmd: OpenSheetMusicDisplay = await render(splitCrescendoBeforePp, true);
         expect(osmd.GraphicSheet.MusicPages[0].MusicSystems.length).to.equal(2);

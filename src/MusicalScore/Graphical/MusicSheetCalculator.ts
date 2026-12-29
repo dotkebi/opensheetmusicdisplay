@@ -315,9 +315,8 @@ export abstract class MusicSheetCalculator {
             }
         }
 
-        // Keep independent rests on a grand staff. Explicit MusicXML groups were processed above.
-        if (this.rules.AutoGenerateMultipleRestMeasuresFromRestMeasures && this.rules.RenderMultipleRestMeasures &&
-            !(musicSheet.Instruments.length === 1 && musicSheet.Staves.length > 1)) {
+        if (this.rules.AutoGenerateMultipleRestMeasuresFromRestMeasures && this.rules.RenderMultipleRestMeasures) {
+            const grandStaff: boolean = musicSheet.Instruments.length === 1 && musicSheet.Staves.length > 1;
             //track number of multirests
             let beginMultiRestMeasure: SourceMeasure = undefined;
             let multiRestCount: number = 0;
@@ -326,7 +325,10 @@ export abstract class MusicSheetCalculator {
             for (let idx: number = 0, len: number = musicSheet.SourceMeasures.length; idx < len; ++idx) {
                 const sourceMeasure: SourceMeasure = musicSheet.SourceMeasures[idx];
                 // console.log(sourceMeasure.MeasureNumber + " can be reduced: " + sourceMeasure.canBeReducedToMultiRest());
-                const canBeReduced: boolean = !sourceMeasure.isReducedToMultiRest && sourceMeasure.canBeReducedToMultiRest(visibleStaves);
+                // Keep individual whole-bar rests on a grand staff, but let the normal rule group repeated beats.
+                const canBeReduced: boolean = !sourceMeasure.isReducedToMultiRest &&
+                    !(grandStaff && sourceMeasure.VerticalSourceStaffEntryContainers.length === 1) &&
+                    sourceMeasure.canBeReducedToMultiRest(visibleStaves);
                 const drawRangeBoundary: boolean = drawRangeBoundaries.includes(idx);
                 if (multiRestCount > 0 && canBeReduced && drawRangeBoundary) {
                     // (also when the sequence ends here for another reason: then multiRestsFitDrawRange() makes them again needlessly)
@@ -5225,6 +5227,13 @@ export abstract class MusicSheetCalculator {
         // if ContinuousDynamicExpression is given from wedge
         let endGraphicalContinuousDynamic: GraphicalContinuousDynamicExpression = undefined;
 
+        // Leave the closing parenthesis inside the intended end, before a word or barline.
+        // Its outer edge is 0.64 spaces from the tip plus half the 0.12 stroke.
+        if (sameStaffLine && !startIsClipped && !endIsClipped && !isSoftAccent &&
+            (graphicalContinuousDynamic.ContinuousDynamic.wedgeBracket & 2)) {
+            endPosInStaffLine.x -= 0.70;
+        }
+
         // last length check (not for a part of a wedge that the measures drawn cut off, like the parts at a system break)
         if (sameStaffLine && !startIsClipped && !endIsClipped &&
             endPosInStaffLine.x - startPosInStaffline.x < this.rules.WedgeMinLength && !isSoftAccent) {
@@ -5243,6 +5252,8 @@ export abstract class MusicSheetCalculator {
 
         /** Wedges between first and last staffline, in case we span more than 2 stafflines. */
         const inbetweenWedges: GraphicalContinuousDynamicExpression[] = [];
+        graphicalContinuousDynamic.visibleWedgeEnds =
+            (startIsClipped ? 0 : 1) | (sameStaffLine && !endIsClipped ? 2 : 0);
         if (!sameStaffLine) {
             // add wedge in all stafflines between (including) start and end measure
             upperEndX = staffLine.PositionAndShape.Size.width;
@@ -5273,6 +5284,7 @@ export abstract class MusicSheetCalculator {
                                 nextStaffline.Measures[0].parentSourceMeasure
                             );
                         newWedge.IsSplittedPart = true;
+                        newWedge.visibleWedgeEnds = 0;
                         inbetweenWedges.push(newWedge);
                     }
                 }
@@ -5285,6 +5297,7 @@ export abstract class MusicSheetCalculator {
                 endGraphicalContinuousDynamic = new GraphicalContinuousDynamicExpression(
                     graphicalContinuousDynamic.ContinuousDynamic, endStaffLine, endMeasure.parentSourceMeasure);
                 endGraphicalContinuousDynamic.IsSplittedPart = true;
+                endGraphicalContinuousDynamic.visibleWedgeEnds = 2;
             }
             graphicalContinuousDynamic.IsSplittedPart = true;
         } else {

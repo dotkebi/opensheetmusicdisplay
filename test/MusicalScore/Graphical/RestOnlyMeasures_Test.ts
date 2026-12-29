@@ -37,8 +37,7 @@ describe("Rest-only measures drawn as one whole-measure rest (drawRestOnlyMeasur
     }
 
     function cursorSteps(drawAsWholeMeasureRest: boolean): number[] {
-        // one instrument of two staffs: its rests stay separate measures unless the file asks for a multiple rest
-        expect(osmd.Sheet.SourceMeasures[22].multipleRestMeasures, "measures 23-25").to.equal(undefined);
+        expect(osmd.Sheet.SourceMeasures[22].multipleRestMeasures, "measures 23-25").to.equal(3);
         osmd.cursor.show();
         const xs: number[] = [];
         let firstMeasureRestSteps: number = 0;

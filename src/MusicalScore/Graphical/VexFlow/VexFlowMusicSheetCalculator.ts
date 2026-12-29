@@ -2610,13 +2610,23 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       //   crescendo from it reached over the barline into m262; the wedge starts after it, see dynamicExpressionMap). Same as
       //   osmd-dart.
       let dynamicPosition: PointF2D = dynamicStartPosition;
+      // At a shared barline time, keep two different marks on their written sides
+      // (Saint-Saëns, violin mm.331–332). Only adjust ink, never playback time.
+      const mark: InstantaneousDynamicExpression = multiExpression.InstantaneousDynamic;
+      if (!continuousDynamic && multiExpression.Timestamp.Equals(multiExpression.SourceMeasureParent.Duration) &&
+          this.graphicalMusicSheet.ParentMusicSheet.SourceMeasures[measureIndex + 1]?.StaffLinkedExpressions[staffIndex]?.some(next =>
+            next.Timestamp.RealValue === 0 && next.InstantaneousDynamic && next.InstantaneousDynamic.Placement === mark.Placement &&
+            next.InstantaneousDynamic.DynamicExpression !== mark.DynamicExpression)) {
+        const barX: number = startMeasure.PositionAndShape.RelativePosition.x + startMeasure.PositionAndShape.BorderRight;
+        const endX: number = barX - graphicalInstantaneousDynamic.PositionAndShape.BorderMarginRight - this.rules.RhythmRightMargin;
+        dynamicPosition = new PointF2D(Math.min(dynamicStartPosition.x, endX), dynamicStartPosition.y);
+      }
       // A single-note crescendo coinciding with fz can belong to the
       // preceding grace group (Lehár, Vilia). Keep playback at the written time.
-      const fz: InstantaneousDynamicExpression = multiExpression.InstantaneousDynamic;
       const graceCrescendo = continuousDynamic?.GraceNotesBeforeStart === undefined &&
-          continuousDynamic?.GraceNotesBeforeStop > 0 && fz.DynamicExpression === "f";
-      if (useStaffEntryBorderLeft && (fz.DynamicExpression === "fz" || graceCrescendo) &&
-          continuousDynamic.DynamicType === ContDynamicEnum.crescendo && continuousDynamic.Placement === fz.Placement &&
+          continuousDynamic?.GraceNotesBeforeStop > 0 && mark.DynamicExpression === "f";
+      if (useStaffEntryBorderLeft && (mark.DynamicExpression === "fz" || graceCrescendo) &&
+          continuousDynamic.DynamicType === ContDynamicEnum.crescendo && continuousDynamic.Placement === mark.Placement &&
           (graceCrescendo || continuousDynamic.EndMultiExpression?.AbsoluteTimestamp.Equals(absoluteTimestamp))) {
         const grace: GraphicalStaffEntry = startMeasure.staffEntries.find(se =>
           se.getAbsoluteTimestamp().Equals(absoluteTimestamp) &&
@@ -2697,7 +2707,9 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
           //   (see calculateGraphicalContinuousDynamic(), also in MusicSheetCalculator)
         }
       } else if (graphicalContinuousDynamic.IsVerbal) {
-        this.calculateGraphicalVerbalContinuousDynamic(graphicalContinuousDynamic, dynamicStartPosition);
+        const wordX = dynamicStartPosition.x + (continuousDynamic.wordRelativeX ?? 0) / 10;
+        this.calculateGraphicalVerbalContinuousDynamic(graphicalContinuousDynamic,
+            new PointF2D(wordX, dynamicStartPosition.y));
       } else {
         log.warn("This continuous dynamic is not covered. measure" + multiExpression.SourceMeasureParent.MeasureNumber);
       }
@@ -4688,6 +4700,11 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     //Update skyline to include height of the wavy line
     parentStaffline.SkyBottomLineCalculator.updateSkyLineInRange(startX, stopX, wavyCentre + 1 - height);
     this.raiseMeasureNumbersOverWavyLine(parentStaffline, startX, stopX, wavyCentre - height / 2);
+    // The tr to the left of the wave may itself cover a measure number.
+    if (Number.isFinite(trillTop)) {
+      this.raiseMeasureNumbersOverWavyLine(parentStaffline, trillStartX, trillEndX,
+        Math.min(trillTop, wavyCentre - TRILL_HEIGHT / 2) - inkOverGlyph);
+    }
   }
 
   /** The place of a trill's wavy line written under the staff (`<wavy-line placement="below">`): through the middle of its
@@ -6361,7 +6378,12 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     //   slur starts and ends at its notes, the accent moves over (under) it. As in osmd-dart.
     for (const ink of measure.AccentInk) {
       if (ink.above) {
-        const raise: number = VexFlowMusicSheetCalculator.raiseOverSlursAbove(ink, staffLine);
+        // Include the pointed ends at a slur endpoint as in osmd-dart. Under a
+        // stacked tuplet the number and accent are already spaced together below.
+        const stacked: boolean = measure.TupletNumberInk.some(n => n.above && n.left < ink.right && n.right > ink.left);
+        const raise: number = VexFlowMusicSheetCalculator.raiseOverSlursAbove(stacked ? ink : {
+          left: ink.left - 0.15, top: ink.top, right: ink.right + 0.15, bottom: ink.bottom + 0.25,
+        }, staffLine);
         if (raise > 0) {
           ink.accent.slurClearanceYShift = -raise * unitInPixels;
           // (where draw() puts it: snapped to the staff it can go up by more than the raise, articulation.js raisedInkTop())

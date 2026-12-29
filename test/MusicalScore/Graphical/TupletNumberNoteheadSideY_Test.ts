@@ -89,4 +89,19 @@ describe("Tuplet number height on the noteheads' side", () => {
         expect(ink.above).to.equal(true);
         expect(ink.bottom, "m4: the number just over the staff").to.be.closeTo(-0.2, 0.02);
     });
+    it("allows an odd group to move outward just enough to clear an accidental", async () => {
+        const score = TestUtils.getScore("test_tuplet_number_notehead_side_y.musicxml").cloneNode(true) as Document;
+        const middle = score.querySelectorAll('measure[number="2"] note')[1];
+        const pitch = middle.querySelector("pitch");
+        const alter = score.createElement("alter");
+        alter.textContent = "1";
+        pitch.insertBefore(alter, pitch.querySelector("octave"));
+        const sharp = score.createElement("accidental");
+        sharp.textContent = "sharp";
+        middle.insertBefore(sharp, middle.querySelector("time-modification"));
+        await osmd.load(score);
+        osmd.render();
+        // B3 at y=5.5, sharp descends 1.4 spaces, plus 0.4 clearance.
+        expect(number(1).ink.top).to.be.at.least(7.29);
+    });
 });
