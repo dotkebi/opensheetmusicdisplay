@@ -121,6 +121,26 @@ export class MusicPartManagerIterator {
         }
         return 0;
     }
+    /**
+     * The pass of its repeat that the current measure is played in, e.g. 2 when a repeat is played for the second time,
+     * and 1 for a measure outside of all repeats (also after one, unlike CurrentRepetitionIteration).
+     * With nested repeats, the innermost one counts. After a D.C. or D.S., where repeats aren't taken again, it is the
+     * repeat's last pass, like its last ending. For notes of a single verse, see Note.isPlayedInPass().
+     */
+    public get CurrentPass(): number {
+        let innermost: Repetition;
+        for (const repetition of this.musicSheet.Repetitions) {
+            if (this.currentMeasureIndex < repetition.StartIndex || this.currentMeasureIndex > repetition.EndIndex) {
+                continue;
+            }
+            const lengthDifference: number = innermost ?
+                (repetition.EndIndex - repetition.StartIndex) - (innermost.EndIndex - innermost.StartIndex) : -1;
+            if (lengthDifference < 0 || lengthDifference === 0 && innermost.FromWords) {
+                innermost = repetition;
+            }
+        }
+        return innermost ? this.getRepetitionIterationCount(innermost) ?? 1 : 1;
+    }
     public get CurrentJumpResponsibleRepetitionIterationBeforeJump(): number {
         if (this.jumpResponsibleRepetition) {
             return this.getRepetitionIterationCount(this.jumpResponsibleRepetition) - 1;
@@ -545,6 +565,9 @@ export class MusicPartManagerIterator {
             const pass: number = this.getRepetitionIterationCount(repetition);
             const ending: RepetitionEndingPart = repetition.EndingParts.find(
                 (part: RepetitionEndingPart): boolean => part.part.StartIndex === this.currentMeasureIndex);
+            if (ending?.endingIndices.every(index => index > repetition.LastRepeatedPass)) {
+                continue; // played after the last pass, see Repetition.LastRepeatedPass
+            }
             const passEndingStartIndex: number = repetition.getForwardJumpTargetForIteration(pass);
             if (pass >= repetition.UserNumberOfRepetitions && ending && passEndingStartIndex >= 0 &&
                 passEndingStartIndex !== this.currentMeasureIndex) {

@@ -65,7 +65,7 @@ export class Repetition extends PartListEntry /*implements IRepetition*/ {
     public set UserNumberOfRepetitions(value: number) {
         this.userNumberOfRepetitions = value;
         this.repetitonIterationOrder = [];
-        const endingsDiff: number = this.userNumberOfRepetitions - this.NumberOfEndings;
+        const endingsDiff: number = this.userNumberOfRepetitions - (this.LastRepeatedPass ?? this.NumberOfEndings);
         for (let i: number = 1; i <= this.userNumberOfRepetitions; i++) {
             if (i <= endingsDiff) {
                 this.repetitonIterationOrder.push(1);
@@ -73,6 +73,18 @@ export class Repetition extends PartListEntry /*implements IRepetition*/ {
                 this.repetitonIterationOrder.push(i - endingsDiff);
             }
         }
+    }
+    /** The last pass of a repeat whose sign ends the ending of that pass too, with endings for later numbers after it: 2 for
+     *  the endings "1, 2" (times="2") and "3". The music goes on from the "1, 2" ending into the "3" one then, without another pass
+     *  (Sullivan, As Some Day It May Happen: the third verse is written out from the "3rd verse" ending on). */
+    public get LastRepeatedPass(): number | undefined {
+        const repeatSign: RepetitionInstruction = this.backwardJumpInstructions[0];
+        const times: number = repeatSign?.Times;
+        if (this.backwardJumpInstructions.length !== 1 || !(times > 0) || times >= this.numberOfEndings) {
+            return undefined;
+        }
+        const part: SourceMusicPart = this.endingIndexDict[times]?.part;
+        return part?.StartIndex <= repeatSign.measureIndex && repeatSign.measureIndex <= part.EndIndex ? times : undefined;
     }
     public getForwardJumpTargetForIteration(iteration: number): number {
         const endingIndex: number = this.repetitonIterationOrder[iteration - 1];
