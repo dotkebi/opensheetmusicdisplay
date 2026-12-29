@@ -479,6 +479,10 @@ export class ArticulationReader {
         if (node) {
           ornamentNode = node;
           ornament = new OrnamentContainer(elementToOrnamentEnum[ornamentElement]);
+          const trillStep: string = node.attribute("trill-step")?.value;
+          if (trillStep === "half" || trillStep === "whole") {
+            ornament.TrillStep = trillStep;
+          }
           const placementAttr: Attr = node.attribute("placement");
           if (placementAttr) {
             const placementString: string = placementAttr.value;

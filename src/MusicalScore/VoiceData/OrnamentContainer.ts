@@ -17,6 +17,9 @@ export class OrnamentContainer {
     public accidentalAboveParentheses: boolean = false;
     /** The MusicXML value of the accidental mark below, see AccidentalAboveXml. */
     public AccidentalBelowXml: string;
+    /** The trill-step of a trill mark or mordent: the interval to the note it alternates with, for playback only (nothing is
+     *  drawn for it). An accidental mark on the ornament goes first. Undefined without one, and for "unison". */
+    public TrillStep: "half" | "whole";
     /** Printed marks in source order. The single accidental still controls playback. */
     public readonly UpperMarks: { accidental: AccidentalEnum, xml: string }[] = [];
     public readonly LowerMarks: { accidental: AccidentalEnum, xml: string }[] = [];
