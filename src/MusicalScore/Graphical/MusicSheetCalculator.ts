@@ -10033,9 +10033,14 @@ export abstract class MusicSheetCalculator {
             } else {
                 // if this voiceEntry belongs to the mainVoice:
                 // check first that there are also more voices present (not counting those left out of the layout):
+                //   The note's own grace notes, before or after it, share its staff entry, but are no other voice: counting
+                //   them turned the stem up on the notes with grace notes in a staff with a single voice (Quantz, Flute
+                //   Concerto QV 5:174, the trills ending in two grace notes). The grace notes themselves keep the stem up.
+                //   Same as osmd-dart.
                 const voiceEntries: VoiceEntry[] = voiceEntry.ParentSourceStaffEntry.VoiceEntries;
                 if (voiceEntries.length > 1 && voiceEntries.some((entry: VoiceEntry): boolean =>
-                    entry !== voiceEntry && !this.isLeftOutOfLayout(entry.ParentVoice))) {
+                    entry !== voiceEntry && (voiceEntry.IsGrace || entry.ParentVoice !== voiceEntry.ParentVoice) &&
+                    !this.isLeftOutOfLayout(entry.ParentVoice))) {
                     // as this voiceEntry belongs to the mainVoice: stem Up
                     voiceEntry.WantedStemDirection = StemDirectionType.Up;
                 }
