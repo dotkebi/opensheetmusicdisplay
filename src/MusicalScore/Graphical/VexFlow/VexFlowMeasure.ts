@@ -1672,30 +1672,66 @@ export class VexFlowMeasure extends GraphicalMeasure {
             if (tie instanceof VF.TabSlide) {
                 continue; // rendered later in VexFlowMusicSheetDrawer.drawGlissandi(), when all staffline measures are rendered
             }
-            VexFlowMeasure.fitShortTieToNoteheads(tie);
-            VexFlowMeasure.fitTieContinuationToSystemStart(tie);
-            this.liftTieOverBeams(tie);
-            tie.setContext(ctx);
-            const options: any = (tie as any).render_options;
-            if (options.curve_by_length && !options.curve_lift && this.hasOpposingTie(tie)) {
-                // Both arches must fit in the two spaces between the voices.
-                const saved: any = { ...options };
-                try {
-                    Object.assign(options, { curve_by_length: false, y_shift: 4.5, cp1: 4, cp2: 8 });
-                    tie.draw();
-                } finally {
-                    Object.assign(options, saved);
-                }
-            } else {
-                tie.draw();
-            }
-            // Vexflow draws the text of a tie, e.g. "H" of a hammer-on in a TAB staff (TabTie), after the tie's SVG group:
-            //   move it into the group, so that hiding or coloring the tie includes it (VexFlowGraphicalNote.setVisible(), setColor()).
-            const group: Element = (tie as any).getAttribute("el"); // undefined without SVG
-            if (group?.nextSibling?.nodeName === "text") {
-                group.appendChild(group.nextSibling);
+            const restoreStave: () => void = this.drawingForSkyline ? this.placeStaveOfTieStart(tie) : undefined;
+            try {
+                this.drawTie(tie, ctx);
+            } finally {
+                restoreStave?.();
             }
         }
+    }
+
+    private drawTie(tie: VF.StaveTie, ctx: Vex.IRenderContext): void {
+        VexFlowMeasure.fitShortTieToNoteheads(tie);
+        VexFlowMeasure.fitTieContinuationToSystemStart(tie);
+        this.liftTieOverBeams(tie);
+        tie.setContext(ctx);
+        const options: any = (tie as any).render_options;
+        if (options.curve_by_length && !options.curve_lift && this.hasOpposingTie(tie)) {
+            // Both arches must fit in the two spaces between the voices.
+            const saved: any = { ...options };
+            try {
+                Object.assign(options, { curve_by_length: false, y_shift: 4.5, cp1: 4, cp2: 8 });
+                tie.draw();
+            } finally {
+                Object.assign(options, saved);
+            }
+        } else {
+            tie.draw();
+        }
+        // Vexflow draws the text of a tie, e.g. "H" of a hammer-on in a TAB staff (TabTie), after the tie's SVG group:
+        //   move it into the group, so that hiding or coloring the tie includes it (VexFlowGraphicalNote.setVisible(), setColor()).
+        const group: Element = (tie as any).getAttribute("el"); // undefined without SVG
+        if (group?.nextSibling?.nodeName === "text") {
+            group.appendChild(group.nextSibling);
+        }
+    }
+
+    /**
+     * Puts the stave of the measure a tie across the barline starts in where it is relative to this one, for the draw for the
+     * sky and bottom line. There every stave starts at x = 0 (each measure is sampled by itself), so the tie was drawn
+     * back from its end note to the x its start note has in its own measure: an arch over the notes in between, which slurs
+     * and words of this measure went over (Quantz, Flute Concerto QV 5:174 II m55, the slur after the tied G5). osmd-dart's
+     * sky line only has the tie's end there.
+     * @returns A function that puts the stave back, undefined if the tie starts in this measure or without a note.
+     */
+    private placeStaveOfTieStart(tie: VF.StaveTie): () => void {
+        const stave: any = (tie as any).first_note?.getStave?.();
+        if (!stave || stave === this.stave) {
+            return undefined;
+        }
+        const before: VexFlowMeasure = this.ParentStaffLine?.Measures.find(
+            measure => (measure as VexFlowMeasure)?.getVFStave?.() === stave) as VexFlowMeasure;
+        if (!before) {
+            return undefined;
+        }
+        const { x, start_x, end_x } = stave;
+        const shift: number = this.stave.getX() - x +
+            (before.PositionAndShape.RelativePosition.x - this.PositionAndShape.RelativePosition.x) * unitInPixels;
+        stave.x += shift;
+        stave.start_x += shift;
+        stave.end_x += shift;
+        return () => { Object.assign(stave, { x, start_x, end_x }); };
     }
 
     /** Single heads a fifth apart with inward ties in the same horizontal interval. */
