@@ -189,11 +189,11 @@ describe("RepetitionInstructionReader", () => {
             expect(reader.repetitionInstructions.length).to.equal(0);
         });
 
-        /** The measure index of the instruction read from words at the given position in the last of these measures. */
+        /** The measure index of the instruction read from words at the given position in the last of these measures, before a D.C. */
         function measureIndexOf(words: string, measures: string[], position: number = 0): number {
             const measureReader: RepetitionInstructionReader = new RepetitionInstructionReader();
             measureReader.MusicSheet = new MusicSheet();
-            measureReader.xmlMeasureList = [measures.map(element)];
+            measureReader.xmlMeasureList = [[...measures, "<measure><sound dacapo=\"yes\"/></measure>"].map(element)];
             measureReader.prepareReadingMeasure(undefined, measures.length - 1);
             measureReader.handleRepetitionInstructionsFromWordsOrSymbols(element(`<direction-type><words>${words}</words></direction-type>`), position);
             return measureReader.repetitionInstructions[0].measureIndex;
@@ -226,6 +226,15 @@ describe("RepetitionInstructionReader", () => {
             expect(measureIndexOf("Fine", ["<measure/>",
                 "<measure><direction><offset sound=\"yes\">4</offset><sound fine=\"yes\"><offset>0</offset></sound></direction></measure>"]),
                 "sound offset overrides direction offset").to.equal(0);
+        });
+
+        // (Vieuxtemps, Elegie Op.30, piano m123)
+        it("leaves a Fine at the start of the last measure as text where nothing goes back to play up to it", () => {
+            reader.xmlMeasureList = [["<measure/>", "<measure><sound fine=\"yes\"/></measure>"].map(element)];
+            reader.prepareReadingMeasure(undefined, 1);
+            expect(reader.handleRepetitionInstructionsFromWordsOrSymbols(
+                element("<direction-type><words>FINE</words></direction-type>"), 0)).to.equal(false);
+            expect(reader.FineIsText).to.equal(true);
         });
 
         // The repetition calculator handles the instructions in the order they were read, so a jump taken at the barline

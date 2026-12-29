@@ -118,7 +118,7 @@ export class ContinuousDynamicExpression extends AbstractExpression {
     }
     /** Layout anchors a hairpin to the last note it covers. Sound continues to the written stop. */
     public get PlaybackEndTimestamp(): Fraction {
-        const measure = this.EndMultiExpression.SourceMeasureParent;
+        const measure: SourceMeasure = this.EndMultiExpression.SourceMeasureParent;
         if (this.StopTimestamp || this.StopWrittenAtNextMeasureStart) {
             return Fraction.plus(measure.AbsoluteTimestamp, this.StopTimestamp ?? measure.Duration);
         }

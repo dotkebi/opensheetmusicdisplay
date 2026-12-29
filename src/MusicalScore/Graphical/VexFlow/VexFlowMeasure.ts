@@ -1040,6 +1040,17 @@ export class VexFlowMeasure extends GraphicalMeasure {
     }
 
     /**
+     * Whether a single cue note is on the line of a head of another shape: drawn in one column, the filled head of the main note
+     * covered the open one of the cue, which read as a second stem (Hoffmeister, Viola Concerto in D I m90: the soloist's quarter
+     * A4 and the tutti's cue half A4; the edition has them side by side). A cue with the same head shares it. As osmd-dart.
+     */
+    private static isUnisonOfOtherHead(cue: any, main: any): boolean {
+        const shape: (note: any) => string = (note: any) => /^(w|h|1|2|1\/2)$/.test(note.duration) ? note.duration : "filled";
+        return shape(cue) !== shape(main) &&
+            cue.getKeyProps().some((own: any) => main.getKeyProps().some((other: any) => own.line === other.line));
+    }
+
+    /**
      * A rest right after another voice's note that is still sounding, so close to it that the rest is drawn over that
      * note's head or stem. The collisions of the formatting (VexFlowPatch stavenote.js) only see notes at the rest's own
      * time. The rest moves right, clear of that note (and a little more), where there is room before the next note of its
@@ -1056,13 +1067,13 @@ export class VexFlowMeasure extends GraphicalMeasure {
         // StaveNote collision pass. Separate it from a simultaneous stem.
         for (const entry of this.staffEntries) {
             for (const voice of entry.graphicalVoiceEntries) {
-                if (voice.notes.length < 2 || !voice.notes[0].sourceNote.IsCueNote || voice.parentVoiceEntry.IsGrace) { continue; }
+                if (!voice.notes[0]?.sourceNote.IsCueNote || voice.parentVoiceEntry.IsGrace) { continue; }
                 const cue: any = (voice as VexFlowVoiceEntry).vfStaveNote;
                 if (!cue || cue.isRest()) { continue; }
                 const main: any[] = entry.graphicalVoiceEntries.filter(v => v !== voice &&
                     v.notes.some(n => !n.sourceNote.IsCueNote && n.sourceNote.PrintObject && !n.sourceNote.isRest()))
                     .map(v => (v as VexFlowVoiceEntry).vfStaveNote).filter(Boolean);
-                if (!main.length) { continue; }
+                if (!main.length || voice.notes.length < 2 && !main.some(n => VexFlowMeasure.isUnisonOfOtherHead(cue, n))) { continue; }
                 const left: number = Math.min(...main.map(n => n.getNoteHeadBeginX()));
                 const right: number = Math.max(...main.map(n => n.getNoteHeadEndX()));
                 const target: number = cue.getStemDirection() === VF.Stem.UP ? right + 2 : left - cue.getGlyphWidth() -
@@ -4541,11 +4552,40 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 .map((barline: MiddleBarline) => {
                     const type: VF.Barline.type = barline.style === SystemLinesEnum.DoubleThin ? VF.Barline.type.DOUBLE :
                         barline.style === SystemLinesEnum.ThinBold ? VF.Barline.type.END :
-                        VF.Barline.type.SINGLE; // the others as a regular barline, as at the end of a measure
-                    return { timestamp: barline.timestamp, vfNote: new VF.BarNote().setType(type), attachedToNote: false };
+                        VF.Barline.type.SINGLE; // a dotted or dashed one in its pieces, the others as a regular barline
+                    const vfNote: VF.BarNote = new VF.BarNote().setType(type);
+                    if (barline.style === SystemLinesEnum.Dotted || barline.style === SystemLinesEnum.Dashed) {
+                        VexFlowMeasure.drawInPieces(vfNote, barline.style);
+                    }
+                    return { timestamp: barline.timestamp, vfNote, attachedToNote: false };
                 });
         }
         return this.vfInStaffBarlines;
+    }
+
+    /** Lets a barline inside the measure draw itself dotted or dashed: drawn solid, it read as the end of the measure
+     *  (Hoffmeister, Viola Concerto in D, Grahl, I m212, a dotted line after a fermata in the cadenza). Its pieces are in the
+     *  staff's spaces, not on its lines: two square dots or one dash of half a space in each. It takes the room of a
+     *  regular one. Same as osmd-dart (VexFlowInStaffBarline). */
+    private static drawInPieces(barNote: VF.BarNote, style: SystemLinesEnum): void {
+        barNote.draw = function (): void {
+            const stave: VF.Stave = this.getStave();
+            const context: Vex.IRenderContext = this.checkContext();
+            const x: number = this.getAbsoluteX();
+            const space: number = stave.getSpacingBetweenLines();
+            context.save();
+            for (let line: number = 0; line < (stave as any).getNumLines() - 1; line++) {
+                const y: number = stave.getYForLine(line);
+                if (style === SystemLinesEnum.Dashed) {
+                    context.fillRect(x, y + space * 0.25, 1, space * 0.5);
+                } else {
+                    context.fillRect(x - 0.5, y + space * 0.3 - 1, 2, 2);
+                    context.fillRect(x - 0.5, y + space * 0.7 - 1, 2, 2);
+                }
+            }
+            context.restore();
+            this.setRendered();
+        };
     }
 
     /** What is drawn before the entry's notes inside the measure: a barline, first, so that it is at the same place in all
@@ -4762,6 +4802,10 @@ export class VexFlowMeasure extends GraphicalMeasure {
         }
     }
 
+    /** More room (staff spaces) between a grace note's head and the fingering on its left: VexFlow's left the digit almost on the
+     *  small head (Hoffmeister, Viola Concerto in D II m11). As osmd-dart. */
+    public static readonly GraceFingeringGap: number = 0.2;
+
     /** Creates vexflow fingering elements.
      * Note that this is currently only used for Left and Right fingering positions, not Above and Below,
      * in which case they are instead added via MusicSheetCalculator.calculateFingerings() as Labels with bounding boxes.
@@ -4829,6 +4873,9 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 case PlacementEnum.Left:
                     modifierPosition = VF.StaveModifier.Position.LEFT;
                     offsetX -= note.baseFingeringXOffset * unitInPixels;
+                    if (voiceEntry.parentVoiceEntry.IsGrace) {
+                        offsetX -= VexFlowMeasure.GraceFingeringGap * unitInPixels;
+                    }
                     break;
                 case PlacementEnum.Right:
                     modifierPosition = VF.StaveModifier.Position.RIGHT;

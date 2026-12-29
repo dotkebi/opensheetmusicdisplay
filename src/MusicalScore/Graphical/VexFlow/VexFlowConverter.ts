@@ -1703,6 +1703,12 @@ export class VexFlowConverter {
                     vfArt = new VF.Articulation("a^");
                     break;
                 }
+                case ArticulationEnum.otherarticulation: {
+                    if (articulation.value === "/") { // (a host may add others, which it draws itself)
+                        vfArt = new VF.Articulation("a/"); // VexFlowPatch articulation.js
+                    }
+                    break;
+                }
                 default: {
                     break;
                 }

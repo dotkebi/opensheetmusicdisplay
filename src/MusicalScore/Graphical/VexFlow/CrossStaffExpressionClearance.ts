@@ -500,10 +500,10 @@ export class CrossStaffExpressionClearance {
                 return { dy: 0, tipX: closedLeft ? left + cut : right - cut, openX: closedLeft ? right : left };
             }
         }
-        for (const [overCurves, overStems] of [[false, false], [false, true], [true, false], [true, true]]) {
+        for (const [overCurves, overStems] of [[false, false], [true, false], [false, true], [true, true]]) {
             // A stem-only collision must not introduce a new crossing as a fallback.
             if (!beamHit && (overCurves || overStems)) { break; }
-            const steps: number = Math.round((beamHit ? c.WedgeMaxMoveOverCurve + c.WedgeGap : c.WedgeMaxMove) / c.Step);
+            const steps: number = Math.round((beamHit && (overCurves || overStems) ? c.WedgeMaxMoveOverCurve + c.WedgeGap : c.WedgeMaxMove) / c.Step);
             for (let k: number = 1; k <= steps; k++) {
                 for (const dy of [k * c.Step, -k * c.Step]) {
                     for (const cut of cuts) {

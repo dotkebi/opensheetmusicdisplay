@@ -84,7 +84,11 @@ export class ArticulationReader {
           // some Articulations appear in Xml separated with a "-" (eg strong-accent), we remove it for enum parsing
           name = name.replace("-", "");
           const articulationEnum: ArticulationEnum = ArticulationEnum[name];
-          if (VoiceEntry.isSupportedArticulation(articulationEnum)) {
+          // an <other-articulation>/: a slanted stroke printed at the note (Hoffmeister, Viola Concerto in D, Grahl, I
+          //   m216, under three sixteenths), drawn as that and without a meaning of its own: it changes nothing in the
+          //   playback. Any other text isn't read. Same as osmd-dart.
+          const isSlash: boolean = articulationEnum === ArticulationEnum.otherarticulation && childNode.value?.trim() === "/";
+          if (isSlash || VoiceEntry.isSupportedArticulation(articulationEnum)) {
             let placement: PlacementEnum = PlacementEnum.NotYetDefined;
             const placementValue: string = childNode.attribute("placement")?.value;
             if (placementValue === "above") {
@@ -94,6 +98,9 @@ export class ArticulationReader {
             }
             const newArticulation: Articulation = new Articulation(articulationEnum, placement);
             newArticulation.printObject = printObject;
+            if (isSlash) {
+              newArticulation.value = "/";
+            }
             // staccato should be first // necessary?
             if (name === "staccato") {
               if (currentVoiceEntry.Articulations.length > 0 &&

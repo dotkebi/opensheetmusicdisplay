@@ -89,6 +89,8 @@ export class ExpressionReader {
     private explicitSoundTempo: number;
     private soundDynamic: number;
     private soundDynamicTimestamp: Fraction;
+    /** Whether a "Fine" in the direction to read is plain text (RepetitionInstructionReader.FineIsText). */
+    public FineIsText: boolean = false;
     /** The number of grace notes right before the direction to read, and whether another one follows it (set by the
      *  InstrumentReader), see ContinuousDynamicExpression.GraceNotesBeforeStart. */
     public GraceNotesBefore: number = 0;
@@ -1307,7 +1309,7 @@ export class ExpressionReader {
         if (text.length > 0) {
             // The caller has already added the divisions offset, also for words without default-x.
             this.directionTimestamp = Fraction.createFromFraction(inSourceMeasureCurrentFraction);
-            if (this.checkIfWordsNodeIsRepetitionInstruction(text)) {
+            if (!this.FineIsText && this.checkIfWordsNodeIsRepetitionInstruction(text)) {
                 return;
             }
             this.fillMultiOrTempoExpression(text, currentMeasure, inSourceMeasureCurrentFraction, fontStyle, fontColor, defaultYXml, tempoFontStyle, language,
