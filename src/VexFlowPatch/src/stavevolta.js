@@ -5,6 +5,8 @@ import { StaveModifier } from './stavemodifier';
 
 export class Volta extends StaveModifier {
   static get CATEGORY() { return 'voltas'; }
+  // VexFlowPatch: the least distance (px) of the text from the hook's left edge
+  static get MIN_TEXT_OFFSET() { return 4; }
   static get type() {
     return {
       NONE: 1,
@@ -64,7 +66,14 @@ export class Volta extends StaveModifier {
     if (this.volta === Volta.type.BEGIN || this.volta === Volta.type.BEGIN_END) {
       ctx.save();
       ctx.setFont(this.font.family, this.font.size, this.font.weight);
-      ctx.fillText(this.number, this.x + x + 5, top_y + 15);
+      // VexFlowPatch: the text centred over the hook's height as a square beside it, but never less than MIN_TEXT_OFFSET right of
+      //   the hook: a longer text ("2nd.", "1st and 2nd verse.") lay across it. Same as vexflow-dart.
+      const text = String(this.number);
+      const metrics = ctx.measureText(text);
+      const text_x = Math.max(Volta.MIN_TEXT_OFFSET, (vert_height - metrics.width) / 2);
+      const ascent = metrics.actualBoundingBoxAscent !== undefined ? metrics.actualBoundingBoxAscent : this.font.size * 0.75;
+      const descent = metrics.actualBoundingBoxDescent !== undefined ? metrics.actualBoundingBoxDescent : this.font.size * 0.25;
+      ctx.fillText(text, this.x + x + text_x, top_y + (vert_height + ascent - descent) / 2);
       ctx.restore();
     }
 

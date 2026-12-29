@@ -29,7 +29,7 @@ import { SystemLinePosition } from "../SystemLinePosition";
 import { GraphicalVoiceEntry } from "../GraphicalVoiceEntry";
 import { OrnamentEnum, OrnamentContainer } from "../../VoiceData/OrnamentContainer";
 import { Notehead, NoteHeadShape } from "../../VoiceData/Notehead";
-import { VexFlowNoteheadParenthesis } from "./VexFlowNoteheadParenthesis";
+import { VexFlowChordParenthesis, VexFlowNoteheadParenthesis } from "./VexFlowNoteheadParenthesis";
 import { VexFlowAccidentalMark } from "./VexFlowAccidentalMark";
 import { VexFlowHarmonicGlyph } from "./VexFlowHarmonicGlyph";
 import { OtherTechnical } from "../../VoiceData/OtherTechnical";
@@ -1432,7 +1432,15 @@ export class VexFlowConverter {
                 vfnote.addModifier(i, tremolo);
             }
         }
-        for (let i: number = 0; i < notes.length; i++) {
+        // a chord with all its notes in parentheses has one pair around it, see VexFlowChordParenthesis
+        const chordInParentheses: boolean = !isRest && notes.length > 1 && notes.every(note => note.sourceNote.NoteheadParentheses);
+        if (chordInParentheses) {
+            const lines: number[] = vfnote.getKeyProps().map((props: any) => props.line);
+            const height: number = (Math.max(...lines) - Math.min(...lines)) * unitInPixels;
+            vfnote.addModifier(0, new VexFlowChordParenthesis(VF.Modifier.Position.LEFT, height));
+            vfnote.addModifier(0, new VexFlowChordParenthesis(VF.Modifier.Position.RIGHT, height));
+        }
+        for (let i: number = 0; i < notes.length && !chordInParentheses; i++) {
             if (!isRest && notes[i].sourceNote.NoteheadParentheses) {
                 // <notehead parentheses="yes">: VexFlow 1.2.93 has no Parenthesis modifier, see VexFlowNoteheadParenthesis
                 vfnote.addModifier(i, new VexFlowNoteheadParenthesis(VF.Modifier.Position.LEFT));

@@ -68,6 +68,69 @@ export class VexFlowNoteheadParenthesis extends (VF.Modifier as any) {
     }
 }
 
+/**
+ * One tall parenthesis on a side of a whole chord, for a chord with <notehead parentheses="yes"> on each of its notes: the print
+ * puts a chord in one pair, not each note in its own, and those of neighbouring notes lay on each other and on the noteheads
+ * displaced by a second (Sullivan, Take a Pair of Sparkling Eyes, piano m4-19, m29-55). From half a space beyond the outer
+ * noteheads' edges, outside the accidentals, dots and displaced noteheads. Added at any index of the note. Same as osmd-dart.
+ */
+export class VexFlowChordParenthesis extends VexFlowNoteheadParenthesis {
+    /** How far (px) it reaches beyond the centres of the chord's outer noteheads. */
+    private static readonly Reach: number = 9;
+    /** Its thickness (px) in the middle. */
+    private static readonly Thickness: number = 1.6;
+    /** The distance (px) of its ends from a notehead. */
+    private static readonly HeadPadding: number = 1.5;
+
+    constructor(position: number, chordHeight: number) {
+        super(position);
+        const height: number = chordHeight + 2 * VexFlowChordParenthesis.Reach;
+        this.setWidth(Math.max(4, Math.min(7, 0.14 * height)));
+    }
+
+    /** The width (px) of the flag right of the chord's stem, which reaches down to the end of the right one. */
+    private get flagWidth(): number {
+        const note: any = this.note;
+        return this.position !== VF.Modifier.Position.LEFT && note?.hasFlag() && note.getStemDirection() === VF.StaveNote.STEM_UP ?
+            note.flag.getMetrics().width : 0;
+    }
+
+    /** With the room for the flag, where no displaced notehead has it. */
+    public getWidth(): number {
+        return this.width + (this.flagWidth > 0 && !this.note.getKeyProps().some((props: any) => props.displaced) ? this.flagWidth : 0);
+    }
+
+    public draw(): void {
+        this.checkContext();
+        if (!this.note) {
+            throw new Vex.RERR("NoAttachedNote", "Can't draw chord parenthesis without a note.");
+        }
+        const note: any = this.note;
+        const heads: number[] = note.note_heads.map((head: any) => head.getAbsoluteX());
+        const left: boolean = this.position === VF.Modifier.Position.LEFT;
+        // (x_shift: beyond the other modifiers on the side, negative for LEFT; without them, beside the outermost notehead)
+        const x: number = left ?
+            Math.min(note.getAbsoluteX() - 2 + this.x_shift, Math.min(...heads) - VexFlowChordParenthesis.HeadPadding) :
+            Math.max(note.getAbsoluteX() + note.getGlyphWidth() + note.x_shift + 2 + this.x_shift,
+                     Math.max(...heads) + note.getGlyphWidth() + VexFlowChordParenthesis.HeadPadding,
+                     note.getAbsoluteX() + note.getGlyphWidth() + note.x_shift + this.flagWidth + VexFlowChordParenthesis.HeadPadding);
+        const top: number = Math.min(...note.ys) - VexFlowChordParenthesis.Reach;
+        const bottom: number = Math.max(...note.ys) + VexFlowChordParenthesis.Reach;
+        const middle: number = (top + bottom) / 2;
+        // a quadratic curve reaches half way to its control point
+        const outer: number = x + (left ? -2 : 2) * this.width;
+        const inner: number = outer + (left ? 2 : -2) * VexFlowChordParenthesis.Thickness;
+        const ctx: any = this.context;
+        ctx.beginPath();
+        ctx.moveTo(x, top);
+        ctx.quadraticCurveTo(outer, middle, x, bottom);
+        ctx.quadraticCurveTo(inner, middle, x, top);
+        ctx.closePath();
+        ctx.fill();
+        this.setRendered();
+    }
+}
+
 // Register with the VexFlowPatch hook (modifiercontext.js), so ModifierContext reserves space for the parentheses.
 const modifierContextClass: any = VF.ModifierContext;
 if (!modifierContextClass.PREFORMAT_CUSTOM) {

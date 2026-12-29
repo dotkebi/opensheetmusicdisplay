@@ -5031,7 +5031,14 @@ export abstract class MusicSheetCalculator {
         const endAbsoluteTimestamp: Fraction = Fraction.createFromFraction(graphicalContinuousDynamic.ContinuousDynamic.EndMultiExpression.AbsoluteTimestamp);
         const container: VerticalGraphicalStaffEntryContainer = this.graphicalMusicSheet.GetVerticalContainerFromTimestamp(endAbsoluteTimestamp);
         const parentMeasure: GraphicalMeasure = container.getFirstNonNullStaffEntry().parentMeasure;
-        const endOfMeasure: number = parentMeasure.PositionAndShape.AbsolutePosition.x + parentMeasure.PositionAndShape.BorderRight;
+        // A wedge to the end of a measure ends before the ink of its final, repeat or double barline, as words do
+        //   (wordsBarlineMargin()): it went on through the repeat dots to the thick line (Bayes, Shine On, Harvest Moon, piano m6;
+        //   the print ends it at the last note). WedgeHorizontalMargin is taken off where it is used. Same as osmd-dart.
+        const endingStyle: SystemLinesEnum = MusicSheetCalculator.endingBarline(parentMeasure.parentSourceMeasure);
+        const barlineInk: number = MusicSheetCalculator.isStrongBarline(endingStyle) ?
+            Math.max(0, MusicSheetCalculator.wordsBarlineMargin(endingStyle) - this.rules.WedgeHorizontalMargin) : 0;
+        const endOfMeasure: number = parentMeasure.PositionAndShape.AbsolutePosition.x + parentMeasure.PositionAndShape.BorderRight -
+            barlineInk;
         let maxNoteLength: Fraction = new Fraction(0, 0, 0);
         for (const staffEntry of container.StaffEntries) {
             if (staffEntry?.sourceStaffEntry.ParentStaff !== staffLine.ParentStaff) {
@@ -9137,6 +9144,10 @@ export abstract class MusicSheetCalculator {
         if (!endStaffEntry || !endStaffLine) {
             return;
         }
+        // Where a rest of the extend's voice ended the scan, the verse can go on right there in another voice: the line has to end
+        //   before that syllable too (Sullivan, When I Was a Lad, voice m14: "post" in the lower voice ran into the "of" of the
+        //   upper one, at the lower voice's rest). Same as osmd-dart.
+        nextLyricStaffEntry ??= this.nextStaffEntryWithLyricsOfVerse(index, staffIndex, verseNumber);
         // start after the label's visible text. The label is offset from its staff entry
         // (e.g. by -1 for optically left-aligned lyrics), so its RelativePosition.x counts too.
         const labelBox: BoundingBox = lyricEntry.GraphicalLabel.PositionAndShape;
