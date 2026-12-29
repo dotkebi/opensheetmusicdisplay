@@ -1237,7 +1237,8 @@ export class MusicSystemBuilder {
     }
 
     protected getMeasureEndLine(): SystemLinesEnum {
-        const sourceMeasure: SourceMeasure = this.getLastMeasureOfMultiRest(this.measureList[this.measureListIndex][0]?.parentSourceMeasure);
+        const firstMeasure: SourceMeasure = this.measureList[this.measureListIndex][0]?.parentSourceMeasure;
+        const sourceMeasure: SourceMeasure = this.getLastMeasureOfMultiRest(firstMeasure);
 
         if (this.nextMeasureBeginsLineRepetition() && this.thisMeasureEndsLineRepetition()) {
             // A key change at a double repeat: the end repeat barline, then the new key signature, then the start repeat
@@ -1264,7 +1265,13 @@ export class MusicSystemBuilder {
         //   Styles we can't draw at a measure end yet (see VexFlowMeasure.addMeasureLine(), e.g. dashed, dotted) would be drawn
         //   as a regular barline, which is too inconspicuous before a key change, so they get the double barline too,
         //   like no barline or a "regular" one in the file (SingleThin).
-        const endingBarStyle: SystemLinesEnum = sourceMeasure?.endingBarStyleEnum;
+        let endingBarStyle: SystemLinesEnum = sourceMeasure?.endingBarStyleEnum;
+        if (endingBarStyle === SystemLinesEnum.None && sourceMeasure !== firstMeasure) {
+            // None belongs to a measure left blank, as where the score's systems leave the part out while it rests. The bar of
+            //   a multiple rest measure ran into the next note without a barline (C. P. E. Bach, Cello Concerto in A II m52,
+            //   solo part shown alone). Same as osmd-dart.
+            endingBarStyle = SystemLinesEnum.SingleThin;
+        }
         const keepEndingBarStyle: boolean = endingBarStyle === SystemLinesEnum.ThinBold ||
             endingBarStyle === SystemLinesEnum.Bold ||
             endingBarStyle === SystemLinesEnum.DoubleBold ||
@@ -1279,8 +1286,8 @@ export class MusicSystemBuilder {
         if (!sourceMeasure) {
             return SystemLinesEnum.SingleThin;
         }
-        if (sourceMeasure.endingBarStyleEnum !== undefined) {
-            return sourceMeasure.endingBarStyleEnum;
+        if (endingBarStyle !== undefined) {
+            return endingBarStyle;
         }
         // TODO: print an error message if the default fallback is used.
         return SystemLinesEnum.SingleThin;
@@ -1600,8 +1607,11 @@ export class MusicSystemBuilder {
                     && this.currentSystemParams.systemMeasures[measureIndex + 1].beginLine === SystemLinesEnum.BoldThinDots;
                 let endLine: SystemLinesEnum = SystemLinesEnum.SingleThin;
                 if (measureIndex < this.currentSystemParams.systemMeasures.length) {
-                    endLine = measure.parentSourceMeasure?.omittedEndBars.has(staffLine.ParentStaff.idInMusicSheet) ?
-                        SystemLinesEnum.None : this.currentSystemParams.systemMeasures[measureIndex].endLine;
+                    const sourceMeasure: SourceMeasure = measure.parentSourceMeasure;
+                    // (a multiple rest measure ends with a barline, see getMeasureEndLine())
+                    const omitted: boolean = sourceMeasure?.omittedEndBars.has(staffLine.ParentStaff.idInMusicSheet) &&
+                        this.getLastMeasureOfMultiRest(sourceMeasure) === sourceMeasure;
+                    endLine = omitted ? SystemLinesEnum.None : this.currentSystemParams.systemMeasures[measureIndex].endLine;
                 }
                 // an end repeat barline stays before a start repeat barline that follows a key change (getMeasureEndLine()), and
                 //   the double barline before a thick and thin line without a repeat that follows one

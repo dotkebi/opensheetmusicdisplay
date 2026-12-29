@@ -228,7 +228,9 @@ export class VexFlowMeasure extends GraphicalMeasure {
         // constructor sets beginning and end bar type to standard
 
         this.stave.setBegBarType(VF.Barline.type.NONE); // technically not correct, but we'd need to set the next measure's beginning bar type
-        if (this.hasNoStaffLines || this.parentSourceMeasure && this.parentSourceMeasure.endingBarStyleEnum === SystemLinesEnum.None) {
+        if (this.hasNoStaffLines || this.parentSourceMeasure?.endingBarStyleEnum === SystemLinesEnum.None &&
+            // (not the first measure's None for a multiple rest measure, which ends with a barline, see MusicSystemBuilder.getMeasureEndLine())
+            !(this.rules.RenderMultipleRestMeasures && this.parentSourceMeasure.multipleRestMeasures > 1)) {
             // fix for vexflow ignoring ending barline style after new stave, apparently
             this.stave.setEndBarType(VF.Barline.type.NONE);
         }
