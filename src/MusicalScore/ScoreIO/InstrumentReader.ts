@@ -539,13 +539,14 @@ export class InstrumentReader {
             for (const notations of xmlNode.elements("notations")) {
               notations.joinChildElements("ornaments");
             }
-            // select all notation nodes. The <articulations> and <tuplet> of a <notations print-object="no"> stay in it: combined
+            // select all notation nodes. The <articulations>, <ornaments> and <tuplet> of a <notations print-object="no"> stay in it: combined
             //   into a visible one before it, VoiceGenerator read and drew them as visible (Bach, Brandenburg Concerto No. 3
             //   BWV 1048 I m137: the hidden caesura after the fermata; Debussy, String Quartet Op. 10: hidden triplets after a
             //   tie). A hidden tuplet also counted for TupletNumberLimitConsecutiveRepetitions, so that later visible numbers
-            //   weren't drawn. osmd_dart combines a copy.
+            //   weren't drawn. A hidden trill after a visible slur was drawn below its words "(tr)" (Bach, Cello Suite No. 4
+            //   BWV 1010 Courante). osmd_dart combines a copy.
             const notationsNode: IXmlElement = xmlNode.combinedElement("notations", (notations, child) =>
-              ["articulations", "tuplet"].includes(child.nodeName.toLowerCase()) && notations.getAttribute("print-object") === "no");
+              ["articulations", "ornaments", "tuplet"].includes(child.nodeName.toLowerCase()) && notations.getAttribute("print-object") === "no");
 
             const isGraceNote: boolean = xmlNode.element("grace") !== undefined || noteDivisions === 0 || isChord && lastNoteWasGrace;
             let graceNoteSlash: boolean = false;
