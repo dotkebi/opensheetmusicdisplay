@@ -5350,7 +5350,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
      * [[tupletIsUnderRest]]. Measured on the number's ink, so that Vexflow 1.2.93 and VexFlow 5 (osmd-dart), whose glyphs stand
      * differently on their y, put it at the same place. 0 (Vexflow's place) for a bracketed tuplet, a number on the stems' side,
      * a tuplet with a rest, a nested one, notes on another staff, a rest, grace notes, a tied note, or a modifier (staccato, accent, fingering, ...)
-     * on the number's side of a note at the number, and for an outward move of an odd group. Measured from Vexflow's place, without
+     * on the number's side of a note at the number, and for an outward move of an odd group unless needed to clear an accidental. Measured from Vexflow's place, without
      * the tuplet's y_offset (this shift and the moves outside a slur). As in osmd-dart.
      */
     public tupletNumberHeadSideYShift(vftuplet: any): number {
@@ -5385,6 +5385,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
             if (this.tupletIsUnderRest(vftuplet)) {
                 limit = below ? -Infinity : Infinity; // by the noteheads, inside the staff
             }
+            let accidentalLimit: number = below ? -Infinity : Infinity;
             const reach: (unitsY: number) => void = unitsY => {
                 limit = below ? Math.max(limit, unitsY + VexFlowMeasure.TupletNumberHeadClearance)
                     : Math.min(limit, unitsY - VexFlowMeasure.TupletNumberHeadClearance);
@@ -5429,7 +5430,10 @@ export class VexFlowMeasure extends GraphicalMeasure {
                             if (overlaps(accidentalLeft, accidentalLeft + modifier.getWidth())) {
                                 const keyY: number = y(note.getYs()[modifier.getIndex()]);
                                 const flat: boolean = ["b", "bb", "d", "db", "bbs"].indexOf(modifier.type) >= 0;
-                                reach(below ? keyY + (flat ? 0.7 : 1.4) : keyY - (flat ? 1.8 : 1.4));
+                                const edge: number = below ? keyY + (flat ? 0.7 : 1.4) : keyY - (flat ? 1.8 : 1.4);
+                                reach(edge);
+                                accidentalLimit = below ? Math.max(accidentalLimit, edge + VexFlowMeasure.TupletNumberHeadClearance)
+                                    : Math.min(accidentalLimit, edge - VexFlowMeasure.TupletNumberHeadClearance);
                             }
                         } else if (atNumber && (modifier.getCategory() === "gracenotegroups" || modifier.getPosition() === side)) {
                             return 0;
@@ -5454,7 +5458,12 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 return 0; // (no notehead at the number)
             }
             const shift: number = below ? limit - (ink.top - offset) : limit - (ink.bottom - offset);
-            return (notes.length % 2 === 0 ? shift : below ? Math.min(0, shift) : Math.max(0, shift)) * space;
+            // Odd groups keep their native outward position except for accidental clearance.
+            if (notes.length % 2 !== 0 && (below ? shift > 0 : shift < 0)) {
+                return (below ? Math.max(0, accidentalLimit - (ink.top - offset))
+                    : Math.min(0, accidentalLimit - (ink.bottom - offset))) * space;
+            }
+            return shift * space;
         } catch (e) {
             return 0;
         }

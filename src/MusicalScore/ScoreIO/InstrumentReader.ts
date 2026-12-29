@@ -275,7 +275,7 @@ export class InstrumentReader {
         const j: number = i + (left ? 1 : -1);
         const target: IXmlElement = xmlMeasureListArr[j];
         if (!target || target.element("staff")?.value !== node.element("staff")?.value ||
-            target.element("offset")?.value !== node.element("offset")?.value) { return; }
+            Number(target.element("offset")?.value ?? 0) !== Number(node.element("offset")?.value ?? 0)) { return; }
         const edge: string = target.element("direction-type")?.element("wedge")?.attribute("type")?.value;
         if (left ? edge === "crescendo" || edge === "diminuendo" : edge === "stop") {
           brackets.set(i, -1);

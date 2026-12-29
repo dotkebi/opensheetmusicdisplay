@@ -5221,6 +5221,13 @@ export abstract class MusicSheetCalculator {
         // if ContinuousDynamicExpression is given from wedge
         let endGraphicalContinuousDynamic: GraphicalContinuousDynamicExpression = undefined;
 
+        // Leave the closing parenthesis inside the intended end, before a word or barline.
+        // Its outer edge is 0.64 spaces from the tip plus half the 0.12 stroke.
+        if (sameStaffLine && !startIsClipped && !endIsClipped && !isSoftAccent &&
+            (graphicalContinuousDynamic.ContinuousDynamic.wedgeBracket & 2)) {
+            endPosInStaffLine.x -= 0.70;
+        }
+
         // last length check (not for a part of a wedge that the measures drawn cut off, like the parts at a system break)
         if (sameStaffLine && !startIsClipped && !endIsClipped &&
             endPosInStaffLine.x - startPosInStaffline.x < this.rules.WedgeMinLength && !isSoftAccent) {
@@ -5239,6 +5246,8 @@ export abstract class MusicSheetCalculator {
 
         /** Wedges between first and last staffline, in case we span more than 2 stafflines. */
         const inbetweenWedges: GraphicalContinuousDynamicExpression[] = [];
+        graphicalContinuousDynamic.visibleWedgeEnds =
+            (startIsClipped ? 0 : 1) | (sameStaffLine && !endIsClipped ? 2 : 0);
         if (!sameStaffLine) {
             // add wedge in all stafflines between (including) start and end measure
             upperEndX = staffLine.PositionAndShape.Size.width;
@@ -5269,6 +5278,7 @@ export abstract class MusicSheetCalculator {
                                 nextStaffline.Measures[0].parentSourceMeasure
                             );
                         newWedge.IsSplittedPart = true;
+                        newWedge.visibleWedgeEnds = 0;
                         inbetweenWedges.push(newWedge);
                     }
                 }
@@ -5281,6 +5291,7 @@ export abstract class MusicSheetCalculator {
                 endGraphicalContinuousDynamic = new GraphicalContinuousDynamicExpression(
                     graphicalContinuousDynamic.ContinuousDynamic, endStaffLine, endMeasure.parentSourceMeasure);
                 endGraphicalContinuousDynamic.IsSplittedPart = true;
+                endGraphicalContinuousDynamic.visibleWedgeEnds = 2;
             }
             graphicalContinuousDynamic.IsSplittedPart = true;
         } else {

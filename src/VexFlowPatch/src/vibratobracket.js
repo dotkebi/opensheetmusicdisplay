@@ -162,7 +162,11 @@ export class VibratoBracket extends Element {
     const y = this.belowLine !== undefined ? stave.getYForLine(this.belowLine) : stave.getYForTopText(this.line);
 
     const { start_x, stop_x } = this.getSpan();
-    this.render_options.vibrato_width = stop_x - start_x;
+    // renderVibrato rounds a partial wave up. Before another trill that
+    // would use the clearance already deducted from stop_x.
+    const period = 2 * this.render_options.wave_width;
+    const width = stop_x - start_x;
+    this.render_options.vibrato_width = this.stopBeforeEndNote ? Math.floor(width / period) * period : width;
     // VexFlowPatch: no line narrower than one wave: a piece between a trill mark and the next trill's showed as a speck over
     //   the marks (Saint-Saëns Op.61 m59, 81sabo bundle B5 11-07)
     if (this.noRoom || this.render_options.vibrato_width < VibratoBracket.MINIMUM_WIDTH) {

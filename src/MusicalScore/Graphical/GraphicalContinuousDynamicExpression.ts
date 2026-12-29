@@ -18,6 +18,12 @@ import { SourceMeasure } from "../VoiceData/SourceMeasure";
 export class GraphicalContinuousDynamicExpression extends AbstractGraphicalExpression implements ISqueezable {
     /** True if expression is split over system borders */
     private isSplittedPart: boolean;
+    /** Editorial parentheses belong only to the original left (1) and right (2) ends,
+     *  never to the artificial ends of a system continuation or a clipped range. */
+    public visibleWedgeEnds: number = 3;
+    public get wedgeBrackets(): number {
+        return this.ContinuousDynamic.wedgeBracket & this.visibleWedgeEnds;
+    }
     /** True if this expression should not be removed if re-rendered */
     private notToBeRemoved: boolean;
     /** Holds the line objects that can be drawn via implementation */
