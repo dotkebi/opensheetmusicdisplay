@@ -1788,6 +1788,8 @@ export class ExpressionReader {
                             if (this.GraceNotesBefore > (openCont.GraceNotesBeforeStart ?? 0) && this.offsetDivisions === 0 &&
                                 openCont.parentMeasure === currentMeasure && openCont.StartMultiExpression.Timestamp.Equals(this.directionTimestamp)) {
                                 openCont.GraceNotesBeforeStop = this.GraceNotesBefore;
+                            } else if (this.GraceNotesBefore === 0 && this.GraceNoteFollows && this.offsetDivisions === 0) {
+                                openCont.GraceNotesBeforeStop = 0; // see MusicSheetCalculator.afterGraceNotesX()
                             }
                             openCont.EndOffsetFraction = endOffset;
                             openCont.StopTimestamp = stopTimestamp && inSourceMeasureCurrentFraction.lt(stopTimestamp) ?

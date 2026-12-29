@@ -52,6 +52,9 @@ export class ContinuousDynamicExpression extends AbstractExpression {
     public wedgeBracket: number = 0;
     /** Horizontal offset of an explicitly left-aligned word in MusicXML tenths. */
     public wordRelativeX?: number;
+    /** See GraceNotesBeforeStart. 0: the stop is written right before grace notes; when these come after their main note (a
+     *  trill's termination), the wedge is drawn to them, not to the end of the measure (Quantz, Flute Concerto QV 5:174 I m51).
+     *  Undefined for any other stop. */
     public GraceNotesBeforeStop: number;
     private startVolume: number;
     private endVolume: number;

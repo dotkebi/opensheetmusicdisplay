@@ -4931,6 +4931,16 @@ export abstract class MusicSheetCalculator {
         return undefined;
     }
 
+    /** The left edge of the head of the first grace note after the main note at the given time in the measure
+     *  (VoiceEntry.GraceAfterMainNote), relative to the staff line; undefined without one. */
+    private afterGraceNotesX(measure: GraphicalMeasure, absoluteTimestamp: Fraction): number {
+        const entry: GraphicalStaffEntry = measure.staffEntries.find(se => se.getAbsoluteTimestamp().Equals(absoluteTimestamp));
+        const xs: number[] = (entry?.graphicalVoiceEntries ?? []).filter(gve => gve.parentVoiceEntry.IsGrace && gve.parentVoiceEntry.GraceAfterMainNote)
+            .map(gve => gve.PositionAndShape.RelativePosition.x);
+        return xs.length === 0 ? undefined : measure.PositionAndShape.RelativePosition.x +
+            entry.PositionAndShape.RelativePosition.x + Math.min(...xs) - 0.5;
+    }
+
    /**
     * This method calculates the RelativePosition of a single GraphicalContinuousDynamic.
     * @param graphicalContinuousDynamic Graphical continous dynamic to be calculated
@@ -5188,6 +5198,14 @@ export abstract class MusicSheetCalculator {
         // (a cut-off start's dynamic isn't drawn; a soft accent stays at its note: another one at the same time on the other side of
         //   the staff moved its start only, past its end, so that its halves lay over each other - Schumann, Op. 70, piano m42-43.
         //   Same as osmd-dart)
+        if (graceEndX === undefined && !endIsClipped && !isSoftAccent && continuousDynamic.GraceNotesBeforeStop === 0) {
+            // A stop written before the grace notes after the last note: the wedge ends before them, not at the end of the measure
+            //   (Quantz, Flute Concerto QV 5:174 I m51). Same as osmd-dart.
+            const x: number = this.afterGraceNotesX(endMeasure, endAbsoluteTimestamp) - this.rules.WedgeHorizontalMargin;
+            if (x >= (sameStaffLine ? startPosInStaffline.x : 0) + this.rules.WedgeMinLength) { // (NaN without them)
+                graceEndX = x;
+            }
+        }
         if (graceEndX !== undefined) {
             endPosInStaffLine.x = graceEndX;
         }
@@ -10033,9 +10051,14 @@ export abstract class MusicSheetCalculator {
             } else {
                 // if this voiceEntry belongs to the mainVoice:
                 // check first that there are also more voices present (not counting those left out of the layout):
+                //   The note's own grace notes, before or after it, share its staff entry, but are no other voice: counting
+                //   them turned the stem up on the notes with grace notes in a staff with a single voice (Quantz, Flute
+                //   Concerto QV 5:174, the trills ending in two grace notes). The grace notes themselves keep the stem up.
+                //   Same as osmd-dart.
                 const voiceEntries: VoiceEntry[] = voiceEntry.ParentSourceStaffEntry.VoiceEntries;
                 if (voiceEntries.length > 1 && voiceEntries.some((entry: VoiceEntry): boolean =>
-                    entry !== voiceEntry && !this.isLeftOutOfLayout(entry.ParentVoice))) {
+                    entry !== voiceEntry && (voiceEntry.IsGrace || entry.ParentVoice !== voiceEntry.ParentVoice) &&
+                    !this.isLeftOutOfLayout(entry.ParentVoice))) {
                     // as this voiceEntry belongs to the mainVoice: stem Up
                     voiceEntry.WantedStemDirection = StemDirectionType.Up;
                 }

@@ -433,6 +433,7 @@ export class GraphicalSlur extends GraphicalCurve {
             // SkyLinePointsList between firstStaffEntry startUpperRightPoint and lastStaffentry endUpperLeftPoint
             points = headToHead ? [] : this.calculateTopPoints(startUpperRight, endUpperLeft, staffLine, skyBottomLineCalculator,
                                                                        new PointF2D(startX, startY), new PointF2D(endX, endY));
+            points = this.withoutEndOrnaments(points, slurStartNote, slurEndNote);
             const obstacles: PointF2D[] = this.getObstacles(points, skyBottomLineCalculator) // without the point added if there is none
                 .concat(this.getStartDotCorners(headToHead || startBeside ? undefined : slurStartNote), this.articulationCorners,
                         this.getMeasureNumberCorners(staffLine));
@@ -680,6 +681,7 @@ export class GraphicalSlur extends GraphicalCurve {
             points = headToHead ? [] : between ? GraphicalSlur.betweenVoicesPoints(between, startLowerRight.x, endLowerLeft.x) :
                 this.calculateBottomPoints(startLowerRight, endLowerLeft, staffLine, skyBottomLineCalculator,
                                            new PointF2D(startX, startY), new PointF2D(endX, endY));
+            points = this.withoutEndOrnaments(points, slurStartNote, slurEndNote);
             // without the point added if there is none, nor the bare staff, which calculateBottomPoints() keeps (but the notes on
             //   the staff's bottom line it adds, see addInsideStaffPoints())
             const obstacles: PointF2D[] = this.getObstacles(points.filter(point => point.y !== staffLine.BottomLineOffset ||
@@ -2415,14 +2417,22 @@ export class GraphicalSlur extends GraphicalCurve {
                     startY = Math.max(endY, slurStartVE.parentStaffEntry.getBottomlineMax());
                 }
             }
+            // A slur to the grace notes after its own start note (a trill's termination) on the stem's side starts at the notehead,
+            //   not at the end of the stem, which the slur would leave far from the small heads it goes to (Quantz, Flute Concerto
+            //   QV 5:174 II m19, m23: E5 and D5 with their stems down, the slur below). Same as osmd-dart.
+            const headY: number = GraphicalSlur.isToOwnAfterGrace(slurStartVE.parentVoiceEntry, slurEndNote?.sourceNote?.ParentVoiceEntry) ?
+                this.outerHeadYOnStemSide(slurStartVE) : undefined;
+            startY = headY ?? startY;
             startY = this.getYPastArticulations(slurStartNote, true, startX, startY, slurEndNote);
 
             // If the stem points towards the starting point of the slur, shift the slur by a small amount to start (approximately) at the x-position
             // of the notehead. Note: an exact calculation using the position of the note is too complicate for the payoff
-            if ( slurStartVE.parentVoiceEntry.StemDirection === StemDirectionType.Down && this.placement === PlacementEnum.Below ) {
+            if (headY !== undefined) {
+                // (at the notehead already)
+            } else if ( slurStartVE.parentVoiceEntry.StemDirection === StemDirectionType.Down && this.placement === PlacementEnum.Below ) {
                 startX -= 0.5;
             }
-            if (slurStartVE.parentVoiceEntry.StemDirection === StemDirectionType.Up && this.placement === PlacementEnum.Above) {
+            if (headY === undefined && slurStartVE.parentVoiceEntry.StemDirection === StemDirectionType.Up && this.placement === PlacementEnum.Above) {
                 startX += 0.5;
             }
             // if (first.NoteStem && first.NoteStem.Direction === StemEnum.StemUp && this.placement === PlacementEnum.Above) {
@@ -2554,9 +2564,9 @@ export class GraphicalSlur extends GraphicalCurve {
             //   its ornament goes over the slur (liftOverOrnaments()). Out of a wide ornament (reaching left over the key
             //   signature) the piece came down steeply from high above the staff, with the ornament over it (Couperin,
             //   Concerts royaux II Air tendre m23, Air contrefugué m15, m31 and m54 on the web). Grace notes before the
-            //   note still count. Same as osmd-dart.
+            //   note still count, those after it don't (Nielsen, Flute Concerto II m48). Same as osmd-dart.
             const toFirstNote: boolean = slurEndNote.parentVoiceEntry.parentStaffEntry === first &&
-                !first.graphicalVoiceEntries.some(gve => gve.parentVoiceEntry.IsGrace);
+                !first.graphicalVoiceEntries.some(gve => gve.parentVoiceEntry.IsGrace && !gve.parentVoiceEntry.GraceAfterMainNote);
             if (!toFirstNote) {
                 const firstX: number = first.parentMeasure.PositionAndShape.RelativePosition.x + first.PositionAndShape.RelativePosition.x +
                     first.PositionAndShape.BorderRight;
@@ -2597,7 +2607,10 @@ export class GraphicalSlur extends GraphicalCurve {
         // Nor a slur with an end that would go more than a space off its note, or that stays at a note beyond the staff on the
         //   other side while the other end is pulled: the ends hung up to two and a half spaces off the notes, or one of them
         //   only (Reger, Suites Op.131d, alto clef: No.2 II m51, E3-F#3 above, IV m17, No.3 III m5 and m27).
+        // Nor a slur from the head of a note to the grace notes after it (see isToOwnAfterGrace()), likewise short.
         if (this.onHeadSideAmongVoices(slurStartNote, slurEndNote) || GraphicalSlur.betweenGraceNotes(slurStartNote, slurEndNote) ||
+            GraphicalSlur.isToOwnAfterGrace(slurStartNote?.sourceNote?.ParentVoiceEntry, slurEndNote?.sourceNote?.ParentVoiceEntry) &&
+            this.outerHeadYOnStemSide(slurStartNote.parentVoiceEntry) !== undefined ||
             slurStartNote && slurEndNote && [startY, endY].some(y => this.placement === PlacementEnum.Above ?
                 y > 1.5 + GraphicalSlur.endPointMaxPull : y < staffLine.StaffHeight - 1.5 - GraphicalSlur.endPointMaxPull)) {
             // (stays at its notes)
@@ -2663,6 +2676,26 @@ export class GraphicalSlur extends GraphicalCurve {
     /** Whether a slur goes from a grace note to a grace note (see calculateStartAndEnd()). */
     private static betweenGraceNotes(slurStartNote: GraphicalNote, slurEndNote: GraphicalNote): boolean {
         return slurStartNote?.sourceNote?.ParentVoiceEntry?.IsGrace === true && slurEndNote?.sourceNote?.ParentVoiceEntry?.IsGrace === true;
+    }
+
+    /** Whether a slur from start to end goes from a main note to one of the grace notes after that note
+     *  (see VoiceEntry.GraceAfterMainNote). */
+    private static isToOwnAfterGrace(start: VoiceEntry, end: VoiceEntry): boolean {
+        return start !== undefined && end !== undefined && !start.IsGrace && end.IsGrace && end.GraceAfterMainNote &&
+            start.ParentVoice === end.ParentVoice && start.ParentSourceStaffEntry === end.ParentSourceStaffEntry;
+    }
+
+    /** The outer edge of the entry's outermost notehead on the slur's side, if its stem points to that side (else undefined). */
+    private outerHeadYOnStemSide(entry: GraphicalVoiceEntry): number | undefined {
+        const above: boolean = this.placement === PlacementEnum.Above;
+        if (entry.parentVoiceEntry.StemDirection !== (above ? StemDirectionType.Up : StemDirectionType.Down)) {
+            return undefined;
+        }
+        const ys: number[] = entry.notes.filter(note => note.sourceNote.PrintObject).map(note => GraphicalSlur.noteYInStaffLine(note));
+        if (ys.length === 0) {
+            return undefined;
+        }
+        return above ? Math.min(...ys) - 0.5 : Math.max(...ys) + 0.5;
     }
 
     /** Whether this slur, from and to notes of one voice in a measure with several voices, lies on the noteheads' side
@@ -3193,6 +3226,19 @@ export class GraphicalSlur extends GraphicalCurve {
                 this.placement = PlacementEnum.Above;
                 return;
             }
+        }
+        // A slur to the grace notes after its own start note (a trill's termination) goes on the side of their heads, whatever
+        //   the start note's stem: below them with their stems up (Quantz, Flute Concerto QV 5:174 I m85, m86: F#5 with its
+        //   stem down). Same as osmd-dart. A slur to grace notes before a later main note goes by the start note, see below.
+        // So does one between those grace notes, which share the main note's staff entry (Haydn, Cello Concerto No. 2 m142).
+        const ownAfterGrace: VoiceEntry = this.slur.EndNote?.ParentVoiceEntry;
+        const slurStart: VoiceEntry = this.slur.StartNote?.ParentVoiceEntry;
+        if ((GraphicalSlur.isToOwnAfterGrace(slurStart, ownAfterGrace) ||
+            slurStart?.IsGrace && slurStart.GraceAfterMainNote && ownAfterGrace?.IsGrace && ownAfterGrace.GraceAfterMainNote &&
+            slurStart.ParentSourceStaffEntry === ownAfterGrace.ParentSourceStaffEntry) &&
+            (ownAfterGrace.StemDirection === StemDirectionType.Up || ownAfterGrace.StemDirection === StemDirectionType.Down)) {
+            this.placement = ownAfterGrace.StemDirection === StemDirectionType.Up ? PlacementEnum.Below : PlacementEnum.Above;
+            return;
         }
         const startStaffEntry: GraphicalStaffEntry = this.staffEntries[0];
         const endStaffEntry: GraphicalStaffEntry = this.staffEntries[this.staffEntries.length - 1];
@@ -3904,6 +3950,27 @@ export class GraphicalSlur extends GraphicalCurve {
             }
         }
         return distance * outward;
+    }
+
+    /**
+     * The sky (bottom) line points without those of the ornaments of the slur's own first and last note: these stay outside the
+     * slur and are raised over it (see liftOverOrnaments()), so the curve needn't go around them. A trill sign reaches left of its
+     * note, and the slur ending there rose over it in a steep arch right before its end (Quantz, Flute Concerto QV 5:174 II
+     * m19, m23: E5 to D5 with a trill; low in print and in osmd-dart).
+     */
+    private withoutEndOrnaments(points: PointF2D[], startNote: GraphicalNote, endNote: GraphicalNote): PointF2D[] {
+        const above: boolean = this.placement === PlacementEnum.Above;
+        const inks: { left: number, right: number, top: number, bottom: number }[] = [];
+        for (const note of [startNote, endNote]) {
+            const measure: GraphicalMeasure = note?.parentVoiceEntry.parentStaffEntry.parentMeasure;
+            const vfNote: any = (note as VexFlowGraphicalNote)?.vfnote?.[0];
+            if (vfNote && measure instanceof VexFlowMeasure) {
+                inks.push(...(above ? measure.OrnamentInk : measure.BelowOrnamentInk).filter(ink => ink.ornament.getNote?.() === vfNote));
+            }
+        }
+        // (the lines follow the glyph's outline inside its box; a sample's middle can be beside the ornament it holds the edge of)
+        return inks.length === 0 ? points : points.filter(point => this.insideStaffPoints.has(point) || !inks.some(ink =>
+            point.x > ink.left - 0.5 && point.x < ink.right + 0.5 && point.y > ink.top - 0.1 && point.y < ink.bottom + 0.1));
     }
 
     /** The points of the sky or bottom line for clearObstacles(): each sample at both its edges, since what it holds can be
