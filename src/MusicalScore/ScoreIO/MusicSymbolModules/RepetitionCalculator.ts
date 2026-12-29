@@ -433,11 +433,8 @@ export class RepetitionCalculator {
                                                 RepetitionInstructionEnum.ToCoda,
                                                 AlignmentType.End,
                                                 currentRepetition.RepetitonUnderConstruction);
-                    // (a coda written as words is drawn as written, where it is written)
-                    currentRepetition.RepetitonUnderConstruction.forwardJumpInstruction.Words = currentRepetitionInstruction.Words;
-                    currentRepetition.RepetitonUnderConstruction.forwardJumpInstruction.WordsFont = currentRepetitionInstruction.WordsFont;
-                    currentRepetition.RepetitonUnderConstruction.forwardJumpInstruction.SymbolPlacements =
-                      currentRepetitionInstruction.SymbolPlacements.slice();
+                    // (a coda written as words is drawn as written, where it is written, and one that prints nothing isn't drawn)
+                    this.drawAsRead(currentRepetition.RepetitonUnderConstruction.forwardJumpInstruction, currentRepetitionInstruction);
                     this.currentMeasure.LastRepetitionInstructions.push(currentRepetition.RepetitonUnderConstruction.forwardJumpInstruction);
                 } else {
                     this.addDrawnOnlyInstruction(currentRepetitionInstruction);
@@ -713,12 +710,15 @@ export class RepetitionCalculator {
 
   /**
    * Draws the instruction as the one read: its words (see RepetitionInstruction.Words) where they are written
-   * (see RepetitionInstruction.SymbolPlacements).
+   * (see RepetitionInstruction.SymbolPlacements). One read from a <sound> of the measure prints nothing (see
+   * RepetitionInstruction.Implicit): the D.C. or D.S. that found it drew e.g. the Fine of the first minuet (Bach, Cello Suite
+   * BWV 1008, Dörffel). As osmd_dart.
    */
   private drawAsRead(instruction: RepetitionInstruction, readInstruction: RepetitionInstruction): void {
       instruction.Words = readInstruction?.Words;
       instruction.WordsFont = readInstruction?.WordsFont;
       instruction.SymbolPlacements = readInstruction?.SymbolPlacements.slice() ?? [];
+      instruction.Implicit = readInstruction?.Implicit ?? false;
   }
 
   /**
