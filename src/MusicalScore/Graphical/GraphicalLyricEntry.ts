@@ -38,6 +38,8 @@ export class GraphicalLyricEntry {
     /** Whether the verse number is left of the lyric before each layout calculation, as the lyric starts its verse in the staff.
      *  See resetPosition(). */
     private leadingNumberMovedInitially: boolean = false;
+    /** The words written for this verse at the left of the syllable, if any, e.g. who sings it ("CHO."), see VerseCue.ts. */
+    public VerseCue: GraphicalLabel;
 
     constructor(lyricsEntry: LyricsEntry, graphicalStaffEntry: GraphicalStaffEntry, lyricsHeight: number, staffHeight: number) {
         this.lyricsEntry = lyricsEntry;

@@ -1,0 +1,661 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+ <part-list>
+  <score-part id="Voice">
+   <part-name print-object="no">ADELE.</part-name>
+   <score-instrument id="Voice-I1">
+    <instrument-name>Voice</instrument-name>
+   </score-instrument>
+   <midi-instrument id="Voice-I1">
+    <midi-channel>1</midi-channel>
+    <midi-program>54</midi-program>
+   </midi-instrument>
+  </score-part>
+ </part-list>
+ <part id="Voice">
+  <measure number="58">
+   <attributes>
+    <divisions>4</divisions>
+    <key>
+     <fifths>1</fifths>
+    </key>
+    <time>
+     <beats>3</beats>
+     <beat-type>8</beat-type>
+    </time>
+    <clef number="1">
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+   </attributes>
+   <note id="Voice-m58-v1-v1e1-n1">
+    <pitch>
+     <step>A</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>3</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <stem>down</stem>
+    <staff>1</staff>
+    <beam number="1">begin</beam>
+    <notations>
+     <articulations>
+      <accent placement="above" />
+     </articulations>
+    </notations>
+   </note>
+   <note id="Voice-m58-v1-v1e2-n1">
+    <pitch>
+     <step>G</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>1</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <beam number="1">continue</beam>
+    <beam number="2">begin</beam>
+   </note>
+   <note id="Voice-m58-v1-v1e3-n1">
+    <pitch>
+     <step>F</step>
+     <alter>1</alter>
+     <octave>5</octave>
+    </pitch>
+    <duration>1</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <beam number="1">continue</beam>
+    <beam number="2">continue</beam>
+   </note>
+   <note id="Voice-m58-v1-v1e4-n1">
+    <pitch>
+     <step>E</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>1</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <beam number="1">end</beam>
+    <beam number="2">end</beam>
+    <notations>
+     <slur type="stop" number="1" placement="above" orientation="over" />
+    </notations>
+   </note>
+  </measure>
+  <measure number="59">
+   <note id="Voice-m59-v1-v1e1-n1">
+    <pitch>
+     <step>D</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>2</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <beam number="1">begin</beam>
+    <notations>
+     <slur type="start" number="1" placement="above" orientation="over" />
+    </notations>
+   </note>
+   <note id="Voice-m59-v1-v1e2-n1">
+    <pitch>
+     <step>C</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>1</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <accidental>natural</accidental>
+    <stem>down</stem>
+    <staff>1</staff>
+    <beam number="1">continue</beam>
+    <beam number="2">begin</beam>
+   </note>
+   <note id="Voice-m59-v1-v1e3-n1">
+    <pitch>
+     <step>D</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>1</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <beam number="1">continue</beam>
+    <beam number="2">continue</beam>
+   </note>
+   <note id="Voice-m59-v1-v1e4-n1">
+    <pitch>
+     <step>F</step>
+     <alter>1</alter>
+     <octave>5</octave>
+    </pitch>
+    <duration>1</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <beam number="1">continue</beam>
+    <beam number="2">continue</beam>
+   </note>
+   <note id="Voice-m59-v1-v1e5-n1">
+    <pitch>
+     <step>A</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>1</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <beam number="1">end</beam>
+    <beam number="2">end</beam>
+   </note>
+  </measure>
+  <measure number="60">
+   <note id="Voice-m60-v1-v1e1-n1">
+    <pitch>
+     <step>B</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>2</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <slur type="stop" number="1" placement="above" orientation="over" />
+    </notations>
+    <lyric number="1">
+     <extend type="stop" />
+    </lyric>
+   </note>
+   <note id="Voice-m60-v1-v1e2-n1">
+    <rest />
+    <duration>2</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <staff>1</staff>
+   </note>
+   <direction placement="above">
+    <direction-type>
+     <dynamics>
+      <p />
+     </dynamics>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <note id="Voice-m60-v1-v1e3-n1">
+    <pitch>
+     <step>E</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>2</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <slur type="start" number="1" placement="above" orientation="over" />
+     <ornaments>
+      <trill-mark placement="above" />
+      <accidental-mark placement="above">natural</accidental-mark>
+     </ornaments>
+    </notations>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="de">ha</text>
+     <extend type="start" />
+    </lyric>
+   </note>
+  </measure>
+  <measure number="61">
+   <note id="Voice-m61-v1-v1e1-n1">
+    <pitch>
+     <step>A</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>2</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <slur type="stop" number="1" placement="above" orientation="over" />
+    </notations>
+    <lyric number="1">
+     <extend type="stop" />
+    </lyric>
+   </note>
+   <note id="Voice-m61-v1-v1e2-n1">
+    <rest />
+    <duration>2</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <staff>1</staff>
+   </note>
+   <note id="Voice-m61-v1-v1e3-n1">
+    <pitch>
+     <step>D</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>2</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <slur type="start" number="1" placement="above" orientation="over" />
+     <slur type="start" number="2" placement="above" orientation="over" />
+     <ornaments>
+      <trill-mark placement="above" />
+     </ornaments>
+    </notations>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="de">ha</text>
+     <extend type="start" />
+    </lyric>
+   </note>
+  </measure>
+  <measure number="62">
+   <barline location="left">
+    <ending number="1" type="start">1.</ending>
+   </barline>
+   <note id="Voice-m62-v1-v1e1-n1">
+    <pitch>
+     <step>G</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>2</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <slur type="stop" number="1" placement="above" orientation="over" />
+    </notations>
+    <lyric number="1">
+     <extend type="stop" />
+    </lyric>
+   </note>
+   <note id="Voice-m62-v1-v1e2-n1">
+    <rest />
+    <duration>2</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <staff>1</staff>
+   </note>
+   <direction placement="above">
+    <direction-type>
+     <wedge type="crescendo" number="1" />
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <note id="Voice-m62-v1-v1e3-n1">
+    <pitch>
+     <step>C</step>
+     <alter>1</alter>
+     <octave>5</octave>
+    </pitch>
+    <duration>2</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <accidental>sharp</accidental>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="de">sehr</text>
+    </lyric>
+   </note>
+   <direction placement="above">
+    <direction-type>
+     <wedge type="stop" number="1" />
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+  </measure>
+  <measure number="63">
+   <note id="Voice-m63-v1-v1e1-n1">
+    <pitch>
+     <step>E</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>3</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <articulations>
+      <accent placement="above" />
+     </articulations>
+    </notations>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="de">ko</text>
+    </lyric>
+   </note>
+   <note id="Voice-m63-v1-v1e2-n1">
+    <pitch>
+     <step>D</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>1</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="de">misch,</text>
+    </lyric>
+   </note>
+   <note id="Voice-m63-v1-v1e3-n1">
+    <pitch>
+     <step>B</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>1</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="de">Herr</text>
+    </lyric>
+   </note>
+   <note id="Voice-m63-v1-v1e4-n1">
+    <pitch>
+     <step>D</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>1</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>begin</syllabic>
+     <text xml:lang="de">Mar</text>
+    </lyric>
+   </note>
+  </measure>
+  <measure number="64">
+   <note id="Voice-m64-v1-v1e1-n1">
+    <pitch>
+     <step>B</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <fermata type="upright" />
+    </notations>
+    <lyric number="1">
+     <syllabic>end</syllabic>
+     <text xml:lang="de">quis,</text>
+    </lyric>
+   </note>
+   <note id="Voice-m64-v1-v1e2-n1">
+    <pitch>
+     <step>A</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>2</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="de">sind</text>
+    </lyric>
+   </note>
+  </measure>
+  <measure number="65">
+   <direction placement="below">
+    <direction-type>
+     <words font-style="italic">a tempo</words>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <note id="Voice-m65-v1-v1e1-n1">
+    <pitch>
+     <step>G</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="de">Sie!</text>
+    </lyric>
+   </note>
+   <note id="Voice-m65-v1-v1e2-n1">
+    <rest />
+    <duration>2</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <staff>1</staff>
+   </note>
+  </measure>
+  <measure number="66">
+   <note id="Voice-m66-v1-v1e1-n1">
+    <rest measure="yes" />
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>whole</type>
+    <staff>1</staff>
+   </note>
+  </measure>
+  <measure number="67">
+   <note id="Voice-m67-v1-v1e1-n1">
+    <rest measure="yes" />
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>whole</type>
+    <staff>1</staff>
+   </note>
+  </measure>
+  <measure number="68">
+   <note id="Voice-m68-v1-v1e1-n1">
+    <rest measure="yes" />
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>whole</type>
+    <staff>1</staff>
+   </note>
+  </measure>
+  <measure number="69">
+   <note id="Voice-m69-v1-v1e1-n1">
+    <rest measure="yes" />
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>whole</type>
+    <staff>1</staff>
+   </note>
+  </measure>
+  <measure number="70">
+   <note id="Voice-m70-v1-v1e1-n1">
+    <rest measure="yes" />
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>whole</type>
+    <staff>1</staff>
+   </note>
+  </measure>
+  <measure number="71">
+   <note id="Voice-m71-v1-v1e1-n1">
+    <rest measure="yes" />
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>whole</type>
+    <staff>1</staff>
+    <notations>
+     <fermata type="upright" />
+    </notations>
+   </note>
+   <barline location="right">
+    <bar-style>light-heavy</bar-style>
+    <ending number="1" type="stop" />
+    <repeat direction="backward" />
+   </barline>
+  </measure>
+  <measure number="72">
+   <barline location="left">
+    <ending number="2" type="start">2.</ending>
+   </barline>
+   <note id="Voice-m72-v1-v1e1-n1">
+    <pitch>
+     <step>G</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>2</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <slur type="stop" number="2" placement="above" orientation="over" />
+    </notations>
+    <lyric number="1">
+     <extend type="stop" />
+    </lyric>
+   </note>
+   <note id="Voice-m72-v1-v1e2-n1">
+    <rest />
+    <duration>2</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <staff>1</staff>
+   </note>
+   <note id="Voice-m72-v1-v1e3-n1">
+    <pitch>
+     <step>C</step>
+     <alter>1</alter>
+     <octave>5</octave>
+    </pitch>
+    <duration>2</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <accidental>sharp</accidental>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <slur type="start" number="1" placement="above" orientation="over" />
+    </notations>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="de">Ach!</text>
+     <extend type="start" />
+    </lyric>
+   </note>
+  </measure>
+  <measure number="73">
+   <note id="Voice-m73-v1-v1e1-n1">
+    <pitch>
+     <step>E</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>1</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <beam number="1">begin</beam>
+    <beam number="2">begin</beam>
+    <notations>
+     <slur type="stop" number="1" placement="above" orientation="over" />
+     <slur type="start" number="1" placement="above" orientation="over" />
+    </notations>
+   </note>
+   <note id="Voice-m73-v1-v1e2-n1">
+    <pitch>
+     <step>D</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>1</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <beam number="1">continue</beam>
+    <beam number="2">continue</beam>
+   </note>
+   <note id="Voice-m73-v1-v1e3-n1">
+    <pitch>
+     <step>B</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>1</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <beam number="1">continue</beam>
+    <beam number="2">continue</beam>
+   </note>
+   <note id="Voice-m73-v1-v1e4-n1">
+    <pitch>
+     <step>G</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>1</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <beam number="1">continue</beam>
+    <beam number="2">continue</beam>
+   </note>
+   <note id="Voice-m73-v1-v1e5-n1">
+    <pitch>
+     <step>B</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>1</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <beam number="1">continue</beam>
+    <beam number="2">continue</beam>
+   </note>
+   <note id="Voice-m73-v1-v1e6-n1">
+    <pitch>
+     <step>D</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>1</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <beam number="1">end</beam>
+    <beam number="2">end</beam>
+   </note>
+   <barline location="right">
+    <ending number="2" type="discontinue" />
+   </barline>
+  </measure>
+ </part>
+</score-partwise>

@@ -1,0 +1,233 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+ <part-list>
+  <part-group type="start" number="1">
+   <group-name>CHOR.</group-name>
+   <group-symbol>bracket</group-symbol>
+   <group-barline>yes</group-barline>
+  </part-group>
+  <score-part id="Chorus1">
+   <part-name print-object="no">CHOR 1</part-name>
+   <score-instrument id="Chorus1-I1">
+    <instrument-name>Chorus1</instrument-name>
+   </score-instrument>
+   <midi-instrument id="Chorus1-I1">
+    <midi-channel>2</midi-channel>
+    <midi-program>53</midi-program>
+   </midi-instrument>
+  </score-part>
+  <score-part id="Chorus2">
+   <part-name print-object="no">CHOR 2</part-name>
+   <score-instrument id="Chorus2-I1">
+    <instrument-name>Chorus2</instrument-name>
+   </score-instrument>
+   <midi-instrument id="Chorus2-I1">
+    <midi-channel>3</midi-channel>
+    <midi-program>53</midi-program>
+   </midi-instrument>
+  </score-part>
+  <score-part id="Chorus3">
+   <part-name print-object="no">CHOR 3</part-name>
+   <score-instrument id="Chorus3-I1">
+    <instrument-name>Chorus3</instrument-name>
+   </score-instrument>
+   <midi-instrument id="Chorus3-I1">
+    <midi-channel>4</midi-channel>
+    <midi-program>53</midi-program>
+   </midi-instrument>
+  </score-part>
+  <part-group type="stop" number="1" />
+ </part-list>
+ <part id="Chorus1">
+  <measure number="27">
+   <attributes>
+    <divisions>4</divisions>
+    <key>
+     <fifths>1</fifths>
+    </key>
+    <time>
+     <beats>3</beats>
+     <beat-type>8</beat-type>
+    </time>
+    <clef number="1">
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+   </attributes>
+   <note>
+    <rest measure="yes" />
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>whole</type>
+    <staff>1</staff>
+   </note>
+  </measure>
+  <measure number="28">
+   <note>
+    <rest measure="yes" />
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>whole</type>
+    <staff>1</staff>
+   </note>
+   <backup>
+    <duration>4</duration>
+   </backup>
+   <direction placement="above">
+    <direction-type>
+     <words font-style="italic">rit.</words>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <forward>
+    <duration>3</duration>
+   </forward>
+   <direction placement="above">
+    <direction-type>
+     <words font-style="italic">a tempo</words>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <forward>
+    <duration>1</duration>
+   </forward>
+  </measure>
+  <measure number="29">
+   <note>
+    <rest measure="yes" />
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>whole</type>
+    <staff>1</staff>
+   </note>
+  </measure>
+ </part>
+ <part id="Chorus2">
+  <measure number="27">
+   <attributes>
+    <divisions>4</divisions>
+    <key>
+     <fifths>1</fifths>
+    </key>
+    <time>
+     <beats>3</beats>
+     <beat-type>8</beat-type>
+    </time>
+    <clef number="1">
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+   </attributes>
+   <note>
+    <rest measure="yes" />
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>whole</type>
+    <staff>1</staff>
+   </note>
+  </measure>
+  <measure number="28">
+   <note>
+    <rest measure="yes" />
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>whole</type>
+    <staff>1</staff>
+   </note>
+   <backup>
+    <duration>4</duration>
+   </backup>
+   <direction placement="above">
+    <direction-type>
+     <words font-style="italic">rit.</words>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <forward>
+    <duration>3</duration>
+   </forward>
+   <direction placement="above">
+    <direction-type>
+     <words font-style="italic">a tempo</words>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <forward>
+    <duration>1</duration>
+   </forward>
+  </measure>
+  <measure number="29">
+   <note>
+    <rest measure="yes" />
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>whole</type>
+    <staff>1</staff>
+   </note>
+  </measure>
+ </part>
+ <part id="Chorus3">
+  <measure number="27">
+   <attributes>
+    <divisions>4</divisions>
+    <key>
+     <fifths>1</fifths>
+    </key>
+    <time>
+     <beats>3</beats>
+     <beat-type>8</beat-type>
+    </time>
+    <clef number="1">
+     <sign>F</sign>
+     <line>4</line>
+    </clef>
+   </attributes>
+   <note>
+    <rest measure="yes" />
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>whole</type>
+    <staff>1</staff>
+   </note>
+  </measure>
+  <measure number="28">
+   <note>
+    <rest measure="yes" />
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>whole</type>
+    <staff>1</staff>
+   </note>
+   <backup>
+    <duration>4</duration>
+   </backup>
+   <direction placement="above">
+    <direction-type>
+     <words font-style="italic">rit.</words>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <forward>
+    <duration>3</duration>
+   </forward>
+   <direction placement="above">
+    <direction-type>
+     <words font-style="italic">a tempo</words>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <forward>
+    <duration>1</duration>
+   </forward>
+  </measure>
+  <measure number="29">
+   <note>
+    <rest measure="yes" />
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>whole</type>
+    <staff>1</staff>
+   </note>
+  </measure>
+ </part>
+</score-partwise>

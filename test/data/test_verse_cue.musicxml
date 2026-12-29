@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+ <part-list>
+  <score-part id="V">
+   <part-name>Voice</part-name>
+   <score-instrument id="V-I1">
+    <instrument-name>Voice</instrument-name>
+   </score-instrument>
+   <midi-instrument id="V-I1">
+    <midi-channel>1</midi-channel>
+    <midi-program>54</midi-program>
+   </midi-instrument>
+  </score-part>
+ </part-list>
+ <part id="V">
+  <measure number="20">
+   <attributes>
+    <divisions>4</divisions>
+    <key>
+     <fifths>-1</fifths>
+    </key>
+    <time>
+     <beats>2</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <clef>
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+   </attributes>
+   <note>
+    <pitch>
+     <step>G</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>8</duration>
+    <voice>1</voice>
+    <type>half</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <lyric number="1" placement="below">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">am,</text>
+     <extend type="start" />
+    </lyric>
+    <lyric number="2" placement="below">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">through.</text>
+    </lyric>
+   </note>
+  </measure>
+  <measure number="21">
+   <direction placement="below">
+    <direction-type>
+     <words font-weight="bold" font-style="italic" default-y="-68" relative-x="-38">CHO.</words>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <direction placement="below">
+    <direction-type>
+     <words font-weight="bold" font-style="italic" default-y="-91" relative-x="-38">CHO.</words>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <note>
+    <pitch>
+     <step>E</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>2</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <lyric number="1" placement="below">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">(So’s</text>
+    </lyric>
+    <lyric number="2" placement="below">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">(Red,</text>
+    </lyric>
+   </note>
+   <note>
+    <pitch>
+     <step>C</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1" placement="below">
+     <syllabic>begin</syllabic>
+     <text xml:lang="en">Un</text>
+    </lyric>
+    <lyric number="2" placement="below">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">White</text>
+    </lyric>
+   </note>
+   <note>
+    <pitch>
+     <step>G</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>2</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <lyric number="1" placement="below">
+     <syllabic>end</syllabic>
+     <text xml:lang="en">cle</text>
+    </lyric>
+    <lyric number="2" placement="below">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">and</text>
+    </lyric>
+   </note>
+  </measure>
+ </part>
+</score-partwise>

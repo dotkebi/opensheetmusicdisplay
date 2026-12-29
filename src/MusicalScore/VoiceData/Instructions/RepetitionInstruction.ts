@@ -125,6 +125,22 @@ export class RepetitionInstruction /*implements IComparable*/ {
         return instructions.some(other => other.measureIndex === instruction.measureIndex && RepetitionInstruction.IsJumpBack(other.type));
     }
 
+    /**
+     * Whether the instruction is a segno without a name between the segno that a D.S. names (<sound dalsegno>, see SegnoLabel) and
+     * that D.S., or in the D.S.'s measure: the score says where its D.S. goes back to, so this sign is drawn only. It is neither a segno
+     * that a D.S. goes back to nor a D.S. itself (Harris, After the Ball: the piano's second sign at m25 was drawn as "D.S." at the end
+     * of m24 and sent the playback back to m9; the sign printed after the voice's "D.S." of m112 repeated m112).
+     */
+    public static IsSignUnderNamedJump(instruction: RepetitionInstruction, instructions: RepetitionInstruction[]): boolean {
+        if (instruction.type !== RepetitionInstructionEnum.Segno || instruction.SegnoLabel !== undefined) {
+            return false;
+        }
+        return instructions.some(jump => RepetitionInstruction.IsJumpBack(jump.type) && jump.SegnoLabel !== undefined &&
+            jump.measureIndex >= instruction.measureIndex &&
+            instructions.some(target => target.type === RepetitionInstructionEnum.Segno && target.SegnoLabel === jump.SegnoLabel &&
+                target.measureIndex < instruction.measureIndex));
+    }
+
     /** Whether the type is a D.C. or D.S. (with or without al Fine / al Coda). */
     public static IsJumpBack(type: RepetitionInstructionEnum): boolean {
         switch (type) {

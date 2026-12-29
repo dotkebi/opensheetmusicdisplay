@@ -582,6 +582,40 @@ export class MusicPartManagerIterator {
             }
         }
     }
+    /**
+     * Whether the measure is in an ending that the iterator is past, with another ending right after it: the later ending and what
+     * follows it are played without the earlier one, so a dynamic written there isn't active anymore (Strauss, Mein Herr Marquis:
+     * the crescendo of the first ending, m62, raised the p of the second one, m72).
+     */
+    private isInEarlierEnding(measure: SourceMeasure): boolean {
+        const lastMeasure: number = this.getLastMeasuresOfEarlierEndings()[measure?.measureListIndex];
+        return lastMeasure !== undefined && this.currentMeasureIndex > lastMeasure;
+    }
+
+    /** For each measure of an ending with another ending right after it: the last measure of the ending. */
+    private getLastMeasuresOfEarlierEndings(): number[] {
+        let result: number[] = MusicPartManagerIterator.lastMeasuresOfEarlierEndings.get(this.musicSheet);
+        if (!result) {
+            const measures: SourceMeasure[] = this.musicSheet.SourceMeasures;
+            result = new Array(measures.length);
+            let start: number = -1;
+            for (let i: number = 0; i < measures.length; i++) {
+                if (measures[i].beginsRepetitionEnding()) {
+                    start = i;
+                }
+                if (start >= 0 && measures[i].endsRepetitionEnding()) {
+                    if (measures[i + 1]?.beginsRepetitionEnding()) {
+                        result.fill(i, start, i + 1);
+                    }
+                    start = -1;
+                }
+            }
+            MusicPartManagerIterator.lastMeasuresOfEarlierEndings.set(this.musicSheet, result);
+        }
+        return result;
+    }
+    private static readonly lastMeasuresOfEarlierEndings: WeakMap<MusicSheet, number[]> = new WeakMap();
+
     private activateCurrentDynamicOrTempoInstructions(): void {
         const timeSortedDynamics: DynamicsContainer[] = this.musicSheet.TimestampSortedDynamicExpressionsList;
         // Rebuild all staves after a backward jump across a dynamic change.
@@ -597,8 +631,10 @@ export class MusicPartManagerIterator {
         ) {
             const dynamicsContainer: DynamicsContainer = timeSortedDynamics[this.currentDynamicEntryIndex];
             const staffIndex: number = dynamicsContainer.staffNumber;
-            this.activeDynamicExpressions[staffIndex] = dynamicsContainer.continuousDynamicExpression ??
-                dynamicsContainer.instantaneousDynamicExpression;
+            if (!this.isInEarlierEnding(dynamicsContainer.parMultiExpression().SourceMeasureParent)) {
+                this.activeDynamicExpressions[staffIndex] = dynamicsContainer.continuousDynamicExpression ??
+                    dynamicsContainer.instantaneousDynamicExpression;
+            }
             changedStaves.add(staffIndex);
             this.currentDynamicEntryIndex++;
         }
