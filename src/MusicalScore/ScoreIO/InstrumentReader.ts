@@ -683,6 +683,9 @@ export class InstrumentReader {
               }
               this.pizzicatoNotes.push([note, musicTimestamp, xmlNode.attribute("pizzicato")?.value === "yes"]);
             }
+            if (note) {
+              note.PlaybackPasses = Note.parseTimeOnly(xmlNode.attribute("time-only")?.value);
+            }
             if (note && !printObject) {
               note.PlayHidden = xmlNode.elements("notations").some(notations => notations.elements("other-notation").some(
                 other => other.value.trim() === Note.PlayHiddenXmlToken));

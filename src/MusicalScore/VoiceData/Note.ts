@@ -64,6 +64,15 @@ export class Note {
     public TransposedPitch: Pitch;
     public displayStepUnpitched: NoteEnum;
     public displayOctaveUnpitched: number;
+    /** Whether the note is played in the given pass of its repeat (MusicPartManagerIterator.CurrentPass), see PlaybackPasses. */
+    public isPlayedInPass(pass: number): boolean {
+        return !this.PlaybackPasses || this.PlaybackPasses.includes(pass);
+    }
+    /** The passes of a MusicXML time-only attribute ("1", "1,2", "1, 2"), or undefined without a valid one. */
+    public static parseTimeOnly(value: string): number[] {
+        const passes: number[] = (value ?? "").split(",").map(pass => Number(pass.trim())).filter(pass => Number.isInteger(pass) && pass > 0);
+        return passes.length > 0 ? passes : undefined;
+    }
     public get NoteAsString(): string {
         return this.pitch.toString();
     }
@@ -107,6 +116,9 @@ export class Note {
     public static readonly PlayHiddenXmlToken: string = "play-hidden-note";
     /** A hidden note that is played (see PlayHiddenXmlToken). Hidden notes without the mark stay silent. Same as osmd-dart. */
     public PlayHidden: boolean = false;
+    /** The passes of its repeat that the note is played in, e.g. [2] for a note of the second verse (MusicXML note@time-only,
+     *  "1" or "1, 2"). Undefined: played in every pass. Playback only: the note is always drawn. See isPlayedInPass(). */
+    public PlaybackPasses: number[];
     public IsGraceNote: boolean;
     /** The stem direction asked for in XML. Not necessarily final or wanted stem direction. */
     private stemDirectionXml: StemDirectionType;
