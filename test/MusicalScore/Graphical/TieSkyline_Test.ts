@@ -28,12 +28,12 @@ describe("Tie across the barline in the skyline", () => {
   </part>
 </score-partwise>`;
 
-    async function render(geometricSkyline: boolean): Promise<OpenSheetMusicDisplay> {
+    async function render(geometricSkyline: boolean, xml: string = score): Promise<OpenSheetMusicDisplay> {
         const div: HTMLElement = TestUtils.getDivElement(document);
         div.style.width = "700px";
         const osmd: OpenSheetMusicDisplay = new OpenSheetMusicDisplay(div, { autoResize: false, backend: "svg" });
         osmd.EngravingRules.UseGeometricSkyBottomLineCalculation = geometricSkyline;
-        await osmd.load(score);
+        await osmd.load(xml);
         osmd.render();
         return osmd;
     }
@@ -61,4 +61,30 @@ describe("Tie across the barline in the skyline", () => {
         const bottom: number = labelBottom(await render(false));
         expect(bottom, "label bottom above the tie").to.be.lessThan(noteY - 1.0);
     });
+
+    // The measure the tie ends in drew it back from its end note to the x its start note has in the measure before: an arch
+    //   over the following notes, which a slur went over (Quantz, Flute Concerto QV 5:174 II m55).
+    const b4: string = "<note><pitch><step>B</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type></note>";
+    const tiedG5: (type: string) => string = type => `<note><pitch><step>G</step><octave>5</octave></pitch><duration>1</duration>
+        <tie type="${type}"/><voice>1</voice><type>eighth</type><notations><tied type="${type}"/></notations></note>`;
+    const tieFromLastNote: string = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Solo</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">${attributes}${b4}${b4}${b4}${tiedG5("start")}</measure>
+    <measure number="2">${tiedG5("stop")}${b4}${b4}${b4}</measure>
+  </part>
+</score-partwise>`;
+
+    for (const geometric of [true, false]) {
+        it(`only has the end of the tie in the measure it ends in (${geometric ? "geometric" : "raster"} skyline)`, async () => {
+            const osmd: OpenSheetMusicDisplay = await render(geometric, tieFromLastNote);
+            const line: StaffLine = osmd.GraphicSheet.MusicPages[0].MusicSystems[0].StaffLines[0];
+            const xs: number[] = line.Measures[1].staffEntries.map(entry =>
+                line.Measures[1].PositionAndShape.RelativePosition.x + entry.PositionAndShape.RelativePosition.x);
+            // (the tied G5's head and the tie's end at it, then the B4s inside the staff)
+            expect(line.SkyBottomLineCalculator.getSkyLineMinInRange(xs[0] - 0.3, xs[0]), "tied note").to.be.lessThan(-0.5);
+            expect(line.SkyBottomLineCalculator.getSkyLineMinInRange(xs[1] - 0.5, xs[3] + 0.5), "notes after it").to.be.closeTo(0, 0.05);
+        });
+    }
 });

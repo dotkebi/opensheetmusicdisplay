@@ -5607,14 +5607,19 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     }
   }
 
-  protected calculateSkyBottomLines(): void {
-    const allStaffLines: StaffLine[] = CollectionUtil.flat(this.musicSystems.map(musicSystem => musicSystem.StaffLines));
-    // the sky lines are measured without the previous layout's raises of ornaments over slurs (see layoutOrnament())
-    for (const staffLine of allStaffLines) {
+  /** The sky lines are measured without the previous layout's raises of ornaments, fermatas and accents over slurs (see
+   *  layoutOrnament()): a slur of the next layout would take a raised mark for an obstacle and go up over it. */
+  private resetOrnamentSlurClearances(staffLines: StaffLine[]): void {
+    for (const staffLine of staffLines) {
       for (const measure of staffLine.Measures) {
         (measure as VexFlowMeasure).resetOrnamentSlurClearance?.();
       }
     }
+  }
+
+  protected calculateSkyBottomLines(): void {
+    const allStaffLines: StaffLine[] = CollectionUtil.flat(this.musicSystems.map(musicSystem => musicSystem.StaffLines));
+    this.resetOrnamentSlurClearances(allStaffLines);
 
     // Lazy rendering: reuse the sky/bottom lines of stable interior systems computed in an
     // earlier growing-prefix batch, and only (re)compute the rest. The skyline pass is the dominant layout
@@ -5703,6 +5708,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
   protected async calculateSkyBottomLinesAsync(yielder: CooperativeYielder,
                                                onCellProcessed?: (done: number, total: number) => void): Promise<void> {
     const allStaffLines: StaffLine[] = CollectionUtil.flat(this.musicSystems.map(musicSystem => musicSystem.StaffLines));
+    this.resetOrnamentSlurClearances(allStaffLines);
 
     // Same lazy reuse as calculateSkyBottomLines: reuse stable interior systems' cached lines, compute the rest.
     const lazyCache: boolean = this.rules.LazyConsistentGraphic && this.rules.UseGeometricSkyBottomLineCalculation;
