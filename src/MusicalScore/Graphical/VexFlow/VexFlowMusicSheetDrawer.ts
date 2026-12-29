@@ -2136,7 +2136,7 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
                     start.x = tipFirst ? ends.tipX : ends.openX;
                     end.x = tipFirst ? ends.openX : ends.tipX;
                 }
-                const mask: number = graphicalExpression.ContinuousDynamic.wedgeBracket;
+                const mask: number = graphicalExpression.wedgeBrackets;
                 if (mask && line === graphicalExpression.Lines[0] && graphicalExpression.Lines.length === 2) {
                     const other: typeof line = graphicalExpression.Lines[1];
                     const mid: number = start.y + (other.Start.y - line.Start.y) / 2;

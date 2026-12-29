@@ -70,6 +70,10 @@ describe("Trill wavy lines (bundle C)", () => {
         expect(ink, "the stop note's trill mark ink").to.not.equal(undefined);
         expect(stopX, "in front of the next trill mark").to.be.lessThan(ink.left);
         expect(stopX).to.be.lessThan(first.endNote.getAbsoluteX());
+        const drawn = first.SVGElement as SVGGraphicsElement;
+        const bounds: DOMRect = drawn.getBBox();
+        expect(bounds.width).to.be.greaterThan(0);
+        expect(bounds.x + bounds.width).to.be.at.most(stopX + 0.1);
         // at its mark: nothing on the stop note raised it (a raised line is over VexFlow line 1)
         expect(first.line).to.be.at.most(1);
         const second: VexFlowVibratoBracket = brackets[1];
