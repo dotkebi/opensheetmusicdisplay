@@ -47,6 +47,7 @@ import { Tie } from "../../VoiceData/Tie";
 import { TabNote } from "../../VoiceData/TabNote";
 import { clearPositionedRestsOfArticulations, placeRestsAmongVoices, undoRestsAmongVoices } from "./RestsAmongVoices";
 import { CrossStaffBeam } from "./CrossStaffBeam";
+import { keepCueBeamsOffOtherVoices, restLineBeyondCueBeam } from "./CueBeamClearance";
 import { VexFlowCrossMeasureBeam } from "./VexFlowCrossMeasureBeam";
 import { TupletNumberMove, TupletNumberPlacement } from "./TupletNumberPlacement";
 import { CrossStaffChord } from "./CrossStaffChord";
@@ -1469,6 +1470,12 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     rest.osmdExplicitRest || rest.osmdInvisible || rest.isCenterAligned() || rest.getStave() !== cue.getStave()) {
                     continue;
                 }
+                const lineBeyondBeam: number = restLineBeyondCueBeam(rest, gve, cue, this.staffEntries);
+                if (lineBeyondBeam !== undefined) {
+                    rest.osmdAlignedRestLines = (rest.osmdAlignedRestLines ?? 0) + lineBeyondBeam - rest.getKeyLine(0);
+                    rest.setKeyLine(0, lineBeyondBeam);
+                    continue;
+                }
                 const isQuarter: boolean = rest.getDuration() === "4" || rest.getDuration() === "q";
                 // A beam to a low note extends the stem beyond the nominal cue length.
                 if (isQuarter && cue.beam && cue.getStemDirection() === VF.Stem.DOWN &&
@@ -1593,6 +1600,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
         this.centerPositionedMeasureRests();
         this.separateRestsFromCenteredMeasureRests();
         this.moveCenteredRestsClearOfSlurs();
+        keepCueBeamsOffOtherVoices(this.staffEntries, this.stave);
         this.clearRestsOfCueNotes();
         placeRestsAmongVoices(this.staffEntries, this.stave);
         clearPositionedRestsOfArticulations(this.staffEntries, this.stave);
@@ -1876,10 +1884,17 @@ export class VexFlowMeasure extends GraphicalMeasure {
         const firstX: number = first.getTieRightX() + tieSpacing;
         const lastX: number = last.getTieLeftX() + tieSpacing;
         const shortTieCutoff: number = 10; // StaveTie.renderTie()
+        const direction: number = anyTie.direction ? anyTie.direction : last.getStemDirection(); // as StaveTie.draw()
         if (lastX - VexFlowMeasure.accidentalSpace(last) - firstX >= shortTieCutoff) {
+            // A longer tie ends before an accidental its end would run through (a reminder at the tied note: Sullivan,
+            //   A Wand'ring Minstrel I, chorus m103 and m105), if that leaves it one staff space.
+            const space: number = VexFlowMeasure.accidentalSpaceInTheWay(last, lastIndices, direction);
+            const beforeAccidental: number = last.getNoteHeadBeginX() - space - 0.2 * last.getStave().getSpacingBetweenLines();
+            if (space > 0 && beforeAccidental < lastX && beforeAccidental - firstX >= shortTieCutoff) {
+                anyTie.render_options.last_x_shift = beforeAccidental - lastX;
+            }
             return;
         }
-        const direction: number = anyTie.direction ? anyTie.direction : last.getStemDirection(); // as StaveTie.draw()
         const firstOffset: number = VexFlowMeasure.headOffset(first, firstIndices[0]);
         const lastOffset: number = VexFlowMeasure.headOffset(last, lastIndices[0]);
         const firstBegin: number = first.getNoteHeadBeginX() + firstOffset;
@@ -1903,6 +1918,28 @@ export class VexFlowMeasure extends GraphicalMeasure {
         }
         anyTie.render_options.first_x_shift = start - firstX;
         anyTie.render_options.last_x_shift = end - lastX;
+    }
+
+    /** How far (px) the accidentals of a note that a tie curved in [direction] to its heads [indices] would run through reach
+     * left of the note heads, 0 if none does. The tie ends 0.7 spaces beside its head, where it comes in from further out; a
+     * flat reaches further up than down. Same rule as osmd-dart's _accidentalSpaceInTheWay(). */
+    private static accidentalSpaceInTheWay(note: any, indices: number[], direction: number): number {
+        const space: number = note.getStave().getSpacingBetweenLines();
+        const ys: number[] = note.getYs();
+        let reach: number = 0;
+        for (const accidental of note.getModifiers().filter((modifier: any) => modifier instanceof VF.Accidental)) {
+            const [up, down]: number[] = ["b", "bb"].includes(accidental.type) ? [1.75, 0.7] : accidental.type === "##" ? [0.5, 0.5] : [1.4, 1.4];
+            const y: number = ys[accidental.getIndex()];
+            const inTheWay: boolean = indices.some(index => {
+                const near: number = ys[index] + 0.75 * space * direction;
+                const far: number = ys[index] + 1.1 * space * direction;
+                return Math.min(near, far) < y + down * space && Math.max(near, far) > y - up * space;
+            });
+            if (inTheWay) {
+                reach = Math.max(reach, 2 + accidental.getWidth() + Math.abs(accidental.getXShift()));
+            }
+        }
+        return reach;
     }
 
     /** How far (px) the note's head [index] is drawn from its undisplaced heads: on the other side of the stem for a displaced
@@ -2593,6 +2630,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
             this.centerPositionedMeasureRests();
             this.separateRestsFromCenteredMeasureRests();
             this.moveCenteredRestsClearOfSlurs();
+            keepCueBeamsOffOtherVoices(this.staffEntries, this.stave);
             this.clearRestsOfCueNotes();
             placeRestsAmongVoices(this.staffEntries, this.stave);
             clearPositionedRestsOfArticulations(this.staffEntries, this.stave);

@@ -61,6 +61,7 @@ import { NoteHeadShape } from "../VoiceData/Notehead";
 import { log } from "../../Common/Logging";
 import { GraphicalLyricEntry } from "./GraphicalLyricEntry";
 import { GraphicalLyricWord } from "./GraphicalLyricWord";
+import { placeVerseCues, verseCueWords } from "./VerseCue";
 import { GraphicalLine } from "./GraphicalLine";
 import { GraphicalExpressionDashes } from "./GraphicalExpressionDashes";
 import { Label } from "../Label";
@@ -1371,6 +1372,9 @@ export abstract class MusicSheetCalculator {
                 }
             }
             this.alignLyricVerseNumberLabels(staffLine, verseNumberLabels);
+            const verseCues: GraphicalLabel[] = placeVerseCues(staffEntry.LyricsEntries, staffEntry, this.rules);
+            staffLine.LyricVerseNumberLabels.push(...verseCues);
+            this.alignLyricVerseNumberLabels(staffLine, verseCues);
         }
 
         // the bottom line without the lyrics, for the lyrics above the next staff line (see LyricRows.raiseLyricsAbove())
@@ -1685,9 +1689,13 @@ export abstract class MusicSheetCalculator {
             const system: MusicSystem = this.graphicalMusicSheet.MeasureList[measureIndex][staffIndex]?.ParentStaffLine?.ParentMusicSystem;
             const notMarginTitle: (entry: MultiExpressionEntry) => boolean = (entry: MultiExpressionEntry): boolean =>
                 !system || !(entry.expression instanceof UnknownExpression) || !system.isMarginTitle(entry.expression);
+            // (nor words drawn left of the syllables of the verses)
+            const verseCues: UnknownExpression[] = this.rules.RenderLyrics ? verseCueWords(
+                multiExpression.SourceMeasureParent, staffIndex, multiExpression.Timestamp) : [];
             const groups: MultiExpressionEntry[][] = [];
             for (const side of multiExpression.getEntryGroupsByPlacement()) {
-                const entries: MultiExpressionEntry[] = side.filter(notMarginTitle);
+                const entries: MultiExpressionEntry[] = side.filter(entry => notMarginTitle(entry) &&
+                    !verseCues.includes(entry.expression as UnknownExpression));
                 this.placeEditorialBracketPair(multiExpression, entries, measureIndex, staffIndex);
                 if (entries.length === 0) {
                     continue;
@@ -9008,6 +9016,10 @@ export abstract class MusicSheetCalculator {
         //   Syllables of other verses don't end it, e.g. when verse 2 has a syllable on each note of a verse 1 melisma.
         const verseNumber: string = lyricEntry.LyricsEntry.VerseNumber;
         const voice: Voice = lyricEntry.LyricsEntry.Parent?.ParentVoice;
+        const laterEndings: { first: GraphicalStaffEntry, last: GraphicalStaffEntry }[] = this.extendInLaterEndings(lyricEntry);
+        for (const piece of laterEndings) {
+            this.calculateLyricExtendInLaterEnding(lyricEntry, piece);
+        }
         const containers: VerticalGraphicalStaffEntryContainer[] = this.graphicalMusicSheet.VerticalGraphicalStaffEntryContainers;
         // where the extend would end at the next syllable of any verse, in case its own verse isn't sung again
         let anyVerseEndStaffEntry: GraphicalStaffEntry = undefined;
@@ -9029,6 +9041,9 @@ export abstract class MusicSheetCalculator {
             const gse: GraphicalStaffEntry = containers[index].StaffEntries[staffIndex];
             if (!gse) {
                 continue;
+            }
+            if (laterEndings.some(piece => piece.first === gse)) {
+                break; // its own line, not one over the endings before it
             }
             // hasOnlyRests() is only true if all voices rest, so also check the voice of the syllable,
             //   which could otherwise now be extended over its rests while another voice sings another verse.
@@ -9219,6 +9234,82 @@ export abstract class MusicSheetCalculator {
                 }
             }
         }
+    }
+
+    /** The notes in later endings that an extend from before the endings is held to as well: at the start of each later ending,
+     *  those whose <lyric> of the verse holds only an <extend> (Strauss, Mein Herr Marquis m61-62/72: "ha" goes on to the first
+     *  note of both endings). As in osmd_dart. */
+    private extendInLaterEndings(lyricEntry: GraphicalLyricEntry): { first: GraphicalStaffEntry, last: GraphicalStaffEntry }[] {
+        const pieces: { first: GraphicalStaffEntry, last: GraphicalStaffEntry }[] = [];
+        const start: GraphicalStaffEntry = lyricEntry.StaffEntryParent;
+        const voice: Voice = lyricEntry.LyricsEntry.Parent?.ParentVoice;
+        const verseNumber: string = lyricEntry.LyricsEntry.VerseNumber;
+        const staffIndex: number = start.parentMeasure.ParentStaff.idInMusicSheet;
+        const sourceMeasures: SourceMeasure[] = this.graphicalMusicSheet.ParentMusicSheet.SourceMeasures;
+        const entriesOf: (measureIndex: number) => GraphicalStaffEntry[] = measureIndex =>
+            (this.graphicalMusicSheet.MeasureList[measureIndex]?.[staffIndex]?.staffEntries ?? []).filter(entry =>
+                entry.sourceStaffEntry.VoiceEntries.some(voiceEntry => !voice || voiceEntry.ParentVoice === voice));
+        const holds: (entry: GraphicalStaffEntry) => boolean = entry =>
+            !this.hasLyricsOfVerse(entry, verseNumber) && this.voiceCarriesExtendInStaffEntry(entry, verseNumber, voice);
+        // to the first ending, without another syllable
+        let index: number = start.parentMeasure.parentSourceMeasure?.measureListIndex ?? -1;
+        if (index < 0) {
+            return pieces;
+        }
+        let entries: GraphicalStaffEntry[] = entriesOf(index);
+        entries = entries.slice(entries.indexOf(start) + 1);
+        do {
+            index++;
+            if (index >= sourceMeasures.length || entries.some(entry => this.hasLyricsOfVerse(entry, verseNumber))) {
+                return pieces;
+            }
+            entries = entriesOf(index);
+        } while (!sourceMeasures[index].beginsRepetitionEnding());
+        if (sourceMeasures[index - 1].endsRepetitionEnding() || !entries[0] || !holds(entries[0])) {
+            return pieces;
+        }
+        for (;;) {
+            while (index < sourceMeasures.length && !sourceMeasures[index].endsRepetitionEnding()) {
+                index++;
+            }
+            index++;
+            if (!sourceMeasures[index]?.beginsRepetitionEnding()) {
+                return pieces;
+            }
+            entries = entriesOf(index);
+            const end: number = entries.findIndex(entry => !holds(entry));
+            const held: GraphicalStaffEntry[] = end < 0 ? entries : entries.slice(0, end);
+            if (held.length > 0) {
+                pieces.push({ first: held[0], last: held[held.length - 1] });
+            }
+        }
+    }
+
+    /** The line of the syllable's extend in a later ending, from the ending's barline to the last note held there
+     *  (extendInLaterEndings()). */
+    private calculateLyricExtendInLaterEnding(lyricEntry: GraphicalLyricEntry,
+                                              piece: { first: GraphicalStaffEntry, last: GraphicalStaffEntry }): void {
+        const verseNumber: string = lyricEntry.LyricsEntry.VerseNumber;
+        const measure: GraphicalMeasure = piece.first.parentMeasure;
+        const staffLine: StaffLine = measure.ParentStaffLine;
+        if (!staffLine) {
+            return; // not laid out
+        }
+        const measureX: number = measure.PositionAndShape.RelativePosition.x;
+        const left: number = piece.first.PositionAndShape.RelativePosition.x + piece.first.PositionAndShape.BorderMarginLeft;
+        const startX: number = measureX + (staffLine.Measures[0] === measure ? left : Math.min(left, 0.5));
+        const lastX: number = piece.last.PositionAndShape.RelativePosition.x;
+        const next: GraphicalStaffEntry = measure.staffEntries.find(entry =>
+            entry.PositionAndShape.RelativePosition.x > lastX && this.hasLyricsOfVerse(entry, verseNumber));
+        const endX: number = Math.min(measureX + lastX + this.extendEndRightInStaffEntry(piece.last, undefined),
+                                      this.lyricLineLimitBeforeNextSyllable(next, staffLine));
+        if (endX <= startX) {
+            return;
+        }
+        const y: number = this.lyricExtendYInStaffLine(staffLine, verseNumber, lyricEntry.LyricsEntry.Parent?.ParentVoice) ??
+            this.lyricExtendYWithoutSyllables(staffLine, startX, endX, verseNumber, -lyricEntry.GraphicalLabel.Label.fontHeight / 4);
+        this.calculateSingleLyricWordWithUnderscore(staffLine, startX, endX, y);
+        staffLine.SkyBottomLineCalculator.updateBottomLineInRange(startX, endX, y + this.rules.LyricUnderscoreLineWidth / 2);
     }
 
     /** The y of a lyric extend line of the verse in a staff line without its syllables: the verse's row as
@@ -9698,20 +9789,7 @@ export abstract class MusicSheetCalculator {
                 activeVoltaSpans.push({startMeasure: i, endingIndices: beginEndingIndices});
             }
 
-            // Process all regular instructions.
-            //   One sign or text of each kind per measure (not for endings): e.g. the Fine that a D.C. al Fine found backwards
-            //   is a second instruction if the Fine also belongs to a segno's repetition.
-            const drawnTypes: RepetitionInstructionEnum[] = [];
-            for (const instruction of sourceMeasure.FirstRepetitionInstructions.concat(sourceMeasure.LastRepetitionInstructions)) {
-                if (instruction.type !== RepetitionInstructionEnum.Ending) {
-                    if (drawnTypes.indexOf(instruction.type) >= 0) {
-                        continue;
-                    }
-                    drawnTypes.push(instruction.type);
-                }
-                this.calculateWordRepetitionInstruction(instruction, i);
-            }
-
+            const instructions: RepetitionInstruction[] = sourceMeasure.FirstRepetitionInstructions.concat(sourceMeasure.LastRepetitionInstructions);
             // Add continuing volta line:
             //   If this measure has no Begin or End volta/instruction but we have active volta spans,
             //   and this measure is AFTER the start of the span (not the same measure),
@@ -9720,11 +9798,30 @@ export abstract class MusicSheetCalculator {
                 // Use the most recent active span
                 const activeSpan: {startMeasure: number, endingIndices: number[]} = activeVoltaSpans[activeVoltaSpans.length - 1];
                 if (i > activeSpan.startMeasure) {
-                    const midInstruction: RepetitionInstruction = new RepetitionInstruction(
+                    instructions.push(new RepetitionInstruction(
                         i, RepetitionInstructionEnum.Ending, AlignmentType.Mid, undefined, activeSpan.endingIndices
-                    );
-                    this.calculateWordRepetitionInstruction(midInstruction, i);
+                    ));
                 }
+            }
+
+            // Process all instructions, the measure's ending bracket before its signs and words: those are placed clear of what
+            //   is above the staff, but reserve no skyline in their default place, so a bracket placed after them went through
+            //   them (Cohan, The Yankee Doodle Boy m84: the segno at the end of the second ending). Same as osmd-dart.
+            const isEnding: (instruction: RepetitionInstruction) => boolean = instruction =>
+                instruction.type === RepetitionInstructionEnum.Ending;
+            const endingsFirst: RepetitionInstruction[] =
+                instructions.filter(isEnding).concat(instructions.filter(instruction => !isEnding(instruction)));
+            //   One sign or text of each kind per measure (not for endings): e.g. the Fine that a D.C. al Fine found backwards
+            //   is a second instruction if the Fine also belongs to a segno's repetition.
+            const drawnTypes: RepetitionInstructionEnum[] = [];
+            for (const instruction of endingsFirst) {
+                if (!isEnding(instruction)) {
+                    if (drawnTypes.indexOf(instruction.type) >= 0) {
+                        continue;
+                    }
+                    drawnTypes.push(instruction.type);
+                }
+                this.calculateWordRepetitionInstruction(instruction, i);
             }
 
             // If this is an End ending, close the active volta span
@@ -9773,11 +9870,118 @@ export abstract class MusicSheetCalculator {
         }
         for (let i: number = minIndex; i <= maxIndex; i++) {
             const sourceMeasure: SourceMeasure = this.graphicalMusicSheet.ParentMusicSheet.SourceMeasures[i];
+            const lines: StaffLine[] = this.tempoWordsOverRests(this.graphicalMusicSheet.MeasureList[i]).size > 0 ?
+                this.graphicalMusicSheet.MeasureList[i].filter(m => m?.isVisible()).map(m => m.ParentStaffLine).filter(line => line) : [];
+            const skyLines: number[][] = lines.map(line => line.SkyLine.slice());
             for (const expression of sourceMeasure.TempoExpressions) {
                 this.calculateTempoExpressionsForMultiTempoExpression(sourceMeasure, expression, i);
             }
+            lines.forEach((line, index) => this.placeTempoWordsOverRestsInARow(line, sourceMeasure, skyLines[index]));
         }
         this.layoutMetronomeMarks();
+    }
+
+    /** The gap (units) between two tempo words in a row over a measure of rests, and before and after them in the measure. */
+    private static readonly tempoWordsOverRestsGap: number = 0.9;
+    private static readonly tempoWordsOverRestsMargin: number = 0.5;
+
+    /** The tempo words of two or more moments of a measure that has only rests in all its visible staves ("rit." and
+     *  "a tempo" over a chorus's whole rest: Strauss, Mein Herr Marquis, chorus m28), by the staff they are written for (-1: the
+     *  top one). There are no notes to stand at, and a measure of a rest is narrower than the words: the later one went over
+     *  the earlier one, and began left of it. Empty for other measures, and where a metronome mark is drawn. */
+    private tempoWordsOverRests(measures: GraphicalMeasure[]): Map<number, AbstractTempoExpression[]> {
+        const result: Map<number, AbstractTempoExpression[]> = new Map();
+        const visible: GraphicalMeasure[] = (measures ?? []).filter(m => m?.isVisible());
+        const expressions: MultiTempoExpression[] = visible[0]?.parentSourceMeasure?.TempoExpressions ?? [];
+        if (expressions.length < 2 || !visible.every(m => m.staffEntries.every(entry => entry.graphicalVoiceEntries.every(
+            gve => gve.notes.every(note => note.sourceNote.isRest()))))) {
+            return result;
+        }
+        for (const multi of expressions) {
+            for (const entry of multi.EntriesList) {
+                const words: AbstractTempoExpression = entry.Expression;
+                if (words instanceof InstantaneousTempoExpression && words.isMetronomeMark) {
+                    if (words.printObject) {
+                        return new Map();
+                    }
+                    continue;
+                }
+                if (words.DashesEndTimestamp) {
+                    return new Map();
+                }
+                const staff: number = MusicSheetCalculator.ownStaffIndexOfTempoExpression(multi, visible[0].ParentStaff.idInMusicSheet) ?? -1;
+                const others: AbstractTempoExpression[] = result.get(staff) ?? [];
+                if (!others.some(other => other.Label.trim() === words.Label.trim())) {
+                    result.set(staff, others.concat(words));
+                }
+            }
+        }
+        result.forEach((words, staff) => {
+            const first: Fraction = words[0].ParentMultiTempoExpression.Timestamp;
+            if (words.every(other => other.ParentMultiTempoExpression.Timestamp.Equals(first))) {
+                result.delete(staff);
+            }
+        });
+        return result;
+    }
+
+    /** The width (units) a measure of rests needs for its tempo words in a row (tempoWordsOverRests()), 0 without any. */
+    protected tempoWordsOverRestsWidth(measures: GraphicalMeasure[]): number {
+        let width: number = 0;
+        this.tempoWordsOverRests(measures).forEach(words => {
+            const widths: number[] = words.map(w => {
+                const [left, right] = this.wordsLabelExtent(w.Label, this.tempoWordsFontStyle(w), PlacementEnum.Above, this.rules.UnknownTextHeight);
+                return right - left;
+            });
+            width = Math.max(width, widths.reduce((sum, w) => sum + w, 0) + 2 * MusicSheetCalculator.tempoWordsOverRestsMargin +
+                (widths.length - 1) * MusicSheetCalculator.tempoWordsOverRestsGap);
+        });
+        return width;
+    }
+
+    /** Puts the tempo words over a measure of rests (tempoWordsOverRests()) in one row, in their order in time: each at its
+     *  time's share of the measure if the later ones leave it the room before the measure's end, else left of there. skyLine is the staff line's skyline
+     *  without them. Same as osmd-dart (_placeTempoWordsOverRestsInARow()). */
+    private placeTempoWordsOverRestsInARow(staffLine: StaffLine, sourceMeasure: SourceMeasure, skyLine: number[]): void {
+        const measure: GraphicalMeasure = staffLine.Measures.find(m => m.parentSourceMeasure === sourceMeasure);
+        const placed: GraphicalInstantaneousTempoExpression[] = staffLine.AbstractExpressions.filter(e =>
+            e instanceof GraphicalInstantaneousTempoExpression &&
+            (e.SourceExpression as AbstractTempoExpression).ParentMultiTempoExpression?.SourceMeasureParent === sourceMeasure
+        ) as GraphicalInstantaneousTempoExpression[];
+        const timeOf: (e: GraphicalInstantaneousTempoExpression) => number = e =>
+            (e.SourceExpression as AbstractTempoExpression).ParentMultiTempoExpression.Timestamp.RealValue;
+        if (!measure || placed.length < 2 || placed.some(e => e.Placement === PlacementEnum.Below)) {
+            return;
+        }
+        placed.sort((a, b) => timeOf(a) - timeOf(b));
+        const boxes: BoundingBox[] = placed.map(e => e.GraphicalLabel.PositionAndShape);
+        const widths: number[] = boxes.map(box => box.BorderRight - box.BorderLeft);
+        const notesX: number = measure.PositionAndShape.RelativePosition.x + measure.beginInstructionsWidth;
+        const notesWidth: number = measure.PositionAndShape.Size.width - measure.beginInstructionsWidth;
+        const start: number = notesX + MusicSheetCalculator.tempoWordsOverRestsMargin;
+        // (the rest in the middle of the measure gives no x for a time)
+        const lefts: number[] = placed.map(e => Math.max(start, notesX + timeOf(e) / sourceMeasure.Duration.RealValue * notesWidth));
+        let end: number = measure.PositionAndShape.RelativePosition.x + measure.PositionAndShape.Size.width -
+            MusicSheetCalculator.tempoWordsOverRestsMargin;
+        for (let i: number = placed.length - 1; i >= 0; i--) {
+            lefts[i] = Math.min(lefts[i], end - widths[i]);
+            end = lefts[i] - MusicSheetCalculator.tempoWordsOverRestsGap;
+        }
+        if (lefts[0] < start - 0.01) {
+            return; // no room (in a system narrower than its measures)
+        }
+        for (let i: number = 1; i < placed.length; i++) {
+            lefts[i] = Math.max(lefts[i], lefts[i - 1] + widths[i - 1] + MusicSheetCalculator.tempoWordsOverRestsGap);
+        }
+        const calculator: SkyBottomLineCalculator = staffLine.SkyBottomLineCalculator;
+        skyLine.forEach((value, index) => staffLine.SkyLine[index] = value);
+        const xs: number[] = boxes.map((box, i) => lefts[i] - box.BorderLeft);
+        const y: number = Math.min(...boxes.map((box, i) =>
+            calculator.getSkyLineMinForLabel(xs[i] + box.BorderMarginLeft, xs[i] + box.BorderMarginRight))) - this.rules.TempoYSpacing;
+        boxes.forEach((box, i) => {
+            box.RelativePosition = new PointF2D(xs[i], y);
+            calculator.updateSkyLineWithLabel(xs[i] + box.BorderMarginLeft, xs[i] + box.BorderMarginRight, y + box.BorderMarginTop);
+        });
     }
 
     private calculateRehearsalMarks(): void {

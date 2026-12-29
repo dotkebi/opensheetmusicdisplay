@@ -91,6 +91,7 @@ import { Note, TremoloBetweenNotes } from "../../VoiceData/Note";
 import { DynamicEnum, InstantaneousDynamicExpression } from "../../VoiceData/Expressions/InstantaneousDynamicExpression";
 import { GeometricSkyBottomLineContext } from "../GeometricSkyBottomLineContext";
 import { GraphicalInstantaneousTempoExpression } from "../GraphicalInstantaneousTempoExpression";
+import { attachVerseCues, verseCueOverhang } from "../VerseCue";
 
 /** A dynamic (instantaneous or verbal) or a wedge on one side of one staff of a measure,
  *  see VexFlowMusicSheetCalculator.fitExpressionsToFormattedEntries(). */
@@ -1383,6 +1384,8 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       return minimumWidth;
     }
     let width: number = minimumWidth;
+    const cueOverhangs: Map<GraphicalMeasure, number> = new Map<GraphicalMeasure, number>(
+      visible.map((measure): [GraphicalMeasure, number] => [measure, verseCueOverhang(measure, this.rules)]));
     // the same distances as in calculateElongationFactor()
     const xPosition: (entry: VexFlowStaffEntry, lyric: GraphicalLyricEntry) => number = (entry, lyric): number =>
       entry.PositionAndShape.RelativePosition.x + lyric.GraphicalLabel.PositionAndShape.BorderLeft + lyric.GraceXShift;
@@ -1394,7 +1397,9 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       const needsDash: boolean = syllables?.length > 1 && lyric.LyricsEntry.SyllableIndex < syllables.length - 1;
       if (!next) {
         const labelWidth: number = lyric.GraphicalLabel.PositionAndShape.Size.width;
-        const overlapAllowed: number = this.rules.LyricOverlapAllowedIntoNextMeasure - (needsDash ? (this.dashSpace ??= 1.5) : 0);
+        const cueOverhang: number = cueOverhangs.get(entry.parentMeasure); // (words left of the next measure's first syllables)
+        const overlapAllowed: number = cueOverhang > 0 ? -cueOverhang - this.rules.HorizontalBetweenLyricsDistance :
+          this.rules.LyricOverlapAllowedIntoNextMeasure - (needsDash ? (this.dashSpace ??= 1.5) : 0);
         const measureEnd: number = entry.parentMeasure.beginInstructionsWidth + width;
         return xPosition(entry, lyric) + (isCentered ? labelWidth / 2 - overlapAllowed / 4 : labelWidth - overlapAllowed) - measureEnd;
       }
@@ -1876,6 +1881,8 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
    * @returns the minimum staff entries width, widened if needed
    */
   private fitExpressionsToFormattedEntries(measures: GraphicalMeasure[], minimumWidth: number, candidateWidth: number): number {
+    // (tempo words over a measure of rests go in a row)
+    candidateWidth = Math.max(candidateWidth, this.tempoWordsOverRestsWidth(measures));
     const maxWidth: number = Math.max(candidateWidth, minimumWidth * this.rules.MaximumDynamicsElongationFactor);
     if (!isFinite(candidateWidth) || candidateWidth <= 0 || maxWidth <= candidateWidth) {
       return candidateWidth;
@@ -5984,6 +5991,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         graphicalLyricEntry.NextLyricWord = this.registerGraphicalLyricWord(lyricsEntry.NextWord, graphicalLyricEntry, lyricWords);
       }
     });
+    attachVerseCues(graphicalStaffEntry, this.rules);
   }
 
   /** Enters graphicalLyricEntry into the GraphicalLyricWord of word (created when word is new), which is kept in
@@ -6352,6 +6360,41 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     return marks;
   }
 
+  /** A fermata stays outside the accent of its note that went outside a slur (V. Herbert, Ah! Sweet Mystery of Life, piano
+   *  m11 and m19: the slur's end touched only the accent, which went over it into the fermata). As in osmd-dart. */
+  private raiseFermatasOverMovedAccents(measure: VexFlowMeasure, staffLine: StaffLine): void {
+    const gap: number = 0.3;
+    for (const accent of measure.AccentInk) {
+      const shift: number = (accent.accent.slurClearanceYShift ?? 0) / unitInPixels;
+      if (accent.above ? shift >= 0 : shift <= 0) {
+        continue;
+      }
+      const top: number = (accent.above ? accent.accent.raisedInkTop?.(accent.accent.slurClearanceYShift) : undefined) ?? accent.top + shift;
+      const bottom: number = top + accent.bottom - accent.top;
+      for (const ink of measure.FermataInk) {
+        if (ink.above !== accent.above || ink.fermata.getNote?.() !== accent.accent.getNote?.()) {
+          continue;
+        }
+        const own: number = (ink.fermata.slurClearanceYShift ?? 0) / unitInPixels;
+        const move: number = ink.above ? ink.bottom + own - (top - gap) : bottom + gap - (ink.top + own);
+        if (move <= 0) {
+          continue;
+        }
+        const moved: number = ink.above ? own - move : own + move;
+        const placed: { left: number, top: number, right: number, bottom: number } =
+          { left: ink.left, top: ink.top + own, right: ink.right, bottom: ink.bottom + own };
+        ink.fermata.slurClearanceYShift = moved * unitInPixels;
+        if (ink.above) {
+          staffLine.SkyBottomLineCalculator.updateSkyLineInRange(ink.left, ink.right, ink.top + moved);
+          this.marksRaisedOverSlurs.push({ staffLine, left: ink.left, right: ink.right, top: ink.top + moved, bottom: ink.bottom + moved });
+        } else {
+          staffLine.SkyBottomLineCalculator.updateBottomLineInRange(ink.left, ink.right, ink.bottom + moved);
+        }
+        this.moveFingeringsWithMark(measure, staffLine, ink.fermata.getNote?.(), placed, move, ink.above);
+      }
+    }
+  }
+
   protected layoutFermatasOverSlurs(measure: GraphicalMeasure): void {
     const staffLine: StaffLine = measure.ParentStaffLine;
     if (!staffLine || !(measure instanceof VexFlowMeasure)) {
@@ -6407,6 +6450,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         }
       }
     }
+    this.raiseFermatasOverMovedAccents(measure, staffLine);
     // A tuplet number a slur on its side would touch goes outside the slur: a bracketed tuplet with its bracket
     //   (Bellini, Torna, vezzosa Fillide m104, L'allegro marinaro m37), an unbracketed number the slur can't clear
     //   (GraphicalSlur lifts a slur over a number in its middle half when that takes a modest raise; Per pietà, bell'idol

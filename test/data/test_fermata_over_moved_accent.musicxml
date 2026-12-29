@@ -1,0 +1,405 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+ <part-list>
+  <score-part id="Piano">
+   <part-name print-object="no">Piano</part-name>
+   <score-instrument id="Piano-I1">
+    <instrument-name>Piano</instrument-name>
+   </score-instrument>
+   <midi-instrument id="Piano-I1">
+    <midi-channel>2</midi-channel>
+    <midi-program>1</midi-program>
+   </midi-instrument>
+  </score-part>
+ </part-list>
+ <part id="Piano">
+  <measure number="11">
+   <attributes>
+    <divisions>24</divisions>
+    <key>
+     <fifths>-2</fifths>
+    </key>
+    <time symbol="common">
+     <beats>4</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <staves>2</staves>
+    <part-symbol top-staff="1" bottom-staff="2">brace</part-symbol>
+    <clef number="1">
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+    <clef number="2">
+     <sign>F</sign>
+     <line>4</line>
+    </clef>
+   </attributes>
+   <note id="Piano-m11-v1-e1-n1">
+    <pitch>
+     <step>C</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>72</duration>
+    <voice>1</voice>
+    <type>half</type>
+    <dot />
+    <stem>up</stem>
+    <staff>1</staff>
+    <notations>
+     <articulations>
+      <tenuto placement="above" />
+     </articulations>
+     <arpeggiate number="1" />
+    </notations>
+   </note>
+   <note id="Piano-m11-v1-e1-n2">
+    <chord />
+    <pitch>
+     <step>E</step>
+     <alter>-1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>72</duration>
+    <voice>1</voice>
+    <type>half</type>
+    <dot />
+    <accidental>flat</accidental>
+    <stem>up</stem>
+    <staff>1</staff>
+    <notations>
+     <arpeggiate number="1" />
+    </notations>
+   </note>
+   <note id="Piano-m11-v1-e1-n3">
+    <chord />
+    <pitch>
+     <step>G</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>72</duration>
+    <voice>1</voice>
+    <type>half</type>
+    <dot />
+    <stem>up</stem>
+    <staff>1</staff>
+    <notations>
+     <arpeggiate number="1" />
+    </notations>
+   </note>
+   <note id="Piano-m11-v1-e1-n4">
+    <chord />
+    <pitch>
+     <step>C</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>72</duration>
+    <voice>1</voice>
+    <type>half</type>
+    <dot />
+    <stem>up</stem>
+    <staff>1</staff>
+    <notations>
+     <slur type="stop" number="1" placement="above" orientation="over" />
+     <arpeggiate number="1" />
+    </notations>
+   </note>
+   <backup>
+    <duration>60</duration>
+   </backup>
+   <direction placement="below">
+    <direction-type>
+     <wedge type="diminuendo" number="1" />
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <forward>
+    <duration>48</duration>
+   </forward>
+   <direction placement="below">
+    <direction-type>
+     <wedge type="stop" number="1" />
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <forward>
+    <duration>12</duration>
+   </forward>
+   <note id="Piano-m11-v1-e2-n1">
+    <pitch>
+     <step>D</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>21</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <dot />
+    <stem>up</stem>
+    <staff>1</staff>
+    <beam number="1">begin</beam>
+    <notations>
+     <arpeggiate number="1" />
+     <fermata type="upright" />
+    </notations>
+   </note>
+   <note id="Piano-m11-v1-e2-n2">
+    <chord />
+    <pitch>
+     <step>F</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>21</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <dot />
+    <stem>up</stem>
+    <staff>1</staff>
+    <notations>
+     <arpeggiate number="1" />
+    </notations>
+   </note>
+   <note id="Piano-m11-v1-e2-n3">
+    <chord />
+    <pitch>
+     <step>A</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>21</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <dot />
+    <stem>up</stem>
+    <staff>1</staff>
+    <notations>
+     <arpeggiate number="1" />
+    </notations>
+   </note>
+   <note id="Piano-m11-v1-e2-n4">
+    <chord />
+    <pitch>
+     <step>D</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>21</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <dot />
+    <stem>up</stem>
+    <staff>1</staff>
+    <notations>
+     <slur type="start" number="1" placement="above" orientation="over" />
+     <arpeggiate number="1" />
+    </notations>
+   </note>
+   <note id="Piano-m11-v1-e3-n1">
+    <pitch>
+     <step>C</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>3</duration>
+    <voice>1</voice>
+    <type>32nd</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <beam number="1">end</beam>
+    <beam number="2">backward hook</beam>
+    <beam number="3">backward hook</beam>
+   </note>
+   <note id="Piano-m11-v1-e3-n2">
+    <chord />
+    <pitch>
+     <step>C</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>3</duration>
+    <voice>1</voice>
+    <type>32nd</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <notations>
+     <slur type="stop" number="1" placement="above" orientation="over" />
+    </notations>
+   </note>
+   <backup>
+    <duration>96</duration>
+   </backup>
+   <note id="Piano-m11-v5-e1-n1">
+    <pitch>
+     <step>A</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>12</duration>
+    <voice>5</voice>
+    <type>eighth</type>
+    <stem>up</stem>
+    <staff>2</staff>
+    <beam number="1">begin</beam>
+    <notations>
+     <slur type="start" number="1" placement="above" orientation="over" />
+    </notations>
+   </note>
+   <note id="Piano-m11-v5-e2-n1">
+    <pitch>
+     <step>C</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>12</duration>
+    <voice>5</voice>
+    <type>eighth</type>
+    <stem>up</stem>
+    <staff>2</staff>
+    <beam number="1">continue</beam>
+    <notations>
+     <articulations>
+      <accent placement="above" />
+     </articulations>
+    </notations>
+   </note>
+   <note id="Piano-m11-v5-e3-n1">
+    <pitch>
+     <step>E</step>
+     <alter>-1</alter>
+     <octave>3</octave>
+    </pitch>
+    <duration>12</duration>
+    <voice>5</voice>
+    <type>eighth</type>
+    <accidental>flat</accidental>
+    <stem>up</stem>
+    <staff>2</staff>
+    <beam number="1">continue</beam>
+    <notations>
+     <articulations>
+      <accent placement="above" />
+     </articulations>
+    </notations>
+   </note>
+   <note id="Piano-m11-v5-e4-n1">
+    <pitch>
+     <step>A</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>12</duration>
+    <voice>5</voice>
+    <type>eighth</type>
+    <stem>up</stem>
+    <staff>2</staff>
+    <beam number="1">end</beam>
+    <notations>
+     <articulations>
+      <accent placement="above" />
+     </articulations>
+    </notations>
+   </note>
+   <note id="Piano-m11-v5-e5-n1">
+    <pitch>
+     <step>G</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>24</duration>
+    <voice>5</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>2</staff>
+    <notations>
+     <articulations>
+      <accent placement="above" />
+     </articulations>
+    </notations>
+   </note>
+   <note id="Piano-m11-v5-e6-n1">
+    <pitch>
+     <step>F</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>24</duration>
+    <voice>5</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>2</staff>
+    <notations>
+     <slur type="stop" number="1" placement="above" orientation="over" />
+     <articulations>
+      <accent placement="above" />
+     </articulations>
+     <fermata type="upright" />
+    </notations>
+   </note>
+   <backup>
+    <duration>96</duration>
+   </backup>
+   <note id="Piano-m11-v6-e1-n1">
+    <grace slash="yes" />
+    <pitch>
+     <step>F</step>
+     <octave>2</octave>
+    </pitch>
+    <voice>6</voice>
+    <type>eighth</type>
+    <stem>up</stem>
+    <staff>2</staff>
+    <notations>
+     <slur type="start" number="3" placement="below" orientation="under" />
+    </notations>
+   </note>
+   <note id="Piano-m11-v6-e2-n1">
+    <pitch>
+     <step>F</step>
+     <octave>2</octave>
+    </pitch>
+    <duration>48</duration>
+    <tie type="start" />
+    <voice>6</voice>
+    <type>half</type>
+    <stem>down</stem>
+    <staff>2</staff>
+    <notations>
+     <tied type="start" placement="below" orientation="under" />
+     <slur type="stop" number="3" placement="below" orientation="under" />
+     <slur type="stop" number="2" placement="below" orientation="under" />
+    </notations>
+   </note>
+   <note id="Piano-m11-v6-e3-n1">
+    <pitch>
+     <step>F</step>
+     <octave>2</octave>
+    </pitch>
+    <duration>12</duration>
+    <tie type="stop" />
+    <voice>6</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>2</staff>
+    <notations>
+     <tied type="stop" />
+    </notations>
+   </note>
+   <note id="Piano-m11-v6-e4-n1">
+    <rest>
+     <display-step>G</display-step>
+     <display-octave>2</display-octave>
+    </rest>
+    <duration>12</duration>
+    <voice>6</voice>
+    <type>eighth</type>
+    <staff>2</staff>
+   </note>
+   <note id="Piano-m11-v6-e5-n1">
+    <rest>
+     <display-step>G</display-step>
+     <display-octave>2</display-octave>
+    </rest>
+    <duration>24</duration>
+    <voice>6</voice>
+    <type>quarter</type>
+    <staff>2</staff>
+    <notations>
+     <fermata type="inverted" />
+    </notations>
+   </note>
+  </measure>
+ </part>
+</score-partwise>

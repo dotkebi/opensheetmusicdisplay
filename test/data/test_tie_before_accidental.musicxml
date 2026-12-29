@@ -1,0 +1,336 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+ <part-list>
+  <score-part id="Chorus">
+   <part-name print-object="no">Men</part-name>
+   <score-instrument id="Chorus-I1">
+    <instrument-name>Male Chorus</instrument-name>
+   </score-instrument>
+   <midi-instrument id="Chorus-I1">
+    <midi-channel>2</midi-channel>
+    <midi-program>53</midi-program>
+   </midi-instrument>
+  </score-part>
+ </part-list>
+ <part id="Chorus">
+  <measure number="102">
+   <attributes>
+    <divisions>12</divisions>
+    <key>
+     <cancel>-3</cancel>
+     <fifths>0</fifths>
+    </key>
+    <time>
+     <beats>2</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <staves>2</staves>
+    <part-symbol top-staff="1" bottom-staff="2">bracket</part-symbol>
+    <clef number="1">
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+    <clef number="2">
+     <sign>F</sign>
+     <line>4</line>
+    </clef>
+    <staff-details number="2" print-object="yes" />
+   </attributes>
+   <note id="Chorus-m102-v1-e1-n1">
+    <pitch>
+     <step>D</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">Yeo</text>
+    </lyric>
+   </note>
+   <note id="Chorus-m102-v1-e1-n2">
+    <chord />
+    <pitch>
+     <step>F</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>1</staff>
+   </note>
+   <note id="Chorus-m102-v1-e2-n1">
+    <pitch>
+     <step>D</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">heave</text>
+    </lyric>
+   </note>
+   <note id="Chorus-m102-v1-e2-n2">
+    <chord />
+    <pitch>
+     <step>F</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>1</staff>
+   </note>
+   <note id="Chorus-m102-v1-e3-n1">
+    <pitch>
+     <step>D</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>12</duration>
+    <tie type="start" />
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <tied type="start" placement="below" orientation="under" />
+    </notations>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">ho,</text>
+     <extend type="start" />
+    </lyric>
+   </note>
+   <note id="Chorus-m102-v1-e3-n2">
+    <chord />
+    <pitch>
+     <step>F</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>12</duration>
+    <tie type="start" />
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <tied type="start" placement="above" orientation="over" />
+    </notations>
+   </note>
+   <backup>
+    <duration>24</duration>
+   </backup>
+   <note id="Chorus-m102-v5-e1-n1">
+    <pitch>
+     <step>B</step>
+     <alter>-1</alter>
+     <octave>3</octave>
+    </pitch>
+    <duration>6</duration>
+    <voice>5</voice>
+    <type>eighth</type>
+    <accidental>flat</accidental>
+    <stem>down</stem>
+    <staff>2</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">Yeo</text>
+    </lyric>
+   </note>
+   <note id="Chorus-m102-v5-e2-n1">
+    <pitch>
+     <step>B</step>
+     <alter>-1</alter>
+     <octave>3</octave>
+    </pitch>
+    <duration>6</duration>
+    <voice>5</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>2</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">heave</text>
+    </lyric>
+   </note>
+   <note id="Chorus-m102-v5-e3-n1">
+    <pitch>
+     <step>B</step>
+     <alter>-1</alter>
+     <octave>3</octave>
+    </pitch>
+    <duration>12</duration>
+    <tie type="start" />
+    <voice>5</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>2</staff>
+    <notations>
+     <tied type="start" placement="above" orientation="over" />
+    </notations>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">ho,</text>
+     <extend type="start" />
+    </lyric>
+   </note>
+  </measure>
+  <measure number="103">
+   <note id="Chorus-m103-v1-e1-n1">
+    <pitch>
+     <step>D</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>18</duration>
+    <tie type="stop" />
+    <voice>1</voice>
+    <type>quarter</type>
+    <dot />
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <tied type="stop" />
+    </notations>
+    <lyric number="1">
+     <extend type="stop" />
+    </lyric>
+   </note>
+   <note id="Chorus-m103-v1-e1-n2">
+    <chord />
+    <pitch>
+     <step>F</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>18</duration>
+    <tie type="stop" />
+    <voice>1</voice>
+    <type>quarter</type>
+    <dot />
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <tied type="stop" />
+    </notations>
+   </note>
+   <note id="Chorus-m103-v1-e2-n1">
+    <pitch>
+     <step>D</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>3</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">And</text>
+    </lyric>
+   </note>
+   <note id="Chorus-m103-v1-e2-n2">
+    <chord />
+    <pitch>
+     <step>F</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>3</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <staff>1</staff>
+   </note>
+   <note id="Chorus-m103-v1-e3-n1">
+    <pitch>
+     <step>D</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>3</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">a</text>
+    </lyric>
+   </note>
+   <note id="Chorus-m103-v1-e3-n2">
+    <chord />
+    <pitch>
+     <step>F</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>3</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <staff>1</staff>
+   </note>
+   <backup>
+    <duration>24</duration>
+   </backup>
+   <note id="Chorus-m103-v5-e1-n1">
+    <pitch>
+     <step>B</step>
+     <alter>-1</alter>
+     <octave>3</octave>
+    </pitch>
+    <duration>18</duration>
+    <tie type="stop" />
+    <voice>5</voice>
+    <type>quarter</type>
+    <dot />
+    <accidental>flat</accidental>
+    <stem>down</stem>
+    <staff>2</staff>
+    <notations>
+     <tied type="stop" />
+    </notations>
+    <lyric number="1">
+     <extend type="stop" />
+    </lyric>
+   </note>
+   <note id="Chorus-m103-v5-e2-n1">
+    <pitch>
+     <step>B</step>
+     <alter>-1</alter>
+     <octave>3</octave>
+    </pitch>
+    <duration>3</duration>
+    <voice>5</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <staff>2</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">And</text>
+    </lyric>
+   </note>
+   <note id="Chorus-m103-v5-e3-n1">
+    <pitch>
+     <step>B</step>
+     <alter>-1</alter>
+     <octave>3</octave>
+    </pitch>
+    <duration>3</duration>
+    <voice>5</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <staff>2</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">a</text>
+    </lyric>
+   </note>
+  </measure>
+ </part>
+</score-partwise>

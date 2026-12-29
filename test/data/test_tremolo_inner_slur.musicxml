@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+ <part-list>
+  <score-part id="Piano">
+   <part-name print-object="no">Piano</part-name>
+   <score-instrument id="Piano-I1">
+    <instrument-name>Piano</instrument-name>
+   </score-instrument>
+   <midi-instrument id="Piano-I1">
+    <midi-channel>2</midi-channel>
+    <midi-program>1</midi-program>
+   </midi-instrument>
+  </score-part>
+ </part-list>
+ <part id="Piano">
+  <measure number="29">
+   <attributes>
+    <divisions>24</divisions>
+    <key>
+     <fifths>-2</fifths>
+    </key>
+    <time symbol="common">
+     <beats>4</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <staves>2</staves>
+    <part-symbol top-staff="1" bottom-staff="2">brace</part-symbol>
+    <clef number="1">
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+    <clef number="2">
+     <sign>F</sign>
+     <line>4</line>
+    </clef>
+   </attributes>
+   <direction placement="above">
+    <direction-type>
+     <octave-shift type="down" size="8" number="1" />
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <direction placement="below">
+    <direction-type>
+     <dynamics>
+      <ff />
+     </dynamics>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <note id="Piano-m29-v1-e1-n1">
+    <pitch>
+     <step>B</step>
+     <alter>-1</alter>
+     <octave>6</octave>
+    </pitch>
+    <duration>48</duration>
+    <voice>1</voice>
+    <type>whole</type>
+    <time-modification>
+     <actual-notes>2</actual-notes>
+     <normal-notes>1</normal-notes>
+    </time-modification>
+    <staff>1</staff>
+    <notations>
+     <slur type="start" number="2" placement="above" orientation="over" />
+     <ornaments>
+      <tremolo type="start">3</tremolo>
+     </ornaments>
+     <articulations>
+      <accent placement="above" />
+     </articulations>
+    </notations>
+   </note>
+   <note id="Piano-m29-v1-e1-n2">
+    <chord />
+    <pitch>
+     <step>D</step>
+     <octave>7</octave>
+    </pitch>
+    <duration>48</duration>
+    <voice>1</voice>
+    <type>whole</type>
+    <time-modification>
+     <actual-notes>2</actual-notes>
+     <normal-notes>1</normal-notes>
+    </time-modification>
+    <staff>1</staff>
+    <notations>
+     <slur type="start" number="1" placement="above" orientation="over" />
+    </notations>
+   </note>
+   <note id="Piano-m29-v1-e2-n1">
+    <pitch>
+     <step>D</step>
+     <octave>6</octave>
+    </pitch>
+    <duration>48</duration>
+    <voice>1</voice>
+    <type>whole</type>
+    <time-modification>
+     <actual-notes>2</actual-notes>
+     <normal-notes>1</normal-notes>
+    </time-modification>
+    <staff>1</staff>
+    <notations>
+     <slur type="stop" number="2" placement="above" orientation="over" />
+     <ornaments>
+      <tremolo type="stop">3</tremolo>
+     </ornaments>
+    </notations>
+   </note>
+   <note id="Piano-m29-v1-e2-n2">
+    <chord />
+    <pitch>
+     <step>F</step>
+     <octave>6</octave>
+    </pitch>
+    <duration>48</duration>
+    <voice>1</voice>
+    <type>whole</type>
+    <time-modification>
+     <actual-notes>2</actual-notes>
+     <normal-notes>1</normal-notes>
+    </time-modification>
+    <staff>1</staff>
+    <notations>
+     <slur type="stop" number="1" placement="above" orientation="over" />
+    </notations>
+   </note>
+   <direction placement="above">
+    <direction-type>
+     <octave-shift type="stop" size="8" number="1" />
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <backup>
+    <duration>96</duration>
+   </backup>
+   <note id="Piano-m29-v5-e1-n1">
+    <pitch>
+     <step>B</step>
+     <alter>-1</alter>
+     <octave>1</octave>
+    </pitch>
+    <duration>48</duration>
+    <voice>5</voice>
+    <type>whole</type>
+    <time-modification>
+     <actual-notes>2</actual-notes>
+     <normal-notes>1</normal-notes>
+    </time-modification>
+    <staff>2</staff>
+    <notations>
+     <slur type="start" number="3" placement="below" orientation="under" />
+     <ornaments>
+      <tremolo type="start">3</tremolo>
+     </ornaments>
+    </notations>
+   </note>
+   <note id="Piano-m29-v5-e2-n1">
+    <pitch>
+     <step>B</step>
+     <alter>-1</alter>
+     <octave>2</octave>
+    </pitch>
+    <duration>48</duration>
+    <voice>5</voice>
+    <type>whole</type>
+    <time-modification>
+     <actual-notes>2</actual-notes>
+     <normal-notes>1</normal-notes>
+    </time-modification>
+    <staff>2</staff>
+    <notations>
+     <slur type="stop" number="3" placement="below" orientation="under" />
+     <ornaments>
+      <tremolo type="stop">3</tremolo>
+     </ornaments>
+    </notations>
+   </note>
+  </measure>
+ </part>
+</score-partwise>

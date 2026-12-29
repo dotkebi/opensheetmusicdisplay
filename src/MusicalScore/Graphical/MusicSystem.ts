@@ -509,7 +509,7 @@ export abstract class MusicSystem extends GraphicalObject {
                     // a later system with one staff shows no abbreviation by default (the first system shows the name
                     //   there, or the abbreviation if the name leaves its measures too little room)
                     || (!isFirstSystem && this.staffLines.length === 1 && !this.rules.RenderPartAbbreviationsForSingleStaff);
-                if (noAbbreviations && !labelled.some(line => this.showsNameAtFirstStaff(line.ParentStaff.ParentInstrument))) {
+                if (noAbbreviations && this.groupLabels.size === 0 && !labelled.some(line => this.showsNameAtFirstStaff(line.ParentStaff.ParentInstrument))) {
                     this.updateMusicSystemStaffLineXPosition(0); // e.g. after part names that left too little room
                     return;
                 }
@@ -639,10 +639,16 @@ export abstract class MusicSystem extends GraphicalObject {
             if (group instanceof Instrument) {
                 continue;
             }
-            const text: string = useNames ? group.Name : group.Abbreviation;
-            const print: boolean = useNames ? group.PrintName && this.rules.RenderPartNames
+            let text: string = useNames ? group.Name : group.Abbreviation;
+            let print: boolean = useNames ? group.PrintName && this.rules.RenderPartNames
                 : group.PrintAbbreviation && this.rules.RenderPartNames && this.rules.RenderPartAbbreviations
                     && (this.staffLines.length !== 1 || this.rules.RenderPartAbbreviationsForSingleStaff);
+            let isName: boolean = useNames;
+            if (!useNames && !(print && text?.trim()) && this.groupIsShownFirst(group)) {
+                text = group.Name;
+                print = group.PrintName && this.rules.RenderPartNames;
+                isName = true;
+            }
             if (print && text?.trim() && this.staffLinesForGroup(group, labelled).length > 0) {
                 const groupLabel: Label = new Label(text);
                 if (namesOnTwoLines) {
@@ -651,7 +657,7 @@ export abstract class MusicSystem extends GraphicalObject {
                 const label: GraphicalLabel = new GraphicalLabel(
                     groupLabel, textHeight, TextAlignmentEnum.LeftCenter, this.rules, this.boundingBox
                 );
-                label.SVGClass = useNames ? "osmd-part-group-name" : "osmd-part-group-abbreviation";
+                label.SVGClass = isName ? "osmd-part-group-name" : "osmd-part-group-abbreviation";
                 label.setLabelPositionAndShapeBorders();
                 this.groupLabels.set(group, label);
                 if (!byDepth[depth]) {
@@ -661,6 +667,13 @@ export abstract class MusicSystem extends GraphicalObject {
             }
             this.createGroupLabels(group.InstrumentalGroups, depth + 1, useNames, namesOnTwoLines, textHeight, byDepth, labelled);
         }
+    }
+
+    /** Whether no part of the group was shown before this system: a group without an abbreviation shows its name there, as a
+     *  part does (PartsShownFirst; J. Strauss II, Mein Herr Marquis m53, where the chorus comes in). Same as osmd-dart. */
+    private groupIsShownFirst(group: InstrumentalGroup): boolean {
+        const shown: StaffLine[] = this.staffLinesForGroup(group).filter(line => !line.hiddenInSystem);
+        return shown.length > 0 && shown.every(line => this.PartsShownFirst.has(line.ParentStaff.ParentInstrument));
     }
 
     private instrumentBelongsToGroup(instrument: Instrument, group: InstrumentalGroup): boolean {

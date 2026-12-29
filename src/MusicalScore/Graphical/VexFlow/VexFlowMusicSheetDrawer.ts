@@ -84,6 +84,9 @@ export interface ICrossStaffTremoloBlock {
     totalStrokesHeight: number;
 }
 
+/** A slur between notes inside the two chords of a tremolo (VexFlowMusicSheetDrawer.tremoloInnerSlurs()), in units. */
+interface ITremoloInnerSlur { startY: number, stopY: number, above: boolean }
+
 /** The strokes of a tremolo between two notes: the line on which they are centered and their total height, in units
  *  (see VexFlowMusicSheetDrawer.tremoloStrokesBetweenNotes()). */
 export interface ITremoloStrokes {
@@ -1534,6 +1537,8 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
         let heights: (part: number) => [number, number];
         // the ink of the second chord's accidentals, for strokes between stems:
         const accidentals: { left: number, top: number, bottom: number }[] = [];
+        // the slurs between notes inside the two chords, for strokes between noteheads:
+        let innerSlurs: ITremoloInnerSlur[] = [];
         const startNoteHasStem: boolean = (vfStartNote as any).hasStem?.() && !!vfStartNote.getStem();
         const stopNoteHasStem: boolean = (vfStopNote as any).hasStem?.() && !!vfStopNote.getStem();
         if (startNoteHasStem && stopNoteHasStem && vfStartNote.getStemDirection() === vfStopNote.getStemDirection()) {
@@ -1577,6 +1582,7 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
             const stopNoteheadBounds: {y_top: number, y_bottom: number} = (vfStopNote as any).getNoteHeadBounds();
             const startAnchorY: number = startFrame.y((startNoteheadBounds.y_top + startNoteheadBounds.y_bottom) / 2);
             const stopAnchorY: number = stopFrame.y((stopNoteheadBounds.y_top + stopNoteheadBounds.y_bottom) / 2);
+            innerSlurs = VexFlowMusicSheetDrawer.tremoloInnerSlurs(tremolo, rules, startFrame, stopFrame);
             heights = (part: number): [number, number] => {
                 const middle: number = (startAnchorY + stopAnchorY) / 2;
                 const slant: number = part * Math.min(rules.TremoloBetweenNotesMaxSlant,
@@ -1628,8 +1634,54 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
         const startX: number = xCenter - strokeLength / 2;
         const stopX: number = xCenter + strokeLength / 2;
 
-        const [startY, stopY]: [number, number] = heights(availableSpace > 0 ? strokeLength / availableSpace : 1);
+        let [startY, stopY]: [number, number] = heights(availableSpace > 0 ? strokeLength / availableSpace : 1);
+        for (const slur of innerSlurs) {
+            // (y in the direction the slur curves away from)
+            const down: number = slur.above ? 1 : -1;
+            const slurY: (x: number) => number = x => slur.startY + (slur.stopY - slur.startY) * (x - leftX) / availableSpace;
+            const edge: number = totalStrokesHeight / 2 + VexFlowMusicSheetDrawer.TremoloInnerSlurGap;
+            const move: number = Math.max(0, (slurY(startX) - startY) * down + edge, (slurY(stopX) - stopY) * down + edge) * down;
+            startY += move;
+            stopY += move;
+        }
         return {startX, stopX, startY, stopY, totalStrokesHeight};
+    }
+
+    /** The least room between a slur inside the chords of a tremolo and its strokes, in staff spaces (tremoloInnerSlurs()). */
+    public static readonly TremoloInnerSlurGap: number = 0.3;
+
+    /**
+     * The slurs from a note of a tremolo's first chord to one of its second that don't leave from the chords' outer notes on
+     * their side, with the y of their notes: two slurs one inside the other over a tremolo of thirds. The strokes, centred
+     * between the chords, lay on the inner slur; they go to its other side, as printed (Herbert, Ah! Sweet Mystery of Life,
+     * piano m29: D7 to F6 and B flat 6 to D6, the strokes under both slurs). Same as osmd-dart (_tremoloInnerSlurs()).
+     */
+    private static tremoloInnerSlurs(tremolo: TremoloBetweenNotes, rules: EngravingRules,
+                                     startFrame: ITremoloNoteFrame, stopFrame: ITremoloNoteFrame): ITremoloInnerSlur[] {
+        const result: ITremoloInnerSlur[] = [];
+        const stopNotes: Note[] = tremolo.stopNote.ParentVoiceEntry.Notes;
+        // the y of a chord's note, and whether another of its notes is on the side of the slur
+        const place: (note: Note, frame: ITremoloNoteFrame, above: boolean) => { y: number, inner: boolean } = (note, frame, above) => {
+            const vfnote: [VF.StemmableNote, number] = (rules.GNote(note) as VexFlowGraphicalNote)?.vfnote;
+            const ys: number[] = vfnote?.[0].getYs();
+            const y: number = ys?.[vfnote[1]];
+            return y === undefined ? undefined : { y: frame.y(y), inner: ys.some(other => above ? other < y : other > y) };
+        };
+        for (const note of tremolo.startNote.ParentVoiceEntry.Notes) {
+            for (const slur of note.NoteSlurs) {
+                if (slur.StartNote !== note || !stopNotes.includes(slur.EndNote) ||
+                    slur.PlacementXml !== PlacementEnum.Above && slur.PlacementXml !== PlacementEnum.Below) {
+                    continue;
+                }
+                const above: boolean = slur.PlacementXml === PlacementEnum.Above;
+                const start: { y: number, inner: boolean } = place(note, startFrame, above);
+                const stop: { y: number, inner: boolean } = place(slur.EndNote, stopFrame, above);
+                if (start?.inner && stop?.inner) {
+                    result.push({ startY: start.y, stopY: stop.y, above });
+                }
+            }
+        }
+        return result;
     }
 
     /**

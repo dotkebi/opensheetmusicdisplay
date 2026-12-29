@@ -82,12 +82,16 @@ describe("Short tie over note heads", () => {
         expect(tie.drawnEnd, "a tie below ends before its last note's down stem").to.be.closeTo(tie.lastHeadBegin, 1e-6);
     });
 
-    it("(d) ties with room keep Vexflow's ends", async () => {
+    it("(d) ties with room keep Vexflow's ends, but for an accidental there", async () => {
         for (const measureIndex of [0, 1, 2]) {
             const tie: TieGeometry = await tieOf(1000, measureIndex);
             expect(tie.lastX - tie.accidentalSpace - tie.firstX, `m${measureIndex + 1}`).to.be.at.least(10);
             expect(tie.drawnStart).to.equal(tie.firstX);
-            expect(tie.drawnEnd).to.equal(tie.lastX);
+            if (tie.accidentalSpace > 0) { // (m3: before the chord's sharp, VocalScorePrintedMarks_Test.ts)
+                expect(tie.drawnEnd).to.be.within(tie.firstX + 10, tie.lastHeadBegin - tie.accidentalSpace);
+            } else {
+                expect(tie.drawnEnd).to.equal(tie.lastX);
+            }
         }
     });
 });
