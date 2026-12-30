@@ -23,6 +23,9 @@ export class AbstractExpression {
     public DashesLineType: string;
     public DashesStartHook: string;
     public DashesEndHook: string;
+    /** How much higher a <bracket> line's stop is than its start, in units (negative: lower), by the relative-y of both: the line is
+     *  drawn sloped (Popper, Elfentanz Op.39, cello m111-112: relative-y -15 to -9). Undefined: level. Same as osmd-dart. */
+    public DashesRise: number;
     /** A <bracket> without a word at its start (an editorial bracket over notes): only its line and hooks are drawn,
      *  from the time of the expression, which has no text (see ExpressionReader.addWordlessBracketExpression()). */
     public DashesWithoutText: boolean;

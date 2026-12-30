@@ -921,11 +921,92 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
                 }
             }
             (beam as any).postFormatted = false;
+            beam.lowering = 0;
             try {
                 beam.postFormat();
+                this.lowerBeamUnderText(beam);
             } catch (ex) {
                 log.warn("VexFlowMusicSheetDrawer.prepareCrossStaffBeams", ex);
             }
+        }
+    }
+
+    /** How far (units) a cross-staff beam goes down for a text over it at most. */
+    private static readonly beamLoweringMax: number = 2.5;
+
+    /** Words under the upper staff over a cross-staff beam, with no room between that staff's notes and the beam: the beam goes
+     *  down for them, as printed (Arends, Concertino op. 7, piano m268: "dim. rit." under the G4's stem, over the beam from the
+     *  left hand's D4 up to the E4; in the app it lay on the beam and its stems). Words that have the room are only moved
+     *  (crossStaffOffsetOf()). Not where the beam would come nearer than CrossStaffBeam.MinClearStem to a notehead. Same as osmd-dart. */
+    private lowerBeamUnderText(beam: CrossStaffBeam): void {
+        const anchors: number[] = this.rules.CrossStaffTextClearance ? beam.anchorStemsDown.map(x => x / unitInPixels) : [];
+        const lines: StaffLine[] = (beam.participants as VexFlowMeasure[]).map(measure => measure.ParentStaffLine).filter(line => !!line);
+        if (anchors.length === 0 || lines.length === 0) {
+            return;
+        }
+        const staffLine: StaffLine = lines.reduce((a, b) => b.PositionAndShape.AbsolutePosition.y < a.PositionAndShape.AbsolutePosition.y ? b : a);
+        const origin: PointF2D = staffLine.PositionAndShape.AbsolutePosition;
+        const bottomLine: number[] = staffLine.NotesBottomLine;
+        if (!bottomLine) {
+            return;
+        }
+        const gap: number = CrossStaffExpressionClearance.Clearance + 0.05;
+        const stems: number[] = ((beam as any).notes as VF.StemmableNote[]).map(note => note.getStemX() / unitInPixels);
+        const topEdge: (from: number, to: number) => number = (from, to) =>
+            Math.min(...[Math.max(from, stems[0]), Math.min(to, stems[stems.length - 1])]
+                .map(x => (beam.topEdgeAt(x * unitInPixels) ?? Number.POSITIVE_INFINITY) / unitInPixels));
+        let need: number = 0;
+        const missing: (box: ClearanceBox) => number = box => {
+            // the highest the text can go: under the notes, as far as it is moved
+            let top: number = box.top - CrossStaffExpressionClearance.MaxMove;
+            for (let x: number = box.left - CrossStaffExpressionClearance.NoteGap; x <= box.right + CrossStaffExpressionClearance.NoteGap;
+                x += 1 / this.rules.SamplingUnit) {
+                const i: number = Math.floor((x - origin.x) * this.rules.SamplingUnit);
+                const at: number = origin.x + (i + 0.5) / this.rules.SamplingUnit;
+                if (i >= 0 && i < bottomLine.length && !stems.some(stem => Math.abs(at - stem) <= CrossStaffExpressionClearance.StemReach)) {
+                    top = Math.max(top, origin.y + bottomLine[i] + CrossStaffExpressionClearance.Clearance);
+                }
+            }
+            // (and CrossStaffExpressionClearance.Step, by which it is moved, and the one more it is moved off a beam)
+            return top + box.bottom - box.top + gap + 2 * CrossStaffExpressionClearance.Step - topEdge(box.left - gap, box.right + gap);
+        };
+        const boxes: ClearanceBox[] = [];
+        for (const expression of staffLine.AbstractExpressions) {
+            if (expression instanceof GraphicalInstantaneousDynamicExpression) {
+                continue;
+            }
+            const label: GraphicalLabel | undefined = VexFlowMusicSheetDrawer.clearableLabelOf(expression);
+            if (!label?.Label?.text?.trim()) {
+                continue;
+            }
+            const box: ClearanceBox = VexFlowMusicSheetDrawer.boxOf(label.PositionAndShape);
+            if (box.top < origin.y + staffLine.StaffHeight || box.right <= stems[0] || box.left >= stems[stems.length - 1] ||
+                anchors.some(x => x > box.left - gap && x < box.right + gap)) {
+                continue;
+            }
+            // (it lies on the beam or under it where it was placed; one over the beam stays, and so does the beam)
+            if (box.bottom + gap > topEdge(box.left, box.right)) {
+                boxes.push(box);
+                need = Math.max(need, missing(box));
+            }
+        }
+        if (need <= 0 || need > VexFlowMusicSheetDrawer.beamLoweringMax) {
+            return;
+        }
+        const format: (lowering: number) => void = lowering => {
+            beam.lowering = lowering * unitInPixels;
+            (beam as any).postFormatted = false;
+            beam.postFormat();
+        };
+        // (the beam's slope may change: once more by what is left)
+        format(need);
+        let left: number = Math.max(...boxes.map(missing));
+        if (left > 0.01 && need + left <= VexFlowMusicSheetDrawer.beamLoweringMax) {
+            format(need + left);
+            left = Math.max(...boxes.map(missing));
+        }
+        if (left > 0.01) {
+            format(0);
         }
     }
 
@@ -1627,7 +1708,7 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
                 }
             }
             if (edge - leftX >= 1.5) {
-                accidentalLimit = edge - 0.22;
+                accidentalLimit = edge - 0.35; // (0.22 was a pixel in the app: the strokes and the flat's stem ran together)
             }
         }
         // Shorten symmetrically before moving a minimum-length stroke off centre.

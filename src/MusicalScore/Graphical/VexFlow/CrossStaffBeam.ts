@@ -42,6 +42,9 @@ export class CrossStaffBeam extends VF.Beam {
     private readonly staffIndices: number[];
     private mixed: boolean = false;
     private firstBeamY: number = 0;
+    /** How much longer (px) the anchors' stems down are than their default: the beam goes down for a text between the upper staff's
+     *  notes and it (VexFlowMusicSheetDrawer.lowerBeamUnderText()). Set before every format. */
+    public lowering: number = 0;
     /** The notes the beam is placed from (see placeMixed()). */
     private readonly anchors: Set<VF.StemmableNote> = new Set<VF.StemmableNote>();
 
@@ -246,7 +249,7 @@ export class CrossStaffBeam extends VF.Beam {
                     //   against the beam) is at its default length from the notehead
                     const up: boolean = note.getStemDirection() === VF.Stem.UP;
                     const tipOffset: number = note.getStemDirection() === direction ? 0 : direction * this.stackHeight(note);
-                    const length: number = CrossStaffBeam.defaultStemLength(note);
+                    const length: number = CrossStaffBeam.defaultStemLength(note) + (up ? 0 : this.lowering);
                     const line: number = head + (up ? -length : length) - tipOffset - slope * dx;
                     // the shortest anchor stem has its default length
                     target = up ? Math.min(target, line) : Math.max(target, line);
@@ -257,7 +260,8 @@ export class CrossStaffBeam extends VF.Beam {
             for (const note of anchors) {
                 const tipOffset: number = note.getStemDirection() === direction ? 0 : direction * this.stackHeight(note);
                 const tip: number = offset + slope * (note.getStemX() - x0) + tipOffset;
-                extension += Math.abs(Math.abs(tip - CrossStaffBeam.headY(note)) - CrossStaffBeam.defaultStemLength(note));
+                extension += Math.abs(Math.abs(tip - CrossStaffBeam.headY(note)) - CrossStaffBeam.defaultStemLength(note) -
+                    (note.getStemDirection() === VF.Stem.UP ? 0 : this.lowering));
             }
             const shortage: number = Math.max(0, lower - upper);
             const cost: number = slopeCost * Math.abs(idealSlope - slope) + extension + 10 * shortage;
@@ -270,6 +274,22 @@ export class CrossStaffBeam extends VF.Beam {
         (this as any).slope = bestSlope;
         (this as any).y_shift = 0;
         this.firstBeamY = bestOffset;
+    }
+
+    /** The top edge (px) of the beam lines at x, undefined left and right of the beam and for a beam not between the staves. */
+    public topEdgeAt(x: number): number | undefined {
+        const notes: VF.StemmableNote[] = this.beamNotes;
+        const x0: number = notes[0].getStemX();
+        if (!this.mixed || x < x0 - 0.01 || x > notes[notes.length - 1].getStemX() + 0.01) {
+            return undefined;
+        }
+        const lines: number = Math.max(...notes.map(note => this.stackHeight(note)));
+        return this.firstBeamY + (this as any).slope * (x - x0) - (this.stemDirection === VF.Stem.UP ? 0 : lines);
+    }
+
+    /** The x (px) of the stems from the upper staff down to the beam, which it is placed from; none where it is placed otherwise. */
+    public get anchorStemsDown(): number[] {
+        return Array.from(this.anchors).filter(note => note.getStemDirection() === VF.Stem.DOWN).map(note => note.getStemX());
     }
 
     /** Every stem to the beam: stems in the beam's direction end at the primary line, the others cross their own beam

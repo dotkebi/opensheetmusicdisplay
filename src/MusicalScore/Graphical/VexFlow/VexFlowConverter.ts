@@ -1942,6 +1942,9 @@ export class VexFlowConverter {
         };
     }
 
+    /** A longer stem (staff spaces) of another voice is one on to the other staff, see otherVoicesArticulationShift(). As osmd-dart. */
+    private static readonly LongestStemBesideArticulation: number = 6;
+
     /** The y shift (px) that puts the articulation beyond the other voices' notes on its side, see keepArticulationClearOfOtherVoices(). */
     private static otherVoicesArticulationShift(art: any, ownEntry: GraphicalVoiceEntry, staffEntry: GraphicalStaffEntry,
                                                 baseShift: number): number {
@@ -1986,8 +1989,15 @@ export class VexFlowConverter {
             let bottom: number = Math.max(...ys) + space / 2;
             if (other.hasStem?.()) {
                 const stemExtents: any = other.getStemExtents();
-                top = Math.min(top, stemExtents.topY, stemExtents.baseY);
-                bottom = Math.max(bottom, stemExtents.topY, stemExtents.baseY);
+                // A stem on to a chord of the other staff is no end to go beyond: over it the accent stood among that chord's heads
+                //   (Arends, Concertino op. 7, Piano m11 and m12). It goes beyond the heads of its own staff, beside the stem.
+                const longest: number = VexFlowConverter.LongestStemBesideArticulation * space;
+                if (Math.min(...ys) - Math.min(stemExtents.topY, stemExtents.baseY) <= longest) {
+                    top = Math.min(top, stemExtents.topY, stemExtents.baseY);
+                }
+                if (Math.max(stemExtents.topY, stemExtents.baseY) - Math.max(...ys) <= longest) {
+                    bottom = Math.max(bottom, stemExtents.topY, stemExtents.baseY);
+                }
             }
             // the articulation (about a space high, drawn above/below its y) doesn't reach this voice: nothing to avoid
             if (above ? bottom <= natural - space || top >= natural : top >= natural + space || bottom <= natural) {

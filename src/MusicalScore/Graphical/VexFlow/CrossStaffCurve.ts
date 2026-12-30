@@ -542,7 +542,11 @@ export class CrossStaffCurve {
                                                     this.voiceNotesBetween(geometry, startLine), below, false,
                                                     this.voiceNotesBetween(geometry, otherLine), true, false,
                                                     curve => this.passesClear(geometry, curve, [startLine, otherLine]));
-            if (facingEnd && !facingEnd.blocked) {
+            // (not one that rises past the end note's far side and comes back down to it: over the upper voice's quarters G5 G5 and
+            //   between two stems to the foot of the last sixteenth G4, where the print goes under them and over it, Arends,
+            //   Viola Concertino Op.7, piano m326)
+            if (facingEnd && !facingEnd.blocked && !CrossStaffCurve.sampleOf(facingEnd.segments, 32).some(p =>
+                below ? p.y > headBottom(end) : p.y < headTop(end))) {
                 best = facingEnd;
             }
         }
@@ -563,6 +567,7 @@ export class CrossStaffCurve {
         this.placement = below ? PlacementEnum.Below : PlacementEnum.Above;
         gSlur.placement = this.placement;
         this.segments = best.segments;
+        this.besideGraceHead(start, end, best, below);
         if (gSlur.toSystemEnd) {
             this.extendTo(geometry.origin(this.endLine).x + this.endLine.PositionAndShape.Size.width);
         }
@@ -577,6 +582,22 @@ export class CrossStaffCurve {
         gSlur.bezierEndControlPt = this.segments[this.segments.length - 1][2];
         gSlur.bezierEndPt = this.segments[this.segments.length - 1][3];
         return true;
+    }
+
+    /** A steep slur from a grace note to the note over (under) it on the other staff, placed on the grace note's far side, started
+     *  under (over) its head and ran up through it: it starts beside the head, on the side it bows to, as printed (Arends,
+     *  Concertino op. 7, piano m59, m255, m360: from left of the left hand's grace G3 up to the right hand's A4). As in osmd-dart. */
+    private besideGraceHead(start: CrossStaffCurveNote, end: CrossStaffCurveNote, fit: SlurFit, below: boolean): void {
+        const first: Segment = this.segments[0];
+        const farSide: boolean = below ? end.headY < start.headY : end.headY > start.headY;
+        if (!this.startNote.sourceNote.ParentVoiceEntry?.IsGrace || fit.startAtStem || !farSide || !CrossStaffCurve.isSteep(start, end)) {
+            return;
+        }
+        const last: Segment = this.segments[this.segments.length - 1];
+        const toLeft: boolean = CrossStaffCurve.normal(first[0], last[3], below).x < 0;
+        const dx: number = (toLeft ? start.headLeft - 0.2 : start.headRight + 0.2) - first[0].x;
+        const dy: number = start.headY - first[0].y;
+        this.segments[0] = [new PointF2D(first[0].x + dx, first[0].y + dy), new PointF2D(first[1].x + dx, first[1].y + dy), first[2], first[3]];
     }
 
     /** Stretches the curve's last segment to end at x instead of its end left of it. */

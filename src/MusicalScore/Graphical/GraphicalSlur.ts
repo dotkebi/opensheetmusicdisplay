@@ -3087,6 +3087,17 @@ export class GraphicalSlur extends GraphicalCurve {
                 if (ink.above === above && !(ink.bracketed && otherVfnote && ink.tuplet.getNotes().includes(otherVfnote)) &&
                     ink.left <= headX && headX <= ink.right &&
                     ink.tuplet.getNotes().includes(vfnote)) {
+                    if (ink.arc) {
+                        // past the arc of a curved bracket where the slur starts and over its way, not past its box: the slur
+                        //   started over the arc's top, beside its low end, fell steeply through the box's corner, and the
+                        //   arc went over the slur (Goens, Scherzo Op. 12 No. 2, cello m85, m129; the print has the arc under
+                        //   the slur, close to the notes)
+                        const way: { x: number, y: number }[] = ink.arc.filter(point => isStart ? point.x >= headX : point.x <= headX);
+                        const at: { x: number, y: number } = isStart ? way[0] : way[way.length - 1];
+                        distance = Math.max(distance, at.y * outward);
+                        this.articulationCorners.push(...way.map(point => new PointF2D(point.x, point.y)));
+                        continue;
+                    }
                     distance = Math.max(distance, above ? -ink.top : ink.bottom);
                     if (ink.bracketed) {
                         // and past the bracket's end on the slur's way: a slur falling steeply from the second note of a bracketed
@@ -3097,8 +3108,23 @@ export class GraphicalSlur extends GraphicalCurve {
                 }
             }
         }
+        // (fork: beside the end of the arc of a curved bracket the slur comes over: not more than a space nearer to the note than
+        //   that end, as printed. Down at the notehead the slur fell steeply along the arc's end and through it)
+        const parent: VexFlowMeasure = note.parentVoiceEntry.parentStaffEntry.parentMeasure as VexFlowMeasure;
+        for (const ink of otherVfnote ? parent.TupletNumberInk ?? [] : []) {
+            const notes: any[] = ink.arc && ink.above === above ? ink.tuplet.getNotes() : [];
+            if (notes.includes(otherVfnote) && !notes.includes(vfnote)) {
+                const end: { x: number, y: number } = isStart ? ink.arc[0] : ink.arc[ink.arc.length - 1];
+                if (Math.abs(end.x - headX) < GraphicalSlur.besideArcReach) {
+                    distance = Math.max(distance, end.y * outward - 1);
+                }
+            }
+        }
         return distance * outward;
     }
+
+    /** How near (units) the end of a curved bracket's arc is to a slur's end note to raise the slur's end, see getYPastArticulations(). */
+    private static readonly besideArcReach: number = 2;
 
     /**
      * Adds the labels stacked on the articulations left outside the slur at its start or end note to labelsOutside, to move along

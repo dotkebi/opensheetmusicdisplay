@@ -1472,11 +1472,18 @@ export class MusicSystemBuilder {
         const currentSystem: MusicSystem = this.currentSystemParams.currentSystem;
         const systemEndX: number = currentSystem.StaffLines[0].PositionAndShape.Size.width;
         // Keep a single unbreakable cadenza at its natural width on a scrolling page.
-        if (systemEndX > 0 && systemVarWidth > 3 * systemEndX && currentSystem.StaffLines[0].Measures.length === 1 &&
-            (!this.rules.PageFormat || this.rules.PageFormat.IsUndefined)) {
+        const isSingleOnScrollingPage: boolean = systemEndX > 0 && currentSystem.StaffLines[0].Measures.length === 1 &&
+            (!this.rules.PageFormat || this.rules.PageFormat.IsUndefined);
+        if (isSingleOnScrollingPage && systemVarWidth > 3 * systemEndX) {
             return 1;
         }
         const scalingFactor: number = (systemEndX - this.systemEndOverhang - systemFixWidth) / systemVarWidth;
+        if (isSingleOnScrollingPage && scalingFactor > 0) {
+            // Nor is a shorter one narrowed below the room its notes take: the last ones went on past its barline and were cut off
+            //   at the edge of the page (Arends, Viola Concertino Op. 7, cadenza m108). Same as osmd-dart.
+            const notesWidth: number = Math.max(...currentSystem.StaffLines.map(line => line.Measures[0].notesWidth));
+            return Math.max(scalingFactor, Math.min(1, notesWidth / systemVarWidth));
+        }
         return scalingFactor;
     }
 

@@ -4708,7 +4708,9 @@ export class VexFlowMeasure extends GraphicalMeasure {
                         if (this.rules.FingeringPosition === PlacementEnum.Left ||
                             this.rules.FingeringPosition === PlacementEnum.Right) {
                                 this.createFingerings(voiceEntry);
-                        } // else created in MusicSheetCalculator.calculateFingerings() as Labels
+                        } else { // the others are created in MusicSheetCalculator.calculateFingerings() as Labels
+                            this.createFingeringsBesideHeads(voiceEntry);
+                        }
                     }
                     if (voiceEntry.parentVoiceEntry && this.rules.RenderStringNumbersClassical) {
                         this.createStringNumber(voiceEntry);
@@ -5185,6 +5187,34 @@ export class VexFlowMeasure extends GraphicalMeasure {
         }
     }
 
+    /** Creates the fingerings the XML moves to the side of their note heads (TechnicalInstruction.SideOfHead), each at the height of
+     *  its head, in the size of the other fingerings. Same as osmd-dart. */
+    protected createFingeringsBesideHeads(voiceEntry: GraphicalVoiceEntry): void {
+        voiceEntry.notes.forEach((note: GraphicalNote, index: number) => {
+            for (const fingering of voiceEntry.parentVoiceEntry.TechnicalInstructions) {
+                const side: PlacementEnum = fingering.SideOfHead;
+                if (fingering.type !== TechnicalInstructionType.Fingering || fingering.sourceNote !== note.sourceNote || !side) {
+                    continue;
+                }
+                const fretFinger: VF.FretHandFinger = new VF.FretHandFinger(fingering.DisplayValue);
+                const font: any = (fretFinger as any).font;
+                VexFlowConverter.setVexFlowTextFontFamily(font, this.rules);
+                font.size = this.rules.FingeringTextSize * unitInPixels * 0.75; // (in pt)
+                font.weight = "normal";
+                (fretFinger as any).width = this.rules.FingeringTextSize * unitInPixels * 0.5 * fingering.DisplayValue.length;
+                const gap: number = VexFlowMeasure.FingeringBesideHeadGap * unitInPixels;
+                const left: boolean = side === PlacementEnum.Left;
+                fretFinger.setPosition((left ? VF.StaveModifier.Position.LEFT : VF.StaveModifier.Position.RIGHT) as any);
+                fretFinger.setOffsetX(left ? -gap : gap);
+                // Vexflow made a mess with the addModifier signature that changes through each class so we just cast to any :(
+                (voiceEntry as VexFlowVoiceEntry).vfStaveNote.addModifier((index as any), (fretFinger as any));
+            }
+        });
+    }
+
+    /** Between a note head and the fingering beside it, in units. */
+    private static readonly FingeringBesideHeadGap: number = 0.35;
+
     protected createStringNumber(voiceEntry: GraphicalVoiceEntry): void {
         const vexFlowVoiceEntry: VexFlowVoiceEntry = voiceEntry as VexFlowVoiceEntry;
         voiceEntry.notes.forEach((note, stringIndex) => {
@@ -5303,10 +5333,13 @@ export class VexFlowMeasure extends GraphicalMeasure {
     /**
      * Where the tuplet numbers drawn are, as VF.Tuplet.draw() puts them, in units relative to the staff line (x) and its
      * top line (y), like [[OrnamentInk]]; above for those over their notes. A bracketed tuplet's ink covers its bracket
-     * too. Read after the measure's notes are formatted and their stems built (its first draw).
+     * too; arc: the outer edge of a curved one, from its left end to its right one, which its box is far off at the ends.
+     * Read after the measure's notes are formatted and their stems built (its first draw).
      */
-    public get TupletNumberInk(): { tuplet: any, above: boolean, bracketed: boolean, left: number, right: number, top: number, bottom: number }[] {
-        const inks: { tuplet: any, above: boolean, bracketed: boolean, left: number, right: number, top: number, bottom: number }[] = [];
+    public get TupletNumberInk(): { tuplet: any; above: boolean; bracketed: boolean; left: number; right: number; top: number; bottom: number;
+                                    arc?: { x: number, y: number }[]; }[] {
+        const inks: { tuplet: any; above: boolean; bracketed: boolean; left: number; right: number; top: number; bottom: number;
+                      arc?: { x: number, y: number }[]; }[] = [];
         if (this.isTabMeasure && !this.rules.TupletNumbersInTabs) {
             return inks;
         }
@@ -5329,11 +5362,28 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     inks.push({
                         tuplet: vftuplet, above: vftuplet.location === VF.Tuplet.LOCATION_TOP, bracketed: !!vftuplet.bracketed,
                         left: x + ink.left, right: x + ink.right, top: ink.top, bottom: ink.bottom,
+                        arc: vftuplet.bracketed && vftuplet.curved ? VexFlowMeasure.curvedBracketArc(
+                            x + ink.left, x + ink.right, vftuplet.location === VF.Tuplet.LOCATION_TOP ? ink.top : ink.bottom,
+                            vftuplet.location) : undefined,
                     });
                 }
             }
         }
         return inks;
+    }
+
+    /** The outer edge of the arc of a curved tuplet bracket (VexFlowPatch tuplet.js drawCurvedBracket()) from left to right,
+     *  its outermost height at apex, over (location 1) or under (-1) the notes. As in osmd-dart. */
+    public static curvedBracketArc(left: number, right: number, apex: number, location: number): { x: number, y: number }[] {
+        const height: number = (VF.Tuplet as any).CURVE_HEIGHT;
+        const points: { x: number, y: number }[] = [];
+        for (let i: number = 0; i <= 12; i++) {
+            const t: number = i / 12;
+            // (a cubic, its control points at a quarter and three quarters of its width)
+            const along: number = 0.75 * t * (1 - t) * (1 - t) + 2.25 * t * t * (1 - t) + t * t * t;
+            points.push({ x: left + (right - left) * along, y: apex + location * height * (0.75 - 3 * t * (1 - t)) });
+        }
+        return points;
     }
 
     /**
@@ -5597,7 +5647,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
      * over it when they go under the staff (Leo, Dal tuo soglio luminoso, piano m78 and m81, Ricordi: the 3 0.2 under the
      * staff, 0.5 under the noteheads on ledger lines; Schumann, Myrthen 25 m38, Breitkopf: 0.5 under the noteheads) — its ink
      * TupletNumberStaffClearance outside the staff's last (first) line and TupletNumberHeadClearance from the noteheads of all
-     * voices over (under) it, the accidentals there, and a stem of another voice pointing to it; by the noteheads inside the staff if
+     * voices over (under) it, the accidentals and a clef there, and a stem of another voice pointing to it; by the noteheads inside the staff if
      * [[tupletIsUnderRest]]. Measured on the number's ink, so that Vexflow 1.2.93 and VexFlow 5 (osmd-dart), whose glyphs stand
      * differently on their y, put it at the same place. 0 (Vexflow's place) for a bracketed tuplet, a number on the stems' side,
      * a tuplet with a rest, a nested one, notes on another staff, a rest, grace notes, a tied note, or a modifier (staccato, accent, fingering, ...)
@@ -5685,6 +5735,25 @@ export class VexFlowMeasure extends GraphicalMeasure {
                                 reach(edge);
                                 accidentalLimit = below ? Math.max(accidentalLimit, edge + VexFlowMeasure.TupletNumberHeadClearance)
                                     : Math.min(accidentalLimit, edge - VexFlowMeasure.TupletNumberHeadClearance);
+                            }
+                        } else if (modifier.getCategory() === "notesubgroup") {
+                            // a clef within the tuplet, at its middle: the number went through the G clef's tail (Arends,
+                            //   Concertino op. 7, viola m333, the 16 of sixteen notes with a clef after the eighth)
+                            for (const clef of modifier.subNotes as any[]) {
+                                if (clef.getCategory?.() !== "clefnote" || !clef.glyph?.bbox) {
+                                    continue;
+                                }
+                                clef.setStave(this.stave);
+                                modifier.alignSubNotesWithNote(modifier.subNotes, note);
+                                const box: any = clef.glyph.bbox;
+                                const clefLeft: number = clef.getAbsoluteX() + box.getX();
+                                if (overlaps(clefLeft, clefLeft + box.getW())) {
+                                    const top: number = y(this.stave.getYForLine(clef.clef.line) + box.getY());
+                                    const edge: number = below ? top + box.getH() / space : top;
+                                    reach(edge);
+                                    accidentalLimit = below ? Math.max(accidentalLimit, edge + VexFlowMeasure.TupletNumberHeadClearance)
+                                        : Math.min(accidentalLimit, edge - VexFlowMeasure.TupletNumberHeadClearance);
+                                }
                             }
                         } else if (atNumber && (modifier.getCategory() === "gracenotegroups" || modifier.getPosition() === side)) {
                             return 0;

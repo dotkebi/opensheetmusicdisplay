@@ -61,6 +61,9 @@ export abstract class GraphicalMeasure extends GraphicalObject {
      * The minimum possible x-width of all staff entries without overlapping.
      */
     public minimumStaffEntriesWidth: number;
+    /** The least width the notes can be drawn in: three quarters of what VexFlow asks for them, which has padding at each. (Narrower
+     *  than about two thirds, they don't get closer, but go on past the barline.) */
+    public notesWidth: number = 0;
     /**
      * Will be set by music system builder while building systems.
      */

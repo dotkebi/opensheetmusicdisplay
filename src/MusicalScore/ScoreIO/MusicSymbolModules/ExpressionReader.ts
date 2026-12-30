@@ -42,6 +42,9 @@ interface OpenDashes {
     lineType?: string;
     startHook?: string;
     endHook?: string;
+    /** The relative-y (tenths) of a <bracket>'s start, and how much higher its stop is (AbstractExpression.DashesRise). */
+    startRelativeY?: number;
+    rise?: number;
     endMeasure?: SourceMeasure;
     endTimestamp?: Fraction;
 }
@@ -2083,6 +2086,7 @@ export class ExpressionReader {
                 bracket: bracket,
                 lineType: bracket && (lineType === "solid" || lineType === "dotted") ? lineType : undefined,
                 startHook: bracket ? hook : undefined,
+                startRelativeY: bracket ? Number.parseFloat(dashesNode.attribute("relative-y")?.value) : undefined,
             };
             for (const word of this.wordExpressionsOfMeasure) {
                 if (word.placement === dashes.placement && word.timestamp.Equals(timestamp)) {
@@ -2098,6 +2102,8 @@ export class ExpressionReader {
                     dashes.endTimestamp = timestamp.clone();
                     if (bracket) {
                         dashes.endHook = hook;
+                        const rise: number = (Number.parseFloat(dashesNode.attribute("relative-y")?.value) - dashes.startRelativeY) / 10;
+                        dashes.rise = Number.isFinite(rise) && rise !== 0 ? rise : undefined;
                     }
                     this.finishDashesIfComplete(dashes);
                     break;
@@ -2205,6 +2211,7 @@ export class ExpressionReader {
         dashes.expression.DashesLineType = dashes.lineType;
         dashes.expression.DashesStartHook = dashes.startHook;
         dashes.expression.DashesEndHook = dashes.endHook;
+        dashes.expression.DashesRise = dashes.rise;
         this.openDashes.splice(this.openDashes.indexOf(dashes), 1);
     }
     private closeOpenContinuousDynamic(openContinuousDynamicExpression: ContinuousDynamicExpression, endMeasure: SourceMeasure, timestamp: Fraction): void {
