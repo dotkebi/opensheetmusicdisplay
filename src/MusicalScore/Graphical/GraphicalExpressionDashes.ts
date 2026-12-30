@@ -61,7 +61,8 @@ export class GraphicalExpressionDashes {
         const strokes: [PointF2D, PointF2D][] = [];
         for (let i: number = 0; i < dashCount; i++) {
             const from: number = this.Start.x + i * (dashLength + gap);
-            strokes.push([new PointF2D(from, this.Start.y), new PointF2D(from + dashLength, this.Start.y)]);
+            const yAt: (x: number) => number = (x: number) => this.Start.y + (this.End.y - this.Start.y) * (x - this.Start.x) / length;
+            strokes.push([new PointF2D(from, yAt(from)), new PointF2D(from + dashLength, yAt(from + dashLength))]);
         }
         return strokes;
     }

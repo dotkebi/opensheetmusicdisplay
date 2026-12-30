@@ -26,9 +26,24 @@ export class TechnicalInstruction {
      *  notes. */
     public DefaultY: number;
 
+    /** How far right the MusicXML moves this fingering from its default place (its relative-x, in units), undefined without one.
+     *  With a placement above or below, its label is moved, so that it can stand beside another in its row; without one, it goes
+     *  beside its note's head (SideOfHead). */
+    public RelativeX: number;
+
     /** The fingering as text in one piece: "1-2" for a substitution (drawn beside a note head, without the arc). */
     public get DisplayValue(): string {
         return this.substitution ? `${this.value}-${this.substitution}` : this.value;
+    }
+
+    /** The side of its note head a fingering is drawn at: without a placement above or below, but moved by at least a head's width
+     *  to the left or right (relative-x), as the 0s of open strings printed before each head of a chord (Wieniawski, Legende
+     *  Op.17 m126-127). Undefined for the others, which are stacked over or under the staff. */
+    public get SideOfHead(): PlacementEnum {
+        if (this.IsPlacedAboveOrBelow || this.RelativeX === undefined || Math.abs(this.RelativeX) < 1) {
+            return undefined;
+        }
+        return this.RelativeX < 0 ? PlacementEnum.Left : PlacementEnum.Right;
     }
 
     /** Whether the XML places this above or below its note (`placement`, read if EngravingRules.FingeringPositionFromXML). */

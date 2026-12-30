@@ -378,7 +378,11 @@ export class CrossStaffExpressionClearance {
             for (const direction of [away, -away]) {
                 const dy: number = direction * k * step;
                 if (free(box.shifted(dy))) {
-                    return { dx: 0, dy: dy };
+                    // (a text that just clears a beam looks joined to it at the app's zoom: a step more where there is room,
+                    //   Arends, Viola Concertino Op. 7, piano m268 "dim. rit.")
+                    const further: number = dy + direction * step;
+                    const atBeam: boolean = this.bars.some(bar => bar.intersects(box.shifted(dy).inflated(CrossStaffExpressionClearance.Clearance + step)));
+                    return { dx: 0, dy: atBeam && k < steps && free(box.shifted(further)) ? further : dy };
                 }
             }
         }

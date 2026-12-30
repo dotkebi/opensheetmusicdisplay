@@ -289,7 +289,10 @@ export class ArticulationReader {
         }
         const newArticulation: Articulation = new Articulation(articulationEnum, placement);
         newArticulation.printObject = !isHidden(node);
-        if (!currentVoiceEntry.hasArticulation(newArticulation)) {
+        // Each open string of a chord has its ring: two printed one over the other are two (Arends, Concertino op. 7 m143, G4 and
+        //   D5). The harmonics of a chord keep sharing one. As osmd-dart.
+        const isOpenStringOfChord: boolean = xmlArticulation === "open-string" && currentVoiceEntry.Notes.indexOf(currentNote) > 0;
+        if (isOpenStringOfChord || !currentVoiceEntry.hasArticulation(newArticulation)) {
           currentVoiceEntry.Articulations.push(newArticulation);
         }
       }
@@ -336,6 +339,10 @@ export class ArticulationReader {
       const defaultY: number = Number.parseFloat(node.attribute("default-y")?.value);
       if (!Number.isNaN(defaultY)) {
         currentTechnicalInstruction.DefaultY = defaultY;
+      }
+      const relativeX: number = Number.parseFloat(node.attribute("relative-x")?.value);
+      if (!Number.isNaN(relativeX) && this.rules.FingeringPositionFromXML) {
+        currentTechnicalInstruction.RelativeX = relativeX / 10;
       }
       if (!currentNote.Fingering) {
         currentNote.Fingering = currentTechnicalInstruction;

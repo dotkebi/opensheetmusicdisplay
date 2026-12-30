@@ -389,6 +389,22 @@ export class Formatter {
     return this.minTotalWidth;
   }
 
+  // VexFlowPatch: the least width (px) that keeps every tick 2 px off the head before it and the last head off the end, without the
+  //   padding of the ticks. Below it, keepLastNoteBeforeBarline() puts heads under the ones before them in a long run of ticks
+  //   (0 for a shorter one).
+  leastWidthOfHeads() {
+    const contexts = this.tickContexts.list.map(tick => this.tickContexts.map[tick]);
+    if (contexts.length < 24) return 0;
+    return contexts.reduce((sum, context, i) => sum + context.getMetrics().notePx + context.getMetrics().extraLeftPx +
+      Math.max(this.displacedHeadWidth(context), ...context.getTickables().map(tickable => tickable.x_shift || 0)) +
+      (i > 0 ? this.clefClearance(context) + 2 : 0), 5);
+  }
+
+  // VexFlowPatch: how far (px) the head of a second right of the stem reaches beyond the other heads of its chord.
+  displacedHeadWidth(context) {
+    return Math.max(0, ...context.getTickables().map(tickable => tickable.extraRightPx || 0));
+  }
+
   // Get minimum width required to render all voices. Either `format` or
   // `preCalculateMinTotalWidth` must be called before this method.
   getMinTotalWidth() {
@@ -527,7 +543,8 @@ export class Formatter {
         const previous = contextMap[prevTick];
         // VexFlowPatch: the head of a note moved right to stagger it beside a note of another voice (StaveNote.format(),
         //   which TickContext.preFormat() makes room for) is drawn that much further right than the context's notes.
-        const staggered = Math.max(0, ...previous.getTickables().map(tickable => tickable.x_shift || 0));
+        const staggered = Math.max(remainingX < 0 ? this.displacedHeadWidth(previous) : 0,
+          ...previous.getTickables().map(tickable => tickable.x_shift || 0));
         const clearX = previous.getX() + previous.getMetrics().notePx + staggered + context.getMetrics().extraLeftPx +
           (remainingX < 0 ? this.clefClearance(context) : 0);
         if (remainingX < 0 && justifiedX < clearX) {
@@ -586,7 +603,7 @@ export class Formatter {
       const notes = voice.getTickables();
       notes.forEach((note, i) => {
         const next = notes[i + 1];
-        if (!note.osmdRoomAfter) return;
+        if (!note.osmdRoomAfter && (next || !note.osmdRoomAtEnd)) return;
         const a = contexts.indexOf(note.getTickContext());
         const shift = Math.max(0, note.x_shift || 0);
         if (!next) {
@@ -605,7 +622,7 @@ export class Formatter {
   // VexFlowPatch: how much too narrow `justifyWidth` is for the rooms asked for after notes (roomsAfterNotes()), the leftover
   //   width shared out per tick as in preFormat().
   roomShortage(justifyWidth) {
-    if (!this.voices.some(voice => voice.getTickables().some(note => note.osmdRoomAfter))) return 0;
+    if (!this.voices.some(voice => voice.getTickables().some(note => note.osmdRoomAfter || note.osmdRoomAtEnd))) return 0;
     const { list, map, resolutionMultiplier } = this.tickContexts;
     const contexts = list.map(tick => map[tick]);
     const widths = contexts.map(context => context.getWidth());
@@ -674,7 +691,7 @@ export class Formatter {
   //   to ends 10 px before the barline (Stave.getNoteJustifyWidth()), and notes are drawn Note.STAVEPADDING (12 px) right of their
   //   tick's x: the last head ends 3 px before the barline.
   keepLastNoteBeforeBarline(contextList, contextMap, justifyWidth) {
-    const staggeredShift = context => Math.max(0, ...context.getTickables().map(tickable => tickable.x_shift || 0));
+    const staggeredShift = context => Math.max(this.displacedHeadWidth(context), ...context.getTickables().map(tickable => tickable.x_shift || 0));
     const contexts = contextList.map(tick => contextMap[tick]);
     const heads = contexts.map((context, i) => i === 0 ? 0 :
       contexts[i - 1].getMetrics().notePx + staggeredShift(contexts[i - 1]) + context.getMetrics().extraLeftPx);
@@ -693,7 +710,10 @@ export class Formatter {
         maxX = contexts[i].getX() - clearance[i];
       }
     };
-    moveLeft(heads.map((head, i) => head + clefs[i]));
+    // (up to 2 px between the heads of a long run where there is room for it: only the last ones touched each other, Arends, viola m109)
+    const slack = endX - contexts[0].getX() - heads.reduce((sum, head, i) => sum + head + clefs[i], 0);
+    const between = contexts.length >= 24 ? Math.max(0, Math.min(2, slack / last)) : 0;
+    moveLeft(heads.map((head, i) => head + clefs[i] + (i > 0 ? between : 0)));
     // (the room before the clefs only as far as the barline leaves it; a measure that goes over its barline without it too keeps it)
     const minFactor = contexts.length >= 24 ? 0.9 : 1;
     const clefRoom = clefs.reduce((sum, clef) => sum + clef, 0);

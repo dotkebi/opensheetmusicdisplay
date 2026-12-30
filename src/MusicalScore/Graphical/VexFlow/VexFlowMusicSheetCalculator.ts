@@ -1048,6 +1048,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         }
       }
       this.setTrillLineRooms(measure as VexFlowMeasure);
+      this.setDisplacedHeadRooms(measure as VexFlowMeasure);
       // all voices that belong to one stave are collectively added to create a common context in VexFlow.
       formatter.joinVoices(voices);
     }
@@ -1114,6 +1115,10 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       //     formatter.format(allVoices, w);
       // };
       MusicSheetCalculator.setMeasuresMinStaffEntriesWidth(measures, minStaffEntriesWidth);
+      for (const measure of measures) {
+        measure.notesWidth = Math.max(0.75 * formatter.preCalculateMinTotalWidth(allVoices),
+                                      (formatter as any).leastWidthOfHeads()) / unitInPixels;
+      }
 
       const placeCues: () => void = () => {
         for (const [cue, main] of cuePairs) {
@@ -1274,6 +1279,25 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
           note.osmdRoomAfter = VexFlowMusicSheetCalculator.trillLineRoomPx;
           note.osmdRoomAtEnd = VexFlowMusicSheetCalculator.trillLineRoomAtEndPx;
         }
+      }
+    }
+  }
+
+  /** The room (px) between the head of a last note on the right of its stem and the barline, which is 2 behind the end of the
+   *  justify width: a good third of a space. As osmd-dart's _displacedHeadRoomAtEndPx. */
+  private static readonly displacedHeadRoomAtEndPx: number = 4 - 2;
+
+  /** Asks the formatter for the room of the heads that the last notes of the measure have on the right of an up stem (a second):
+   *  the justify width ends behind the heads on its left, so in a narrow measure the other one was on the barline (Arends,
+   *  Concertino op. 7, Piano m177, the B3 of A3-B3 under F#4). */
+  private setDisplacedHeadRooms(measure: VexFlowMeasure): void {
+    for (const voiceID in measure.vfVoices) {
+      if (!measure.vfVoices.hasOwnProperty(voiceID)) { continue; }
+      const notes: any[] = measure.vfVoices[voiceID].getTickables();
+      const last: any = notes[notes.length - 1];
+      if (last instanceof VF.StaveNote && (last as any).displaced && last.getStemDirection() === VF.Stem.UP) {
+        (last as any).osmdRoomAtEnd = Math.max((last as any).osmdRoomAtEnd ?? 0,
+                                               2 * (last as any).getGlyphWidth() + VexFlowMusicSheetCalculator.displacedHeadRoomAtEndPx);
       }
     }
   }
@@ -2167,7 +2191,8 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     return pairs;
   }
 
-  /** The verbal dynamics ("cresc.", "poco cresc.") between two staves of an instrument that start in the first half of the measure,
+  /** The verbal dynamics ("cresc.", "poco cresc.") and tempo changes ("ritard.", Wieniawski, Legende op. 17, Piano m55)
+   *  between two staves of an instrument that start in the first half of the measure,
    *  each with the measure's end: the barline between the staves went through the word (Vieuxtemps, Elegie Op.30, piano m112). A
    *  word later in the measure, or longer than the measure (width), may go on over the barline, as printed. Same as osmd-dart. */
   private wordsBeforeBarlinePairs(measure: VexFlowMeasure, staffIndex: number, column: GraphicalMeasure[], width: number): ExpressionPair[] {
@@ -2206,6 +2231,17 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
             measure, need: 0.5,
           });
         }
+      }
+    }
+    for (const [text, placement, right, timestamp] of staves.length < 2 || !source ? [] : this.tempoChangesAtStaff(source, staffIndex,
+                                                                                                    column.findIndex(m => m?.isVisible()))) {
+      const below: boolean = placement === PlacementEnum.Below;
+      if (timestamp <= duration / 2 && staves[index + (below ? 1 : -1)] && right <= width) {
+        pairs.push({
+          earlier: { below, endTimestamp: timestamp, isLabel: true, left: 0, right, text, timestamp },
+          later: { below, endTimestamp: duration, isLabel: true, left: 0, right: 0, text: "", timestamp: duration },
+          measure, need: 0.5,
+        });
       }
     }
     return pairs;
@@ -2616,6 +2652,9 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     (note.parentVoiceEntry.parentStaffEntry.parentMeasure as VexFlowMeasure).vfTies.push(vfTie);
   }
 
+  /** Between the barline joining the staves of a part and a dynamic after it, in units. */
+  private static readonly dynamicAfterBarlineRoom: number = 0.3;
+
   protected calculateDynamicExpressionsForMultiExpression(multiExpression: MultiExpression, measureIndex: number, staffIndex: number): void {
     if (measureIndex < this.rules.MinMeasureToDrawIndex || measureIndex > this.rules.MaxMeasureToDrawIndex) {
       return;
@@ -2707,6 +2746,17 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
           graphicalInstantaneousDynamic.PositionAndShape.BorderMarginLeft;
         if (dynamicPosition.x < minX) {
           dynamicPosition = new PointF2D(minX, dynamicStartPosition.y);
+        }
+      }
+      // Between the staves of a part, a dynamic on the first note of a measure goes right of the barline before it, which joins
+      //   the staves: a wide one centred on the note reached it (Popper, Elfentanz Op.39, piano m85, m215 "ppp"). As osmd-dart.
+      const staves: Staff[] = staffLine.ParentStaff.ParentInstrument.Staves;
+      const outerStaff: Staff = mark.Placement === PlacementEnum.Below ? staves[staves.length - 1] : staves[0];
+      if (staves.length > 1 && staffLine.ParentStaff !== outerStaff && staffLine.Measures.length > 0 && staffLine.Measures[0] !== startMeasure) {
+        const minX: number = startMeasure.PositionAndShape.RelativePosition.x + VexFlowMusicSheetCalculator.dynamicAfterBarlineRoom -
+          graphicalInstantaneousDynamic.PositionAndShape.BorderLeft;
+        if (dynamicPosition.x < minX) {
+          dynamicPosition = new PointF2D(minX, dynamicPosition.y);
         }
       }
       // A dynamic between the staves at the stem of a tremolo between them crossing its row goes before the stem, in the room
@@ -6300,14 +6350,24 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
           : tieEnd + clearance - ink.top);
       }
     }
+    return Math.max(move, VexFlowMusicSheetCalculator.moveBeyondGraceArc(note, ink, measure, 1.5));
+  }
+
+  /** How far a mark of note goes on, away from it, to clear the arc of the grace notes before the note on its side (0: none), no
+   *  GraphicalSlur either: a fermata, or an accent (Arends, Concertino op. 7, Piano m290, the arc from the grace D2 to F3 through
+   *  the accent under it), over whose last `widths` widths the arc goes to the head. Same as osmd-dart. */
+  private static moveBeyondGraceArc(note: any, ink: { above: boolean, left: number, right: number, top: number, bottom: number },
+                                    measure: VexFlowMeasure, widths: number): number {
+    const side: number = ink.above ? -1 : 1;
+    let move: number = 0;
     // (not in the first pass of a layout, before the sky and bottom lines are there: the arc is the last layout's)
-    for (const group of measure.ParentStaffLine.SkyLine ? note.modifiers ?? [] : []) {
+    for (const group of measure.ParentStaffLine.SkyLine ? note?.modifiers ?? [] : []) {
       const arc: { direction: number, width: number, y: (t: number) => number } = group.arc;
       if (!arc || arc.direction !== side || !(arc.width > 0)) {
         continue;
       }
-      // the part of the arc under (over) the fermata, which stands over the head the arc ends at or just after
-      const from: number = Math.max(0, 1 - 1.5 * (ink.right - ink.left) / arc.width);
+      // the part of the arc under (over) the mark, which stands over the head the arc ends at or just after
+      const from: number = Math.max(0, 1 - widths * (ink.right - ink.left) / arc.width);
       for (let i: number = 0; i <= 16; i++) {
         const y: number = arc.y(from + (1 - from) * i / 16);
         move = Math.max(move, ink.above ? ink.bottom + GraphicalSlur.ornamentClearance - y : y + GraphicalSlur.ornamentClearance - ink.top);
@@ -6553,8 +6613,10 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         // Include the pointed ends at a slur endpoint as in osmd-dart. Under a
         // stacked tuplet the number and accent are already spaced together below.
         const stacked: boolean = measure.TupletNumberInk.some(n => n.above && n.left < ink.right && n.right > ink.left);
-        const raise: number = VexFlowMusicSheetCalculator.raiseOverSlursAbove(stacked ? ink : {
-          left: ink.left - 0.15, top: ink.top, right: ink.right + 0.15, bottom: ink.bottom + 0.25,
+        const arc: number = VexFlowMusicSheetCalculator.moveBeyondGraceArc(ink.accent.getNote?.(), ink, measure, 0.75);
+        const raise: number = arc + VexFlowMusicSheetCalculator.raiseOverSlursAbove(stacked ? { ...ink, top: ink.top - arc,
+          bottom: ink.bottom - arc } : {
+          left: ink.left - 0.15, top: ink.top - arc, right: ink.right + 0.15, bottom: ink.bottom + 0.25 - arc,
         }, staffLine);
         if (raise > 0) {
           ink.accent.slurClearanceYShift = -raise * unitInPixels;
@@ -6565,7 +6627,9 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
           this.moveFingeringsWithMark(measure, staffLine, ink.accent.getNote?.(), ink, ink.top - top, true);
         }
       } else {
-        const drop: number = VexFlowMusicSheetCalculator.dropUnderSlursBelow(ink, staffLine);
+        const arc: number = VexFlowMusicSheetCalculator.moveBeyondGraceArc(ink.accent.getNote?.(), ink, measure, 0.75);
+        const drop: number = arc +
+          VexFlowMusicSheetCalculator.dropUnderSlursBelow({ ...ink, top: ink.top + arc, bottom: ink.bottom + arc }, staffLine);
         if (drop > 0) {
           ink.accent.slurClearanceYShift = drop * unitInPixels;
           staffLine.SkyBottomLineCalculator.updateBottomLineInRange(ink.left, ink.right, ink.bottom + drop);
@@ -6646,6 +6710,9 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
   private tupletNumberMoveBeyondSlurs(ink: any, staffLine: StaffLine,
                                       raisedMarks: { left: number, right: number, top: number, bottom: number }[]):
     { amount: number, trace: number[], unlifted: boolean } {
+    if (ink.arc && VexFlowMusicSheetCalculator.slursPassArc(ink, staffLine, raisedMarks)) {
+      return { amount: 0, trace: [], unlifted: false };
+    }
     if (ink.above) {
       // A number over a shorter slur in its tuplet stays under a slur over the whole tuplet, which lifts on over it
       //   when that takes a modest lift (GraphicalSlur.liftOverRaisedNumber(); Lotti, Pur dicesti, o bocca bella m69
@@ -6711,6 +6778,28 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       drops.push(more);
     }
     return { amount: drop, trace: drops, unlifted: false };
+  }
+
+  /** Whether the slurs on the side of a curved tuplet bracket, one of them on over its first or last note, pass outside its
+   *  arc, though they may touch its box beside the arc's low ends, and no mark lifted over a slur touches the box (see
+   *  GraphicalSlur.getYPastArticulations()). As in osmd-dart. */
+  private static slursPassArc(ink: any, staffLine: StaffLine,
+                              raisedMarks: { left: number, right: number, top: number, bottom: number }[]): boolean {
+    const placement: PlacementEnum = ink.above ? PlacementEnum.Above : PlacementEnum.Below;
+    if (!staffLine.GraphicalSlurs.some(slur => slur.placement === placement && slur.bezierStartPt && slur.coversTuplet(ink.tuplet)) ||
+        raisedMarks.some(mark => mark.right > ink.left && mark.left < ink.right && mark.top < ink.bottom && mark.bottom > ink.top)) {
+      return false;
+    }
+    for (let i: number = 0; i + 1 < ink.arc.length; i++) {
+      const [a, b]: { x: number, y: number }[] = [ink.arc[i], ink.arc[i + 1]];
+      const stroke: { left: number, right: number, top: number, bottom: number } =
+        { left: a.x, right: b.x, top: Math.min(a.y, b.y), bottom: Math.max(a.y, b.y) };
+      if ((ink.above ? VexFlowMusicSheetCalculator.raiseOverSlursAbove(stroke, staffLine, 0)
+        : VexFlowMusicSheetCalculator.dropUnderSlursBelow(stroke, staffLine, 0)) > 0) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /** The move of the numbers of a levelGroup together beyond all the slurs on their side and the marks lifted over them

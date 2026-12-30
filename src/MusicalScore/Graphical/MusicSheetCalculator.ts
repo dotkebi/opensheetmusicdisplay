@@ -1118,7 +1118,13 @@ export abstract class MusicSheetCalculator {
             if (!this.rules.SlurGoesOverMeasureNumbers) { // else the slurs went over the numbers (GraphicalSlur.retryPastMeasureNumbers)
                 this.raiseMeasureNumberOverSlurs(measureNumberLabel, staffLine);
             }
+            const numberY: number = measureNumberLabel.PositionAndShape.RelativePosition.y;
             this.raiseMeasureNumberOverFingerings(measureNumberLabel, staffLine);
+            if (!this.rules.SlurGoesOverMeasureNumbers && measureNumberLabel.PositionAndShape.RelativePosition.y < numberY) {
+                // a number under a slur, raised over a fingering under it, came into the slur (Goens, Scherzo Op. 12 No. 2, cello
+                //   m137, m139). As in osmd-dart.
+                this.raiseMeasureNumberOverSlurs(measureNumberLabel, staffLine);
+            }
             // and the corresponding SkyLine indices
             let start: number = measureNumberLabel.PositionAndShape.RelativePosition.x;
             let end: number = start - measureNumberLabel.PositionAndShape.BorderLeft + measureNumberLabel.PositionAndShape.BorderRight;
@@ -3256,8 +3262,12 @@ export abstract class MusicSheetCalculator {
                     }
                     // A continuation has no text baseline to hold it in place. Move beyond a hairpin instead of
                     // truncating at the first sample of the wedge.
+                    // Beyond a dynamic near its start too, if it goes on well past it: ended at the dynamic, the line was lost on
+                    //   that system (Popper, Elfentanz Op.39, cello m101-102: "sul D - - -" over the "p" of the system's first note).
                     if (line.AbstractExpressions.some(e => e instanceof GraphicalContinuousDynamicExpression &&
-                        !e.IsVerbal && e.Placement === pending.placement)) {
+                        !e.IsVerbal && e.Placement === pending.placement ||
+                        e instanceof GraphicalInstantaneousDynamicExpression && e.Placement === pending.placement &&
+                        this.dynamicHidesDashesStart(e, startX, endX))) {
                         y = below ? Math.max(y, skyBottomLine.getBottomLineMaxInRange(startX, endX) + distance + lineWidth) :
                             Math.min(y, skyBottomLine.getSkyLineMinInRange(startX, endX) - distance - lineWidth);
                     }
@@ -3288,13 +3298,20 @@ export abstract class MusicSheetCalculator {
                         this.expressionDashesPieces(line, pending.textBox, below, segmentStartX, segmentEndX, y);
                     for (let pieceIndex: number = 0; pieceIndex < pieces.length; pieceIndex++) {
                         const [pieceStartX, pieceEndX] = pieces[pieceIndex];
+                        // A bracket written sloped (DashesRise), drawn in one piece: its end nearer the staff at y, the other
+                        //   that much further out.
+                        const rise: number = staffLines.length === 1 && segments.length === 1 && pieces.length === 1 ?
+                            expression.DashesRise ?? 0 : 0;
+                        const out: number = below ? Math.abs(rise) : -Math.abs(rise);
+                        const startY: number = below === rise > 0 ? y + (rise !== 0 ? out : 0) : y;
+                        const endY: number = startY - rise;
                         if (below) {
-                            skyBottomLine.updateBottomLineInRange(pieceStartX, pieceEndX, y + lineWidth);
+                            skyBottomLine.updateBottomLineInRange(pieceStartX, pieceEndX, Math.max(startY, endY) + lineWidth);
                         } else {
-                            skyBottomLine.updateSkyLineInRange(pieceStartX, pieceEndX, y - lineWidth);
+                            skyBottomLine.updateSkyLineInRange(pieceStartX, pieceEndX, Math.min(startY, endY) - lineWidth);
                         }
                         const dashes: GraphicalExpressionDashes = new GraphicalExpressionDashes(
-                            expression, new PointF2D(pieceStartX, y), new PointF2D(pieceEndX, y), lineWidth);
+                            expression, new PointF2D(pieceStartX, startY), new PointF2D(pieceEndX, endY), lineWidth);
                         dashes.Color = pending.color;
                         // a bracket line's hooks at its own start and stop
                         const hook: (direction: string) => number = (direction: string) =>
@@ -3322,6 +3339,17 @@ export abstract class MusicSheetCalculator {
         }
         this.pendingExpressionDashes = [];
         this.skyBottomLinesBeforeExpressions = undefined;
+    }
+
+    /** Whether a dynamic leaves no room for a dash of a line continued from startX to endX before it, but the line goes on past
+     *  it for at least three dashes. Same as osmd-dart. */
+    private dynamicHidesDashesStart(dynamic: GraphicalInstantaneousDynamicExpression, startX: number, endX: number): boolean {
+        const box: BoundingBox = dynamic.PositionAndShape;
+        const dash: number = this.rules.ExpressionDashesDashLength;
+        const left: number = box.RelativePosition.x + box.BorderMarginLeft;
+        const right: number = box.RelativePosition.x + box.BorderMarginRight;
+        return right > startX && left - startX < dash + 2 * this.rules.ExpressionDashesTextDistance &&
+            endX - right >= 3 * dash + 2 * this.rules.ExpressionDashesDashGap;
     }
 
     /** Draws a bracket line over (under, below the staff) the text of its words, from the text's left to its right edge, with
@@ -5837,12 +5865,10 @@ export abstract class MusicSheetCalculator {
                 if (formerStaffLine) { // undefined if the staff above is hidden (Staff.Visible = false, e.g. piano left hand only)
                     const difference: number = staffLine?.PositionAndShape.RelativePosition.y -
                         formerStaffLine.PositionAndShape.RelativePosition.y - this.rules.StaffHeight;
-                    // take always into account the size of the Dynamic
-                    if (skyLineValue > -difference / 2) {
-                        yPosition = -difference / 2;
-                    } else {
-                        yPosition = skyLineValue - graphicalInstantaneousDynamic.PositionAndShape.BorderMarginBottom - overInkClearance;
-                    }
+                    // take always into account the size of the Dynamic: centred although ink reached into its box, a sf stood on the
+                    //   accent of the chord under it (Wieniawski, Legende op. 17, Piano m20)
+                    yPosition = Math.min(-difference / 2,
+                                         skyLineValue - graphicalInstantaneousDynamic.PositionAndShape.BorderMarginBottom - overInkClearance);
                 } else {
                     // no staff line above to center between (its staff is hidden): above the sky line, like in a single-staff instrument
                     yPosition = skyLineValue - graphicalInstantaneousDynamic.PositionAndShape.BorderMarginBottom;
@@ -6214,6 +6240,23 @@ export abstract class MusicSheetCalculator {
             }
         });
         return {lefts, width};
+    }
+
+    /** The gradual tempo changes ("ritard.") of a measure drawn at the staff of staffIndex, each with its placement, the right border
+     *  of its label and its time in the measure (see ownStaffIndexOfTempoExpression()). */
+    protected tempoChangesAtStaff(source: SourceMeasure, staffIndex: number, topStaffIndex: number): [string, PlacementEnum, number, number][] {
+        const changes: [string, PlacementEnum, number, number][] = [];
+        for (const multiTempo of source.TempoExpressions) {
+            const words: AbstractTempoExpression = multiTempo.EntriesList[0]?.Expression;
+            if (ContinuousTempoExpression.isGradualTempoChange(words?.Label?.trim() ?? "") &&
+                MusicSheetCalculator.ownStaffIndexOfTempoExpression(multiTempo, topStaffIndex) === staffIndex) {
+                const placement: PlacementEnum = multiTempo.getPlacementOfFirstEntry();
+                changes.push([words.Label.trim(), placement, this.wordsLabelExtent(words.Label.trim(), this.tempoWordsFontStyle(words),
+                                                                                   placement, this.rules.UnknownTextHeight)[1],
+                    multiTempo.Timestamp.RealValue]);
+            }
+        }
+        return changes;
     }
 
     private tempoWordsFontStyle(words: AbstractTempoExpression): FontStyles {
@@ -8467,9 +8510,11 @@ export abstract class MusicSheetCalculator {
                             // Sibelius: can have multiple fingerings per note, so we need to check voice entry instructions, not note.Fingering
                             for (const instruction of voiceEntry.parentVoiceEntry.TechnicalInstructions) {
                                 if (instruction.type === TechnicalInstructionType.Fingering &&
-                                    (!isGrace || instruction.IsPlacedAboveOrBelow)) {
+                                    (isGrace ? instruction.IsPlacedAboveOrBelow : !instruction.SideOfHead)) {
+                                    // (one at the side of its head: VexFlowMeasure.createFingeringsBesideHeads())
                                     fingerings.push(instruction);
-                                    fingeringPositionsX.set(instruction, positionX);
+                                    fingeringPositionsX.set(instruction, positionX +
+                                        (instruction.IsPlacedAboveOrBelow ? instruction.RelativeX ?? 0 : 0));
                                 }
                             }
                             if (isGrace) {
@@ -8693,6 +8738,12 @@ export abstract class MusicSheetCalculator {
         const fingeringEdges: number[] = [];
         // those of a sign: its outline, without the room a digit's text box has
         const signEdges: number[] = [];
+        // Fingerings moved apart by their relative-x stand in one row, as printed ("0 4", "0 1" under two notes: Arends, Concertino
+        //   op. 7, Viola m106 and m107), at the edge of the notes under all of them. As osmd-dart.
+        const row: TechnicalInstruction[] = ofMainNotes.filter((fingering: TechnicalInstruction) => fingering.RelativeX &&
+            ofMainNotes.some((other: TechnicalInstruction) => other.RelativeX && other !== fingering &&
+                Math.abs(positionsX.get(other) - positionsX.get(fingering)) >= 0.9));
+        let rowEdge: number = undefined;
         for (const fingering of fingerings) {
             const positionX: number = positionsX.get(fingering);
             const alignment: TextAlignmentEnum =
@@ -8743,6 +8794,16 @@ export abstract class MusicSheetCalculator {
                 skybottomFurthest = skybottomcalculator.getBottomLineMaxInRange(marginLeft, marginRight);
             }
             const labelWidth: number = gLabel.PositionAndShape.BorderRight - gLabel.PositionAndShape.BorderLeft;
+            if (row.includes(fingering)) {
+                if (rowEdge === undefined) {
+                    const rowXs: number[] = row.map((other: TechnicalInstruction) => positionsX.get(other));
+                    const from: number = Math.min(...rowXs) + gLabel.PositionAndShape.BorderMarginLeft;
+                    const to: number = Math.max(...rowXs) + gLabel.PositionAndShape.BorderMarginRight;
+                    rowEdge = placement === PlacementEnum.Above ? skybottomcalculator.getSkyLineMinInRange(from, to) :
+                        skybottomcalculator.getBottomLineMaxInRange(from, to);
+                }
+                skybottomFurthest = rowEdge;
+            }
             const besideMainNote: boolean = isOfGraceNote(fingering) &&
                 ofMainNotes.every((other: TechnicalInstruction) => Math.abs(positionsX.get(other) - positionX) >= labelWidth);
             if (isOfGraceNote(fingering)) {
