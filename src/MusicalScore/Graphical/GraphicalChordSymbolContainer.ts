@@ -1,5 +1,7 @@
 import {Label} from "../Label";
 import {GraphicalLabel} from "./GraphicalLabel";
+import {GraphicalChordFrameLabel} from "./GraphicalChordFrameLabel";
+import {ChordFrame} from "../VoiceData/ChordFrame";
 import {ChordSymbolContainer} from "../VoiceData/ChordSymbolContainer";
 import {BoundingBox} from "./BoundingBox";
 import {GraphicalObject} from "./GraphicalObject";
@@ -72,7 +74,11 @@ export class GraphicalChordSymbolContainer extends GraphicalObject {
         const placement: PlacementEnum = this.GetChordSymbolContainer.Placement;
         const textAlignment: TextAlignmentEnum = placement === PlacementEnum.Above ?
             this.rules.ChordSymbolTextAlignmentTop : this.rules.ChordSymbolTextAlignmentBottom;
-        this.graphicalLabel = new GraphicalLabel(new Label(text), textHeight, textAlignment, this.rules, this.boundingBox);
+        // (transposed, the diagram would show another chord than the notes)
+        const frame: ChordFrame = (transposeHalftones ?? 0) % 12 === 0 ? this.chordSymbolContainer.Frame : undefined;
+        this.graphicalLabel = frame ?
+            new GraphicalChordFrameLabel(new Label(text), textHeight, textAlignment, this.rules, this.boundingBox, frame) :
+            new GraphicalLabel(new Label(text), textHeight, textAlignment, this.rules, this.boundingBox);
         this.graphicalLabel.SVGClass = "osmd-chord-symbol";
         this.graphicalLabel.PositionAndShape.RelativePosition = new PointF2D(this.rules.ChordSymbolRelativeXOffset, 0.0);
         this.graphicalLabel.Label.colorDefault = this.rules.DefaultColorChordSymbol;

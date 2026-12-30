@@ -936,7 +936,10 @@ export class VexFlowConverter {
                         keys = ["b/4"]; // the line of a one-line staff, the top line of a 2-line staff (see VexFlowMeasure.setLineNumber())
                     }
                     duration = "w";
-                    numDots = 0;
+                    // A rest written as a dotted whole one, not as a measure rest (measure="yes"), keeps its dot (Kern, You Are
+                    //   Love, m153-154 in 6/4). Same as osmd-dart.
+                    numDots = !note.sourceNote.IsWholeMeasureRest && note.sourceNote.TypeLength?.RealValue === 1 ?
+                        note.sourceNote.DotsXml ?? 0 : 0;
                     // If it's a whole rest we want it smack in the middle. Apparently there is still an issue in vexflow:
                     // https://github.com/0xfe/vexflow/issues/579 The author reports that he needs to add some negative x shift
                     // if the measure has no modifiers.

@@ -4,6 +4,7 @@ import { ITransposeCalculator } from "../Interfaces/ITransposeCalculator";
 import {AccidentalEnum} from "../../Common/DataObjects/Pitch";
 import { EngravingRules } from "../Graphical/EngravingRules";
 import { PlacementEnum } from "./Expressions/AbstractExpression";
+import { ChordFrame } from "./ChordFrame";
 
 export class ChordSymbolContainer {
     private rootPitch: Pitch;
@@ -13,6 +14,8 @@ export class ChordSymbolContainer {
     private degrees: Degree[];
     private rules: EngravingRules;
     public Placement: PlacementEnum;
+    /** The fretboard diagram printed with the chord symbol, if any. */
+    public Frame: ChordFrame;
 
     constructor(
         rootPitch: Pitch,

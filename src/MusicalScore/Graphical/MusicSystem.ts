@@ -459,7 +459,9 @@ export abstract class MusicSystem extends GraphicalObject {
      */
     /** The part abbreviation shown at the start of this system: the latest <print><part-abbreviation-display> of the part
      *  up to the system's first measure (SourceMeasure.PartAbbreviationDisplays: Tchaikovsky Op.35 I m114 "Fg" without the
-     *  period, "Fg." again later), else the part list's (undefined: none shown). Same as osmd-dart. */
+     *  period, "Fg." again later), else the part list's (undefined: none shown; none either for a part whose name isn't
+     *  printed, unless a <part-abbreviation-display> asks for it: Herbert, Italian Street Song, "M" at each system from
+     *  m11 on, the part's name in none). Same as osmd-dart. */
     private abbreviationAtSystemStart(instrument: Instrument): string | undefined {
         const first: SourceMeasure = this.firstSourceMeasure ?? this.graphicalMeasures[0]?.[0]?.parentSourceMeasure;
         if (first) {
@@ -470,7 +472,7 @@ export abstract class MusicSystem extends GraphicalObject {
                 }
             }
         }
-        return instrument.PartAbbreviationPrintObject ? instrument.PartAbbreviation : undefined;
+        return instrument.PartAbbreviationPrintObject && instrument.NameLabel?.print ? instrument.PartAbbreviation : undefined;
     }
 
     public createMusicSystemLabel(  instrumentLabelTextHeight: number, systemLabelsRightMargin: number,
@@ -527,7 +529,7 @@ export abstract class MusicSystem extends GraphicalObject {
                 // const labelText: string = instrument.NameLabel.text[0] + ".";
                 instrNameLabel = new Label(labelText, instrument.NameLabel.textAlignment, instrument.NameLabel.font);
             }
-            if (instrument?.NameLabel?.print) {
+            if (instrument?.NameLabel?.print || !isName && instrNameLabel.text?.trim()) {
                 const graphicalLabel: GraphicalLabel = new GraphicalLabel(
                     instrNameLabel, instrumentLabelTextHeight, TextAlignmentEnum.LeftCenter, this.rules, this.boundingBox
                 );

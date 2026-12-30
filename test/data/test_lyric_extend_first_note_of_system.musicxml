@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+ <part-list>
+  <score-part id="Voice">
+   <part-name>Yum-Yum</part-name>
+  </score-part>
+ </part-list>
+ <part id="Voice">
+  <measure number="31">
+   <attributes>
+    <divisions>4</divisions>
+    <key>
+     <fifths>1</fifths>
+    </key>
+    <time>
+     <beats>3</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <clef number="1">
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+   </attributes>
+   <note id="Voice-m31-v1-m31-e1-n1">
+    <pitch>
+     <step>C</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>2</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>begin</syllabic>
+     <text xml:lang="en">ve</text>
+    </lyric>
+   </note>
+   <note id="Voice-m31-v1-m31-e2-n1">
+    <pitch>
+     <step>D</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>2</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>end</syllabic>
+     <text xml:lang="en">ry</text>
+    </lyric>
+   </note>
+   <note id="Voice-m31-v1-m31-e3-n1">
+    <pitch>
+     <step>E</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>2</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">wide</text>
+    </lyric>
+   </note>
+   <note id="Voice-m31-v1-m31-e4-n1">
+    <pitch>
+     <step>G</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>2</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">a</text>
+    </lyric>
+   </note>
+   <note id="Voice-m31-v1-m31-e5-n1">
+    <pitch>
+     <step>G</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>4</duration>
+    <tie type="start" />
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <tied type="start" orientation="over" />
+    </notations>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">wake!</text>
+     <extend type="start" />
+    </lyric>
+   </note>
+  </measure>
+  <measure number="32">
+   <print new-system="yes" />
+   <note id="Voice-m32-v1-m32-e1-n1">
+    <pitch>
+     <step>G</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>1</duration>
+    <tie type="stop" />
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <tied type="stop" />
+    </notations>
+    <lyric number="1">
+     <extend type="stop" />
+    </lyric>
+   </note>
+   <note id="Voice-m32-v1-m32-e2-n1">
+    <pitch>
+     <step>E</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>1</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">The</text>
+    </lyric>
+   </note>
+   <note id="Voice-m32-v1-m32-e3-n1">
+    <pitch>
+     <step>D</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>1</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">moon</text>
+    </lyric>
+   </note>
+   <note id="Voice-m32-v1-m32-e4-n1">
+    <pitch>
+     <step>C</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>1</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">and</text>
+    </lyric>
+   </note>
+   <note id="Voice-m32-v1-m32-e5-n1">
+    <pitch>
+     <step>E</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">I!</text>
+    </lyric>
+   </note>
+   <note id="Voice-m32-v1-m32-e6-n1">
+    <rest />
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <staff>1</staff>
+   </note>
+  </measure>
+ </part>
+</score-partwise>

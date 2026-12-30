@@ -1,0 +1,539 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+ <part-list>
+  <part-group type="start" number="1">
+   <group-name>CHORUS.</group-name>
+   <group-symbol>bracket</group-symbol>
+   <group-barline>yes</group-barline>
+  </part-group>
+  <score-part id="Upper">
+   <part-name print-object="no">Chorus I</part-name>
+  </score-part>
+  <score-part id="Middle">
+   <part-name print-object="no">Chorus II</part-name>
+  </score-part>
+  <score-part id="Lower">
+   <part-name print-object="no">Chorus III</part-name>
+  </score-part>
+  <part-group type="stop" number="1" />
+ </part-list>
+ <part id="Upper">
+  <measure number="91">
+   <attributes>
+    <divisions>24</divisions>
+    <key>
+     <cancel>-1</cancel>
+     <fifths>0</fifths>
+    </key>
+    <time>
+     <beats>2</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <clef number="1">
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+   </attributes>
+   <note id="Upper-m91-v1-e1-n1">
+    <pitch>
+     <step>G</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>48</duration>
+    <tie type="stop" />
+    <tie type="start" />
+    <voice>1</voice>
+    <type>half</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <tied type="stop" />
+     <tied type="start" placement="below" orientation="under" />
+    </notations>
+    <lyric number="1">
+     <extend type="continue" />
+    </lyric>
+   </note>
+   <note id="Upper-m91-v1-e1-n2">
+    <chord />
+    <pitch>
+     <step>G</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>48</duration>
+    <tie type="stop" />
+    <tie type="start" />
+    <voice>1</voice>
+    <type>half</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <tied type="stop" />
+     <tied type="start" placement="above" orientation="over" />
+    </notations>
+   </note>
+  </measure>
+  <measure number="92">
+   <note id="Upper-m92-v1-e1-n1">
+    <pitch>
+     <step>G</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>12</duration>
+    <tie type="stop" />
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <tied type="stop" />
+    </notations>
+    <lyric number="1">
+     <extend type="stop" />
+    </lyric>
+   </note>
+   <note id="Upper-m92-v1-e1-n2">
+    <chord />
+    <pitch>
+     <step>G</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>12</duration>
+    <tie type="stop" />
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <tied type="stop" />
+    </notations>
+   </note>
+   <note id="Upper-m92-v1-e2-n1">
+    <rest>
+     <display-step>B</display-step>
+     <display-octave>4</display-octave>
+    </rest>
+    <duration>12</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <staff>1</staff>
+   </note>
+   <direction placement="above">
+    <direction-type>
+     <dynamics>
+      <ff />
+     </dynamics>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <direction placement="above">
+    <direction-type>
+     <words font-style="italic">(shouted)</words>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <note id="Upper-m92-v1-e3-n1">
+    <unpitched>
+     <display-step>E</display-step>
+     <display-octave>5</display-octave>
+    </unpitched>
+    <duration>12</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <notehead>none</notehead>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">zing,</text>
+    </lyric>
+   </note>
+   <note id="Upper-m92-v1-e4-n1">
+    <rest>
+     <display-step>B</display-step>
+     <display-octave>4</display-octave>
+    </rest>
+    <duration>12</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <staff>1</staff>
+   </note>
+  </measure>
+  <measure number="93">
+   <note id="Upper-m93-v1-e1-n1">
+    <rest>
+     <display-step>B</display-step>
+     <display-octave>4</display-octave>
+    </rest>
+    <duration>12</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <staff>1</staff>
+   </note>
+   <note id="Upper-m93-v1-e2-n1">
+    <pitch>
+     <step>G</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>12</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">la</text>
+    </lyric>
+   </note>
+   <note id="Upper-m93-v1-e3-n1">
+    <pitch>
+     <step>G</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>24</duration>
+    <tie type="start" />
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <notations>
+     <tied type="start" placement="above" orientation="over" />
+    </notations>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">la</text>
+     <extend type="start" />
+    </lyric>
+   </note>
+   <backup>
+    <duration>48</duration>
+   </backup>
+   <note id="Upper-m93-v2-h0-n1" print-object="no">
+    <rest />
+    <duration>12</duration>
+    <voice>2</voice>
+    <type>eighth</type>
+    <staff>1</staff>
+   </note>
+   <note id="Upper-m93-v2-e1-n1">
+    <pitch>
+     <step>G</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>12</duration>
+    <voice>2</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>1</staff>
+   </note>
+   <note id="Upper-m93-v2-e2-n1">
+    <pitch>
+     <step>G</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>24</duration>
+    <tie type="start" />
+    <voice>2</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <tied type="start" placement="below" orientation="under" />
+    </notations>
+   </note>
+  </measure>
+ </part>
+ <part id="Middle">
+  <measure number="91">
+   <attributes>
+    <divisions>24</divisions>
+    <key>
+     <cancel>-1</cancel>
+     <fifths>0</fifths>
+    </key>
+    <time>
+     <beats>2</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <clef number="1">
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+   </attributes>
+   <note id="Middle-m91-v1-e1-n1">
+    <pitch>
+     <step>G</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>48</duration>
+    <tie type="stop" />
+    <tie type="start" />
+    <voice>1</voice>
+    <type>half</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <tied type="stop" />
+     <tied type="start" placement="above" orientation="over" />
+    </notations>
+    <lyric number="1">
+     <extend type="continue" />
+    </lyric>
+   </note>
+  </measure>
+  <measure number="92">
+   <note id="Middle-m92-v1-e1-n1">
+    <pitch>
+     <step>G</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>12</duration>
+    <tie type="stop" />
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <tied type="stop" />
+    </notations>
+    <lyric number="1">
+     <extend type="stop" />
+    </lyric>
+   </note>
+   <note id="Middle-m92-v1-e2-n1">
+    <rest>
+     <display-step>B</display-step>
+     <display-octave>4</display-octave>
+    </rest>
+    <duration>12</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <staff>1</staff>
+   </note>
+   <direction placement="above">
+    <direction-type>
+     <dynamics>
+      <ff />
+     </dynamics>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <direction placement="above">
+    <direction-type>
+     <words font-style="italic">(shouted)</words>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <note id="Middle-m92-v1-e3-n1">
+    <unpitched>
+     <display-step>E</display-step>
+     <display-octave>5</display-octave>
+    </unpitched>
+    <duration>12</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <notehead>none</notehead>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">zing,</text>
+    </lyric>
+   </note>
+   <note id="Middle-m92-v1-e4-n1">
+    <rest>
+     <display-step>B</display-step>
+     <display-octave>4</display-octave>
+    </rest>
+    <duration>12</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <staff>1</staff>
+   </note>
+  </measure>
+  <measure number="93">
+   <note id="Middle-m93-v1-e1-n1">
+    <rest>
+     <display-step>B</display-step>
+     <display-octave>4</display-octave>
+    </rest>
+    <duration>12</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <staff>1</staff>
+   </note>
+   <note id="Middle-m93-v1-e2-n1">
+    <pitch>
+     <step>G</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>12</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">la</text>
+    </lyric>
+   </note>
+   <note id="Middle-m93-v1-e3-n1">
+    <pitch>
+     <step>G</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>24</duration>
+    <tie type="start" />
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <notations>
+     <tied type="start" placement="below" orientation="under" />
+    </notations>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">la</text>
+     <extend type="start" />
+    </lyric>
+   </note>
+  </measure>
+ </part>
+ <part id="Lower">
+  <measure number="91">
+   <attributes>
+    <divisions>24</divisions>
+    <key>
+     <cancel>-1</cancel>
+     <fifths>0</fifths>
+    </key>
+    <time>
+     <beats>2</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <clef number="1">
+     <sign>F</sign>
+     <line>4</line>
+    </clef>
+   </attributes>
+   <note id="Lower-m91-v1-e1-n1">
+    <pitch>
+     <step>G</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>48</duration>
+    <tie type="stop" />
+    <tie type="start" />
+    <voice>1</voice>
+    <type>half</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <tied type="stop" />
+     <tied type="start" placement="above" orientation="over" />
+    </notations>
+   </note>
+  </measure>
+  <measure number="92">
+   <note id="Lower-m92-v1-e1-n1">
+    <pitch>
+     <step>G</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>12</duration>
+    <tie type="stop" />
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <tied type="stop" />
+    </notations>
+   </note>
+   <note id="Lower-m92-v1-e2-n1">
+    <rest>
+     <display-step>D</display-step>
+     <display-octave>3</display-octave>
+    </rest>
+    <duration>12</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <staff>1</staff>
+   </note>
+   <direction placement="above">
+    <direction-type>
+     <dynamics>
+      <ff />
+     </dynamics>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <direction placement="above">
+    <direction-type>
+     <words font-style="italic">(shouted)</words>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <note id="Lower-m92-v1-e3-n1">
+    <unpitched>
+     <display-step>G</display-step>
+     <display-octave>3</display-octave>
+    </unpitched>
+    <duration>12</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <notehead>none</notehead>
+    <staff>1</staff>
+   </note>
+   <note id="Lower-m92-v1-e4-n1">
+    <rest>
+     <display-step>D</display-step>
+     <display-octave>3</display-octave>
+    </rest>
+    <duration>12</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <staff>1</staff>
+   </note>
+  </measure>
+  <measure number="93">
+   <note id="Lower-m93-v1-e1-n1">
+    <rest>
+     <display-step>D</display-step>
+     <display-octave>3</display-octave>
+    </rest>
+    <duration>12</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <staff>1</staff>
+   </note>
+   <note id="Lower-m93-v1-e2-n1">
+    <pitch>
+     <step>G</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>12</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>1</staff>
+   </note>
+   <note id="Lower-m93-v1-e3-n1">
+    <pitch>
+     <step>G</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>24</duration>
+    <tie type="start" />
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <tied type="start" placement="above" orientation="over" />
+    </notations>
+   </note>
+  </measure>
+ </part>
+</score-partwise>

@@ -420,6 +420,13 @@ export class Note {
         return this.isRestFlag;
     }
 
+    /** Whether the note is a MusicXML <unpitched>, e.g. a drum's or a shouted syllable's. The reader gives a note with a
+     *  <pitch> the display step C and octave 0 (an <unpitched> written there reads as pitched). Same as osmd-dart. */
+    public isUnpitched(): boolean {
+        return !this.isRestFlag && this.displayStepUnpitched !== undefined &&
+            (this.displayStepUnpitched !== NoteEnum.C || (this.displayOctaveUnpitched ?? 0) !== 0);
+    }
+
     /** Note: May be dangerous to use if ParentStaffEntry.VerticalContainerParent etc is not set.
      * better calculate this directly when you have access to the note's measure.
      * whole rest: length = measure length. (4/4 in a 4/4 time signature, 3/4 in a 3/4 time signature, 1/4 in a 1/4 time signature, etc.)

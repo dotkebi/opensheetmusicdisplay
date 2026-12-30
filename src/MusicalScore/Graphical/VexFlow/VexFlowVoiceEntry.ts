@@ -397,6 +397,14 @@ export class VexFlowVoiceEntry extends GraphicalVoiceEntry {
                 stemTransparent = false;
                 break;
             }
+            // An unpitched note without a head but with an XML <stem>: a shouted or spoken syllable, printed as a stem with
+            // its flag (Herbert, Italian Street Song m92: "zing," (shouted)). Same as osmd-dart.
+            if (note.PrintObject && note.Notehead?.Shape === NoteHeadShape.NONE && note.isUnpitched() &&
+                (this.parentVoiceEntry.StemDirectionXml === StemDirectionType.Up ||
+                 this.parentVoiceEntry.StemDirectionXml === StemDirectionType.Down)) {
+                stemTransparent = false;
+                break;
+            }
         }
         // <stem>none</stem> is drawn as a transparent stem, given as its XML stem color (see VoiceGenerator): it stays hidden also
         //   without coloring, which ignores that color, and with ColorStemsLikeNoteheads.

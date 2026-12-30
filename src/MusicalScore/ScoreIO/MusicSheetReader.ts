@@ -959,10 +959,12 @@ export class MusicSheetReader /*implements IMusicSheetReader*/ {
         }
         if (subtitles.length > 0) {
             // A subtitle credit names the work (e.g. "for Bassoon and Piano"); the movement title read from <movement-title>
-            //   stays under it instead of being replaced.
+            //   stays under it instead of being replaced, unless the title already says it ("Lover, Come Back To Me!" over
+            //   "(Marianne)", the song's name being the movement title of the show).
             const movement: string = this.musicSheet.Subtitle?.text;
             const lines: string[] = subtitles.slice();
-            if (movement && !lines.some((line: string): boolean => line.replace(/\s+/g, " ").trim().toLowerCase() ===
+            const heading: string[] = [...(this.musicSheet.Title?.text ?? "").split("\n"), ...lines];
+            if (movement && !heading.some((line: string): boolean => line.replace(/\s+/g, " ").trim().toLowerCase() ===
                 movement.replace(/\s+/g, " ").trim().toLowerCase())) {
                 lines.push(movement);
             }

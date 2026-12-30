@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+ <part-list>
+  <score-part id="Voice">
+   <part-name>Voice</part-name>
+  </score-part>
+ </part-list>
+ <part id="Voice">
+  <measure number="9">
+   <attributes>
+    <divisions>4</divisions>
+    <key>
+     <fifths>0</fifths>
+    </key>
+    <time symbol="common">
+     <beats>4</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <clef number="1">
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+   </attributes>
+   <direction placement="above">
+    <direction-type>
+     <segno />
+    </direction-type>
+    <staff>1</staff>
+    <sound segno="verse" />
+   </direction>
+   <note id="Voice-m9-v1-m9-e1-n1">
+    <rest measure="yes" />
+    <duration>16</duration>
+    <voice>1</voice>
+    <type>whole</type>
+    <staff>1</staff>
+   </note>
+   <backup>
+    <duration>14</duration>
+   </backup>
+   <direction placement="above">
+    <direction-type>
+     <words font-style="italic">Till ready</words>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <forward>
+    <duration>14</duration>
+   </forward>
+  </measure>
+  <measure number="10">
+   <note id="Voice-m10-v1-m10-e1-n1">
+    <rest measure="yes" />
+    <duration>16</duration>
+    <voice>1</voice>
+    <type>whole</type>
+    <staff>1</staff>
+   </note>
+   <barline location="right">
+    <bar-style>light-light</bar-style>
+   </barline>
+  </measure>
+  <measure number="59">
+   <barline location="left">
+    <ending number="2" type="start" />
+   </barline>
+   <attributes>
+    <divisions>4</divisions>
+    <key>
+     <fifths>0</fifths>
+    </key>
+    <time symbol="common">
+     <beats>4</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <clef number="1">
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+   </attributes>
+   <note id="Voice-m59-v1-m59-e1-n1">
+    <pitch>
+     <step>C</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>16</duration>
+    <tie type="start" />
+    <voice>1</voice>
+    <type>whole</type>
+    <staff>1</staff>
+    <notations>
+     <tied type="start" orientation="over" />
+    </notations>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">you.</text>
+     <extend type="start" />
+    </lyric>
+   </note>
+  </measure>
+  <measure number="60">
+   <note id="Voice-m60-v1-m60-e1-n1">
+    <pitch>
+     <step>C</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>8</duration>
+    <tie type="stop" />
+    <tie type="start" />
+    <voice>1</voice>
+    <type>half</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <tied type="stop" />
+     <tied type="start" orientation="over" />
+    </notations>
+    <lyric number="1">
+     <extend type="continue" />
+    </lyric>
+   </note>
+   <note id="Voice-m60-v1-m60-e2-n1">
+    <pitch>
+     <step>C</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>4</duration>
+    <tie type="stop" />
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <tied type="stop" />
+    </notations>
+    <lyric number="1">
+     <extend type="stop" />
+    </lyric>
+   </note>
+   <note id="Voice-m60-v1-m60-e3-n1">
+    <rest>
+     <display-step>C</display-step>
+     <display-octave>5</display-octave>
+    </rest>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <staff>1</staff>
+   </note>
+   <sound dalsegno="verse" time-only="1" />
+   <barline location="right">
+    <bar-style>light-heavy</bar-style>
+    <segno />
+    <ending number="2" type="discontinue" />
+   </barline>
+  </measure>
+ </part>
+</score-partwise>

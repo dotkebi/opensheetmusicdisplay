@@ -1,0 +1,275 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+ <part-list>
+  <score-part id="Voice">
+   <part-name>Voice</part-name>
+  </score-part>
+ </part-list>
+ <part id="Voice">
+  <measure number="25">
+   <attributes>
+    <divisions>4</divisions>
+    <key>
+     <fifths>0</fifths>
+    </key>
+    <time symbol="common">
+     <beats>4</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <clef number="1">
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+   </attributes>
+   <note id="Voice-m25-v1-m25-e1-n1">
+    <pitch>
+     <step>B</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">else</text>
+    </lyric>
+    <lyric number="2">
+     <syllabic>begin</syllabic>
+     <text xml:lang="en">nev</text>
+    </lyric>
+   </note>
+   <note id="Voice-m25-v1-m25-e2-n1">
+    <pitch>
+     <step>B</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">but</text>
+    </lyric>
+    <lyric number="2">
+     <syllabic>end</syllabic>
+     <text xml:lang="en">er</text>
+    </lyric>
+   </note>
+   <note id="Voice-m25-v1-m25-e3-n1">
+    <pitch>
+     <step>B</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>2</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">you</text>
+    </lyric>
+    <lyric number="2">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">did</text>
+    </lyric>
+   </note>
+   <note id="Voice-m25-v1-m25-e4-n1">
+    <pitch>
+     <step>D</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <dot />
+    <stem>up</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">will</text>
+    </lyric>
+    <lyric number="2">
+     <syllabic>begin</syllabic>
+     <text xml:lang="en">be</text>
+    </lyric>
+   </note>
+  </measure>
+  <measure number="26">
+   <note id="Voice-m26-v1-m26-e1-n1">
+    <pitch>
+     <step>G</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>8</duration>
+    <tie type="start" />
+    <voice>1</voice>
+    <type>half</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <notations>
+     <tied type="start" orientation="under" />
+    </notations>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">do,</text>
+     <extend type="start" />
+    </lyric>
+    <lyric number="2">
+     <syllabic>end</syllabic>
+     <text xml:lang="en">fore,</text>
+     <extend type="start" />
+    </lyric>
+   </note>
+   <note id="Voice-m26-v1-m26-e2-n1">
+    <pitch>
+     <step>G</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>6</duration>
+    <tie type="stop" />
+    <voice>1</voice>
+    <type>quarter</type>
+    <dot />
+    <stem>up</stem>
+    <staff>1</staff>
+    <notations>
+     <tied type="stop" />
+    </notations>
+    <lyric number="1">
+     <extend type="stop" />
+    </lyric>
+    <lyric number="2">
+     <extend type="stop" />
+    </lyric>
+   </note>
+   <note id="Voice-m26-v1-m26-e3-n1">
+    <rest />
+    <duration>2</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <staff>1</staff>
+   </note>
+   <barline location="right">
+    <bar-style>light-light</bar-style>
+   </barline>
+  </measure>
+  <measure number="27">
+   <barline location="left">
+    <bar-style>heavy-light</bar-style>
+    <repeat direction="forward" />
+   </barline>
+   <attributes>
+    <time symbol="common">
+     <beats>4</beats>
+     <beat-type>4</beat-type>
+    </time>
+   </attributes>
+   <direction placement="above">
+    <direction-type>
+     <words font-style="normal">CHORUS</words>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <note id="Voice-m27-v1-m27-e1-n1">
+    <pitch>
+     <step>E</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">You</text>
+    </lyric>
+   </note>
+   <note id="Voice-m27-v1-m27-e2-n1">
+    <pitch>
+     <step>B</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>8</duration>
+    <voice>1</voice>
+    <type>half</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">made</text>
+    </lyric>
+   </note>
+   <note id="Voice-m27-v1-m27-e3-n1">
+    <pitch>
+     <step>A</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">me</text>
+    </lyric>
+   </note>
+  </measure>
+  <measure number="28">
+   <note id="Voice-m28-v1-m28-e1-n1">
+    <pitch>
+     <step>G</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>8</duration>
+    <voice>1</voice>
+    <type>half</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">love</text>
+    </lyric>
+   </note>
+   <note id="Voice-m28-v1-m28-e2-n1">
+    <pitch>
+     <step>F</step>
+     <alter>1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <dot />
+    <accidental>sharp</accidental>
+    <stem>up</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">you,</text>
+    </lyric>
+   </note>
+   <note id="Voice-m28-v1-m28-e3-n1">
+    <pitch>
+     <step>E</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>2</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">I</text>
+    </lyric>
+   </note>
+  </measure>
+ </part>
+</score-partwise>

@@ -6,9 +6,60 @@ import {KeyInstruction} from "../../VoiceData/Instructions/KeyInstruction";
 import {ITextTranslation} from "../../Interfaces/ITextTranslation";
 import { log } from "../../../Common/Logging";
 import { PlacementEnum } from "../../VoiceData/Expressions/AbstractExpression";
+import { ChordFrame, ChordFrameBarre, ChordFrameNote } from "../../VoiceData/ChordFrame";
 
 export class ChordSymbolReader {
     public static readChordSymbol(xmlNode: IXmlElement, musicSheet: MusicSheet, activeKey: KeyInstruction): ChordSymbolContainer {
+        const frame: ChordFrame = ChordSymbolReader.readFrame(xmlNode);
+        let chord: ChordSymbolContainer = ChordSymbolReader.readChordText(xmlNode, musicSheet);
+        if (!chord && frame && !xmlNode.element("root") && !xmlNode.element("numeral")) {
+            // only a fretboard diagram, without a chord name (Romberg, Lover, Come Back to Me, ukulele)
+            const placement: PlacementEnum = ChordSymbolReader.readPlacement(xmlNode) === PlacementEnum.Below ?
+                PlacementEnum.Below : PlacementEnum.Above;
+            chord = new ChordSymbolContainer(undefined, ChordSymbolEnum.none, undefined, [], musicSheet.Rules, placement);
+            chord.NumeralText = "";
+        }
+        if (chord) {
+            chord.Frame = frame;
+        }
+        return chord;
+    }
+
+    /** The fretboard diagram (`<frame>`) of a `<harmony>`; undefined if there is none, it isn't to be printed or its size
+     *  makes no sense. */
+    private static readFrame(harmony: IXmlElement): ChordFrame {
+        const frame: IXmlElement = harmony.element("frame");
+        if (!frame || harmony.attribute("print-frame")?.value === "no") {
+            return undefined;
+        }
+        const readNumber: (parent: IXmlElement, name: string) => number =
+            (parent, name) => parseInt(parent.element(name)?.value.trim(), 10);
+        const strings: number = readNumber(frame, "frame-strings");
+        const frets: number = readNumber(frame, "frame-frets");
+        if (!(strings >= 2 && strings <= 12 && frets >= 1 && frets <= 24)) {
+            return undefined;
+        }
+        const notes: ChordFrameNote[] = [];
+        for (const noteNode of frame.elements("frame-note")) {
+            const note: ChordFrameNote = {string: readNumber(noteNode, "string"), fret: readNumber(noteNode, "fret")};
+            if (isNaN(note.string) || isNaN(note.fret)) {
+                continue;
+            }
+            switch (noteNode.element("barre")?.attribute("type")?.value) {
+                case "start":
+                    note.barre = ChordFrameBarre.Start;
+                    break;
+                case "stop":
+                    note.barre = ChordFrameBarre.Stop;
+                    break;
+                default:
+            }
+            notes.push(note);
+        }
+        return new ChordFrame(strings, frets, notes, readNumber(frame, "first-fret") || 1, frame.attribute("unplayed")?.value ?? "x");
+    }
+
+    private static readChordText(xmlNode: IXmlElement, musicSheet: MusicSheet): ChordSymbolContainer {
         const root: IXmlElement = xmlNode.element("root");
         const kind: IXmlElement = xmlNode.element("kind");
         const numeral: IXmlElement = xmlNode.element("numeral");

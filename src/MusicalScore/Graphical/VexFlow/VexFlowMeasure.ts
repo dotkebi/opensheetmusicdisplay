@@ -1198,7 +1198,10 @@ export class VexFlowMeasure extends GraphicalMeasure {
      * A rest the MusicXML puts on a line (display-step) that is drawn over the head of another voice's note at its time moves away
      * from the head, up or down, until it clears it by a quarter of a space: its place is right in the print, where the rest stands
      * beside the head (Rachmaninoff, Cello Sonata Op. 19 IV, Piano m4, m74: a quarter and an 8th rest over the heads of the whole
-     * notes). Not a whole-measure rest in the middle of the measure. What the last call did is taken back first. Same as osmd-dart
+     * notes). A rest on a line between the heads of a chord stands left of the chord, as printed, where there is room after what
+     * comes before it: over or under the chord it can end on its own voice's beam or on the chord's stem (Monaco, You Made Me Love
+     * You, Piano m28; Cohan, You're a Grand Old Flag, Piano m57: octaves of the upper voice around the lower voice's rests).
+     * Not a whole-measure rest in the middle of the measure. What the last call did is taken back first. Same as osmd-dart
      * (clearRestsOfHeldNotes()).
      */
     private clearPositionedRestsOfHeads(): void {
@@ -1212,6 +1215,12 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 if (rest.osmdClearedHeadLines) {
                     rest.setKeyLine(0, rest.getKeyLine(0) - rest.osmdClearedHeadLines);
                     rest.osmdClearedHeadLines = undefined;
+                }
+                if (rest.osmdBesideChord) {
+                    if (rest.getXShift() === rest.osmdBesideChord.xShift) {
+                        rest.setXShift(rest.osmdBesideChord.xShiftBefore);
+                    }
+                    rest.osmdBesideChord = undefined;
                 }
                 if (rest.osmdInvisible || rest.osmdPositionedMeasureRest) {
                     continue;
@@ -1240,6 +1249,17 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 if (heads.length === 0) {
                     continue;
                 }
+                const chordLeft: number = VexFlowMeasure.leftOfChordAround(staffEntry, rest, start - below, start + above);
+                if (chordLeft !== undefined) {
+                    // (the rest's own ink: its box has the accidentals of its column)
+                    const shift: number = chordLeft - 1 - rest.getNoteHeadEndX();
+                    if (shift < 0 && rest.getNoteHeadBeginX() + shift >= this.leftEdgeBefore(staffEntry, rest)) {
+                        const xShiftBefore: number = rest.getXShift();
+                        rest.setXShift(xShiftBefore + shift);
+                        rest.osmdBesideChord = {xShiftBefore, xShift: rest.getXShift()};
+                        continue;
+                    }
+                }
                 const middle: number = (Math.min(...heads.map(head => head.low)) + Math.max(...heads.map(head => head.high))) / 2;
                 const side: number = start === middle ? rest.getStemDirection() : (start > middle ? 1 : -1);
                 let line: number = start;
@@ -1253,6 +1273,82 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 }
             }
         }
+    }
+
+    /** Makes room left of a chord with accidentals for the rest that clearPositionedRestsOfHeads() puts there: the accidentals take
+     *  the room there is before a chord without them. Called once the notes are made, before they are formatted. */
+    private reserveRoomForRestsInChords(): void {
+        for (const staffEntry of this.staffEntries.slice(1)) {
+            const notes: any[] = staffEntry.graphicalVoiceEntries.filter(gve => !gve.parentVoiceEntry.IsGrace)
+                .map(gve => (gve as VexFlowVoiceEntry).vfStaveNote).filter((note: any) => !!note?.getKeyProps);
+            for (const rest of notes) {
+                if (!rest.isRest() || !rest.osmdExplicitRest || rest.osmdInvisible || rest.osmdPositionedMeasureRest) {
+                    continue;
+                }
+                const line: number = rest.getKeyLine(0);
+                if (notes.some(note => {
+                    const lines: number[] = note.getKeyProps().map((props: any) => props.line);
+                    const modifiers: any[] = note.getModifiers?.() ?? note.modifiers ?? [];
+                    return !note.isRest() && lines.some(at => at < line) && lines.some(at => at > line) &&
+                        !modifiers.some(modifier => modifier.getCategory?.() === "strokes") &&
+                        modifiers.some(modifier => modifier.getCategory?.() === "accidentals" &&
+                            Math.abs(lines[modifier.index] - line) < 2.5);
+                })) {
+                    rest.setExtraLeftPx(rest.getGlyphWidth());
+                }
+            }
+        }
+    }
+
+    /** The left end of the one chord at the staff entry with heads both over and under the rest's line, with its accidentals beside
+     *  the rest (which reaches from the line low to high). Undefined without such a chord, or where it has an arpeggio. */
+    private static leftOfChordAround(staffEntry: GraphicalStaffEntry, rest: any, low: number, high: number): number {
+        const line: number = rest.getKeyLine(0);
+        for (const gve of staffEntry.graphicalVoiceEntries) {
+            const note: any = (gve as VexFlowVoiceEntry).vfStaveNote;
+            if (!note?.getKeyProps || note.isRest() || gve.parentVoiceEntry.IsGrace || note.osmdInvisible ||
+                note.getStave() !== rest.getStave()) {
+                continue;
+            }
+            const lines: number[] = note.getKeyProps().map((props: any) => props.line);
+            if (!lines.some(at => at < line) || !lines.some(at => at > line)) {
+                continue;
+            }
+            const modifiers: any[] = note.getModifiers?.() ?? note.modifiers ?? [];
+            if (modifiers.some(modifier => modifier.getCategory?.() === "strokes")) {
+                return undefined;
+            }
+            let left: number = note.getNoteHeadBeginX();
+            for (const sign of modifiers) {
+                if (sign.getCategory?.() !== "accidentals") {
+                    continue;
+                }
+                const at: number = lines[sign.index];
+                if (at - 1.5 >= high || at + 1.5 <= low) {
+                    continue;
+                }
+                left = Math.min(left, note.getModifierStartXY(VF.Modifier.Position.LEFT, sign.index).x + sign.x_shift - sign.getWidth());
+            }
+            return left;
+        }
+        return undefined;
+    }
+
+    /** The right end of what stands before the staff entry on the rest's staff: the notes of the entry before it, or the start of
+     *  the notes. */
+    private leftEdgeBefore(staffEntry: GraphicalStaffEntry, rest: any): number {
+        const stave: any = rest.getStave();
+        let edge: number = stave ? stave.getNoteStartX() - 2 : Infinity;
+        for (const gve of this.staffEntries[this.staffEntries.indexOf(staffEntry) - 1]?.graphicalVoiceEntries ?? []) {
+            const note: any = (gve as VexFlowVoiceEntry).vfStaveNote;
+            if (!note?.getNoteHeadEndX || note.getStave?.() !== stave) {
+                continue;
+            }
+            const dots: number = (note.getModifiers?.() ?? []).filter((modifier: any) => modifier.getCategory?.() === "dots").length;
+            const flag: boolean = note.hasFlag?.() && note.getStemDirection() === VF.Stem.UP;
+            edge = Math.max(edge, note.getNoteHeadEndX() + 1 + (flag ? 8 : dots * 6));
+        }
+        return edge;
     }
 
     /** VexFlow lines the rests of a tuplet up with its notes. A rest before or after all of them stays on the middle line where the
@@ -1888,9 +1984,8 @@ export class VexFlowMeasure extends GraphicalMeasure {
         if (lastX - VexFlowMeasure.accidentalSpace(last) - firstX >= shortTieCutoff) {
             // A longer tie ends before an accidental its end would run through (a reminder at the tied note: Sullivan,
             //   A Wand'ring Minstrel I, chorus m103 and m105), if that leaves it one staff space.
-            const space: number = VexFlowMeasure.accidentalSpaceInTheWay(last, lastIndices, direction);
-            const beforeAccidental: number = last.getNoteHeadBeginX() - space - 0.2 * last.getStave().getSpacingBetweenLines();
-            if (space > 0 && beforeAccidental < lastX && beforeAccidental - firstX >= shortTieCutoff) {
+            const beforeAccidental: number = VexFlowMeasure.endBeforeAccidental(last, lastIndices, direction);
+            if (beforeAccidental !== undefined && beforeAccidental < lastX && beforeAccidental - firstX >= shortTieCutoff) {
                 anyTie.render_options.last_x_shift = beforeAccidental - lastX;
             }
             return;
@@ -1942,6 +2037,13 @@ export class VexFlowMeasure extends GraphicalMeasure {
         return reach;
     }
 
+    /** Where a tie curved in [direction] to the heads [indices] of a note ends before an accidental it would run through
+     * (accidentalSpaceInTheWay()), undefined if none is in its way. */
+    private static endBeforeAccidental(note: any, indices: number[], direction: number): number | undefined {
+        const reach: number = VexFlowMeasure.accidentalSpaceInTheWay(note, indices, direction);
+        return reach > 0 ? note.getNoteHeadBeginX() - reach - 0.2 * note.getStave().getSpacingBetweenLines() : undefined;
+    }
+
     /** How far (px) the note's head [index] is drawn from its undisplaced heads: on the other side of the stem for a displaced
      * one, as NoteHead.getAbsoluteX(). */
     private static headOffset(note: any, index: number): number {
@@ -1990,7 +2092,9 @@ export class VexFlowMeasure extends GraphicalMeasure {
      * (Vexflow leaves 1 px, 0.1 spaces, after each accidental of a key signature, so 0.2 spaces after its box). When the
      * part is then shorter than 1.5 staff spaces, it runs to the middle of the note head, as fitShortTieToNoteheads()
      * ends a short tie; the end stays at the note head's edge where the note's stem is on the tie's side (a stem-down
-     * note under a tie below), and for displaced (second-interval) note heads.
+     * note under a tie below), and for displaced (second-interval) note heads. In front of an accidental of the chord that
+     * it would run through it ends before that, where one staff space is left for it (Herbert, I'm Falling in Love with
+     * Someone, piano m52).
      * Sets the tie's first_x_shift/last_x_shift; called before each draw. Same rule as osmd-dart's
      * fitTieContinuationToSystemStart().
      */
@@ -2023,10 +2127,16 @@ export class VexFlowMeasure extends GraphicalMeasure {
         if (glyphsEnd !== undefined) {
             start = glyphsEnd + 0.3 * space;
         }
+        const direction: number = anyTie.direction ? anyTie.direction : last.getStemDirection(); // as StaveTie.draw()
+        const beforeAccidental: number = VexFlowMeasure.endBeforeAccidental(last, anyTie.last_indices ?? [0], direction);
+        if (beforeAccidental !== undefined && beforeAccidental < lastX && beforeAccidental - start >= space - 1e-6) {
+            anyTie.render_options.first_x_shift = start - firstX;
+            anyTie.render_options.last_x_shift = beforeAccidental - lastX;
+            return;
+        }
         let end: number = lastX;
         // (1.5 spaces long where the measure made room for it, reserveFirstNoteRoom(): not shorter, whatever the rounding)
         if (lastX - start < 1.5 * space - 1e-6 && last.getExtraLeftPx() === 0 && last.getExtraRightPx() === 0) {
-            const direction: number = anyTie.direction ? anyTie.direction : last.getStemDirection(); // as StaveTie.draw()
             if (!(direction > 0 && last.hasStem() && last.getStemDirection() === VF.Stem.DOWN)) {
                 end = (last.getNoteHeadBeginX() + last.getNoteHeadEndX()) / 2;
             }
@@ -2348,11 +2458,16 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     const offset: number = noteStartX - last.getStave().getNoteStartX();
                     const lastX: number = last.getTieLeftX() + offset;
                     let end: number = lastX;
+                    const placement: PlacementEnum = tie.getTieDirection(previous);
+                    // as VexFlowMusicSheetCalculator.createStaveTie() and StaveTie.draw()
+                    const direction: number = placement === PlacementEnum.Below ? 1 :
+                        placement === PlacementEnum.Above ? -1 : last.getStemDirection();
+                    const beforeAccidental: number =
+                        VexFlowMeasure.endBeforeAccidental(last, [(note as VexFlowGraphicalNote).vfnote[1]], direction);
+                    if (beforeAccidental !== undefined) {
+                        shortfall = Math.max(shortfall, space - (beforeAccidental + offset - start));
+                    }
                     if (lastX - start < 1.5 * space - 1e-6 && last.getExtraLeftPx() === 0 && last.getExtraRightPx() === 0) {
-                        const placement: PlacementEnum = tie.getTieDirection(previous);
-                        // as VexFlowMusicSheetCalculator.createStaveTie() and StaveTie.draw()
-                        const direction: number = placement === PlacementEnum.Below ? 1 :
-                            placement === PlacementEnum.Above ? -1 : last.getStemDirection();
                         if (!(direction > 0 && last.hasStem() && last.getStemDirection() === VF.Stem.DOWN)) {
                             end = (last.getNoteHeadBeginX() + last.getNoteHeadEndX()) / 2 + offset;
                         }
@@ -4408,6 +4523,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
             }
         }
 
+        this.reserveRoomForRestsInChords();
         this.alignTremoloStems();
         // const t0: number = performance.now();
         this.finalizeBeams();

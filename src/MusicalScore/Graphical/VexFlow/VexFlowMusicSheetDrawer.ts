@@ -13,6 +13,8 @@ import { ClearanceBox, CrossStaffExpressionClearance } from "./CrossStaffExpress
 import { AbstractGraphicalExpression } from "../AbstractGraphicalExpression";
 import { PointF2D } from "../../../Common/DataObjects/PointF2D";
 import { GraphicalLabel } from "../GraphicalLabel";
+import { GraphicalChordFrameLabel } from "../GraphicalChordFrameLabel";
+import { ChordFrame } from "../../VoiceData/ChordFrame";
 import { VexFlowTextMeasurer } from "./VexFlowTextMeasurer";
 import { Fonts } from "../../../Common/Enums/Fonts";
 import { FontStyles } from "../../../Common/Enums/FontStyles";
@@ -1869,12 +1871,75 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
             for (const graphicalChordContainer of staffEntry.graphicalChordContainers) {
                 const label: GraphicalLabel = graphicalChordContainer.GraphicalLabel;
                 label.SVGNode = this.drawLabel(label, <number>GraphicalLayers.Notes);
+                if (label instanceof GraphicalChordFrameLabel && this.isVisible(label.PositionAndShape)) {
+                    this.drawChordFrame(label);
+                }
             }
         }
         if (this.rules.RenderLyrics) {
             if (staffEntry.LyricsEntries.length > 0) {
                 this.drawLyrics(staffEntry.LyricsEntries, <number>GraphicalLayers.Notes);
             }
+        }
+    }
+
+    /**
+     * Draws the fretboard diagram of a chord symbol, as printed in songs with ukulele chords (Donaldson, My Baby Just Cares
+     * for Me; Romberg, Lover, Come Back to Me): the strings and frets, open at the bottom, a dot for each finger, an arc over
+     * a barre, and nothing on an open string.
+     */
+    private drawChordFrame(label: GraphicalChordFrameLabel): void {
+        const spacing: number = GraphicalChordFrameLabel.Spacing;
+        const radius: number = GraphicalChordFrameLabel.DotRadius;
+        const frame: ChordFrame = label.Frame;
+        const at: PointF2D = label.PositionAndShape.AbsolutePosition;
+        const left: number = at.x + label.GridLeft;
+        const top: number = at.y + label.GridTop;
+        const right: number = left + label.GridWidth;
+        const color: string = label.ColorXML ?? this.rules.DefaultColorChordSymbol ?? "#000000";
+        const xOf: (string: number) => number = string => left + (frame.Strings - string) * spacing;
+        const yOf: (fret: number) => number = fret => top + (fret - frame.FirstFret + 0.5) * spacing;
+        const line: (x1: number, y1: number, x2: number, y2: number) => void = (x1, y1, x2, y2) => {
+            this.drawLine(new PointF2D(x1, y1), new PointF2D(x2, y2), color, 0.1);
+        };
+
+        for (let fret: number = 0; fret < frame.Frets; fret++) {
+            line(left - 0.05, top + fret * spacing, right + 0.05, top + fret * spacing);
+        }
+        for (let i: number = 1; i <= frame.Strings; i++) {
+            line(xOf(i), top, xOf(i), top + label.GridHeight);
+        }
+        for (const dot of frame.Dots) {
+            const points: PointF2D[] = [];
+            for (let i: number = 0; i < 24; i++) {
+                points.push(new PointF2D(xOf(dot.string) + radius * Math.cos(i * Math.PI / 12), yOf(dot.fret) + radius * Math.sin(i * Math.PI / 12)));
+            }
+            this.backend.renderPath(this.applyScreenTransformations(points), true, undefined, color);
+        }
+        for (const muted of frame.MutedStrings) {
+            const x: number = xOf(muted);
+            const y: number = top - 0.5;
+            line(x - 0.25, y - 0.25, x + 0.25, y + 0.25);
+            line(x - 0.25, y + 0.25, x + 0.25, y - 0.25);
+        }
+        for (const barre of frame.Barres) {
+            const x1: number = Math.min(xOf(barre.start), xOf(barre.stop));
+            const x2: number = Math.max(xOf(barre.start), xOf(barre.stop));
+            const y: number = yOf(barre.fret) - radius - 0.1;
+            const dx: number = (x2 - x1) * 0.25;
+            const rise: number = 0.5;
+            this.backend.renderCurve(this.applyScreenTransformations([
+                new PointF2D(x1, y), new PointF2D(x1 + dx, y - rise), new PointF2D(x2 - dx, y - rise), new PointF2D(x2, y),
+                new PointF2D(x1, y - 0.03), new PointF2D(x1 + dx, y - rise - 0.13),
+                new PointF2D(x2 - dx, y - rise - 0.13), new PointF2D(x2, y - 0.03)]));
+        }
+        if (frame.FirstFret > 1) {
+            const height: number = GraphicalChordFrameLabel.FretNumberHeight;
+            const heightInPixel: number = this.calculatePixelDistance(height);
+            this.backend.renderText(heightInPixel, label.Label.fontStyle ?? this.rules.DefaultFontStyle, label.Label.font, `${frame.FirstFret}`,
+                                    heightInPixel, this.applyScreenTransformation(
+                                        new PointF2D(right + radius + 0.3, yOf(frame.FirstFret) - height * 0.65)),
+                                    color, label.Label.fontFamily);
         }
     }
 

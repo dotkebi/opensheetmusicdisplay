@@ -1,0 +1,308 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+ <part-list>
+  <score-part id="V">
+   <part-name>Voice</part-name>
+   <part-abbreviation>V.</part-abbreviation>
+  </score-part>
+ </part-list>
+ <part id="V">
+  <measure number="34">
+   <attributes>
+    <divisions>12</divisions>
+    <key>
+     <fifths>-4</fifths>
+    </key>
+    <time>
+     <beats>3</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <clef>
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+   </attributes>
+   <note id="n-V-34-v1-s1-e1-1">
+    <pitch>
+     <step>B</step>
+     <alter>-1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>12</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1" placement="below">
+     <syllabic>begin</syllabic>
+     <text xml:lang="en">tru</text>
+    </lyric>
+    <lyric number="2" placement="below">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">hope</text>
+    </lyric>
+   </note>
+   <note id="n-V-34-v1-s1-e2-1">
+    <pitch>
+     <step>E</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>12</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <accidental>natural</accidental>
+    <stem>up</stem>
+    <staff>1</staff>
+    <lyric number="1" placement="below">
+     <syllabic>end</syllabic>
+     <text xml:lang="en">ly</text>
+    </lyric>
+    <lyric number="2" placement="below">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">I</text>
+    </lyric>
+   </note>
+   <note id="n-V-34-v1-s1-e3-1">
+    <pitch>
+     <step>F</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>12</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <lyric number="1" placement="below">
+     <syllabic>begin</syllabic>
+     <text xml:lang="en">un</text>
+    </lyric>
+    <lyric number="2" placement="below">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">don’t</text>
+    </lyric>
+   </note>
+  </measure>
+  <measure number="35">
+   <direction placement="above">
+    <direction-type>
+     <words font-style="italic">rit</words>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <note id="n-V-35-v1-s1-e1-1">
+    <pitch>
+     <step>C</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>12</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1" placement="below">
+     <syllabic>middle</syllabic>
+     <text xml:lang="en">ru</text>
+    </lyric>
+    <lyric number="2" placement="below">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">show</text>
+    </lyric>
+   </note>
+   <note id="n-V-35-v1-s1-e2-1">
+    <pitch>
+     <step>B</step>
+     <alter>-1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>24</duration>
+    <tie type="start" />
+    <voice>1</voice>
+    <type>half</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <tied type="start" placement="above" orientation="over" />
+    </notations>
+    <lyric number="1" placement="below">
+     <syllabic>end</syllabic>
+     <text xml:lang="en">ly.</text>
+     <extend type="start" />
+    </lyric>
+    <lyric number="2" placement="below">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">it.</text>
+     <extend type="start" />
+    </lyric>
+   </note>
+  </measure>
+  <measure number="36">
+   <note id="n-V-36-v1-s1-e1-1">
+    <pitch>
+     <step>B</step>
+     <alter>-1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>6</duration>
+    <tie type="stop" />
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <tied type="stop" placement="above" orientation="over" />
+     <fermata type="upright" />
+    </notations>
+    <lyric number="1" placement="below">
+     <extend type="stop" />
+    </lyric>
+    <lyric number="2" placement="below">
+     <extend type="stop" />
+    </lyric>
+   </note>
+   <direction placement="above">
+    <direction-type>
+     <words font-style="italic">molto rit.</words>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <note id="n-V-36-v1-s1-e2-1">
+    <rest />
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <staff>1</staff>
+    <notations>
+     <fermata type="upright" />
+    </notations>
+   </note>
+   <direction placement="above">
+    <direction-type>
+     <dynamics>
+      <pp />
+     </dynamics>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <note id="n-V-36-v1-s1-e3-1">
+    <pitch>
+     <step>E</step>
+     <alter>-1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>12</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <lyric number="1" placement="below">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">For</text>
+    </lyric>
+   </note>
+   <note id="n-V-36-v1-s1-e4-1">
+    <pitch>
+     <step>E</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>12</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <accidental>natural</accidental>
+    <stem>up</stem>
+    <staff>1</staff>
+    <lyric number="1" placement="below">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">I’m</text>
+    </lyric>
+   </note>
+   <barline location="right">
+    <bar-style>light-light</bar-style>
+   </barline>
+  </measure>
+  <measure number="37">
+   <attributes>
+    <time>
+     <beats>3</beats>
+     <beat-type>4</beat-type>
+    </time>
+   </attributes>
+   <direction placement="above">
+    <direction-type>
+     <rehearsal font-weight="bold" enclosure="none">REFRAIN.</rehearsal>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <direction placement="above">
+    <direction-type>
+     <wedge type="crescendo" number="1" />
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <direction placement="above">
+    <direction-type>
+     <words font-style="italic">poco</words>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <note id="n-V-37-v1-s1-e1-1">
+    <pitch>
+     <step>F</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>12</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <lyric number="1" placement="below">
+     <syllabic>begin</syllabic>
+     <text xml:lang="en">fall</text>
+    </lyric>
+   </note>
+   <note id="n-V-37-v1-s1-e2-1">
+    <pitch>
+     <step>C</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>12</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1" placement="below">
+     <syllabic>end</syllabic>
+     <text xml:lang="en">ing</text>
+    </lyric>
+   </note>
+   <direction placement="above">
+    <direction-type>
+     <words font-style="italic">a</words>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <note id="n-V-37-v1-s1-e3-1">
+    <pitch>
+     <step>C</step>
+     <alter>-1</alter>
+     <octave>5</octave>
+    </pitch>
+    <duration>12</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <accidental>flat</accidental>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1" placement="below">
+     <syllabic>single</syllabic>
+     <text xml:lang="en">in</text>
+    </lyric>
+   </note>
+   <direction placement="above">
+    <direction-type>
+     <wedge type="stop" number="1" />
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+  </measure>
+ </part>
+</score-partwise>

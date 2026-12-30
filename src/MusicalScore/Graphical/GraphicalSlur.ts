@@ -2601,7 +2601,11 @@ export class GraphicalSlur extends GraphicalCurve {
 
             if (this.placement === PlacementEnum.Above) {
                 endY = slurEndVE.PositionAndShape.RelativePosition.y + slurEndVE.PositionAndShape.BorderTop;
-                if (this.rules.SlurPlacementUseSkyBottomLine) {
+                if (!slurStartNote && GraphicalSlur.pieceEndsUnderRest(slurEndVE)) {
+                    endX -= 0.7;
+                    slurEndVE.parentStaffEntry.graphicalVoiceEntries.filter(other => other !== slurEndVE)
+                        .forEach(rest => this.restsPassedUnder.add(rest));
+                } else if (this.rules.SlurPlacementUseSkyBottomLine) {
                     endY = Math.min(endY, slurEndVE.parentStaffEntry.getSkylineMin());
                 }
             } else {
@@ -2692,7 +2696,11 @@ export class GraphicalSlur extends GraphicalCurve {
         } else if (slurStartNote && !slurEndNote && this.slur.EndNote) {
             const last: GraphicalStaffEntry = this.staffEntries[this.staffEntries.length - 1];
             const lastX: number = last.parentMeasure.PositionAndShape.RelativePosition.x + last.PositionAndShape.RelativePosition.x;
-            endY = this.outOfInkAtEdge(skyBottomLineCalculator, lastX, endX, endY, staffLine.StaffHeight);
+            // (the bracket of a tuplet goes outside the slur, as in the middle of a line: out of it the slur went up nearly
+            //   upright from a low note, Kern, Make Believe, piano m11)
+            endY = last.graphicalVoiceEntries.some(gve => gve.notes.some(note => note.sourceNote.NoteTuplet !== undefined)) ?
+                this.outOfNotesAt(last, endY) :
+                this.outOfInkAtEdge(skyBottomLineCalculator, lastX, endX, endY, staffLine.StaffHeight);
         } else if (!slurStartNote && slurEndNote) {
             const first: GraphicalStaffEntry = this.staffEntries[0];
             // A piece to the first note of the line: between the edge and the note there is only the note's own ink, and
@@ -2750,8 +2758,11 @@ export class GraphicalSlur extends GraphicalCurve {
                 y > 1.5 + GraphicalSlur.endPointMaxPull : y < staffLine.StaffHeight - 1.5 - GraphicalSlur.endPointMaxPull)) {
             // (stays at its notes)
         } else if (this.placement === PlacementEnum.Above) {
-            startY = GraphicalSlur.clampEndPointAbove(startY, staffLine.StaffHeight);
-            endY = GraphicalSlur.clampEndPointAbove(endY, staffLine.StaffHeight);
+            // (not beside its notehead under a rest, see pieceEndsUnderRest(): there it comes down to it)
+            if (slurStartNote || !slurEndNote || !GraphicalSlur.pieceEndsUnderRest(slurEndNote.parentVoiceEntry)) {
+                startY = GraphicalSlur.clampEndPointAbove(startY, staffLine.StaffHeight);
+                endY = GraphicalSlur.clampEndPointAbove(endY, staffLine.StaffHeight);
+            }
         } else if (!ownVoiceOnly) {
             startY = GraphicalSlur.clampEndPointBelow(startY, staffLine.StaffHeight);
             endY = GraphicalSlur.clampEndPointBelow(endY, staffLine.StaffHeight);
@@ -2918,6 +2929,34 @@ export class GraphicalSlur extends GraphicalCurve {
             return y;
         }
         return above ? Math.min(y, ink) : Math.max(y, ink);
+    }
+
+    /** Whether a piece above continued from the system before ends beside its notehead, under the rest of another voice over it: the
+     *  upper voice rests, and the slur is the lower one's (Kern, Make Believe, piano m55: it ended in the 8th rest over the half
+     *  note). As a slur in the line. Same as osmd-dart. */
+    private static pieceEndsUnderRest(end: GraphicalVoiceEntry): boolean {
+        if (end.parentVoiceEntry.StemDirection === StemDirectionType.Up) {
+            return false;
+        }
+        const others: GraphicalVoiceEntry[] = (end.parentStaffEntry.graphicalVoiceEntries ?? []).filter(other =>
+            other !== end && !other.parentVoiceEntry.IsGrace && other.notes.some(note => note.sourceNote.PrintObject));
+        const top: number = end.PositionAndShape.RelativePosition.y + end.PositionAndShape.BorderTop;
+        return others.length > 0 && others.every(other => other.notes[0].sourceNote.isRest() &&
+            GraphicalSlur.restInk(other)?.bottom <= top);
+    }
+
+    /** y at a system edge of a piece continued from (to) another system, out of the notes of the staff entry next to it (their
+     *  heads and stems). Same as osmd-dart. */
+    private outOfNotesAt(staffEntry: GraphicalStaffEntry, y: number): number {
+        for (const entry of staffEntry.graphicalVoiceEntries) {
+            if (entry.notes.length === 0 || entry.notes[0].sourceNote.isRest()) {
+                continue;
+            }
+            const box: BoundingBox = entry.PositionAndShape;
+            y = this.placement === PlacementEnum.Above ? Math.min(y, box.RelativePosition.y + box.BorderTop) :
+                Math.max(y, box.RelativePosition.y + box.BorderBottom);
+        }
+        return y;
     }
 
     /** The least length (in staff spaces) of a piece continued from the system before to its end note (see
