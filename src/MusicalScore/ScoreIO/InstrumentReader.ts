@@ -505,7 +505,8 @@ export class InstrumentReader {
               noteDivisions = this.readDurationDivisions(xmlNode);
               if (!isNaN(noteDivisions)) {
                 noteDuration = new Fraction(noteDivisions, 4 * this.divisions);
-                if (restNote && noteDuration.RealValue > this.ActiveRhythm?.Rhythm.RealValue) {
+                if (restNote && noteDuration.RealValue > this.ActiveRhythm?.Rhythm.RealValue &&
+                    !this.restHasLengthOfItsOwn(xmlNode, noteDuration)) {
                   // bug in Virtual Sheet Music Playground and potentially other exporters
                   //   that assigns 4 quarters (whole note) duration to full measure rest in 2/4 measures
                   // note that this.ActiveRhythm can be undefined in some test samples
@@ -2505,6 +2506,18 @@ export class InstrumentReader {
       typeDuration.Add(addition);
     }
     return typeDuration;
+  }
+
+  /**
+   * Whether the <duration> of a rest longer than the time signature is meant: it is not the length of its written
+   * <type>. An accompaniment waits through a cadenza with a fermata on a half rest whose duration is the whole cadenza
+   * (Arends, Viola Concertino m108: 31 quarters in 3/4). Cut to the time signature, the measure lasted 3 quarters in
+   * the piano part and everything after it came too early. An exporter's whole rest of 4 quarters in a shorter measure
+   * has the length of its type and is still cut.
+   */
+  private restHasLengthOfItsOwn(xmlNode: IXmlElement, duration: Fraction): boolean {
+    const written: number = this.getDottedNoteDurationFromTypeNode(xmlNode).RealValue;
+    return written > 0 && Math.abs(written - duration.RealValue) > 1e-6;
   }
 
   private readExpressionStaffNumber(xmlNode: IXmlElement): number {
