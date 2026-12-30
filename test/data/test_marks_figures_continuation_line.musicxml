@@ -1,0 +1,406 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+ <part-list>
+  <score-part id="P1">
+   <part-name>Continuo.</part-name>
+  </score-part>
+ </part-list>
+ <part id="P1">
+  <measure number="4">
+   <attributes>
+    <divisions>48</divisions>
+    <key>
+     <fifths>4</fifths>
+    </key>
+    <time symbol="common">
+     <beats>4</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <clef>
+     <sign>F</sign>
+     <line>4</line>
+    </clef>
+   </attributes>
+   <note>
+    <grace slash="no" />
+    <pitch>
+     <step>F</step>
+     <alter>1</alter>
+     <octave>3</octave>
+    </pitch>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>up</stem>
+    <notations>
+     <slur number="1" type="start" placement="below" orientation="under" />
+    </notations>
+   </note>
+   <figured-bass placement="below">
+    <figure>
+     <figure-number>5</figure-number>
+     <extend type="start" />
+    </figure>
+    <figure>
+     <figure-number>4</figure-number>
+    </figure>
+    <duration>24</duration>
+   </figured-bass>
+   <figured-bass placement="below">
+    <figure>
+     <extend type="stop" />
+    </figure>
+    <figure>
+     <figure-number>3</figure-number>
+    </figure>
+    <duration>12</duration>
+   </figured-bass>
+   <note>
+    <pitch>
+     <step>E</step>
+     <alter>0</alter>
+     <octave>3</octave>
+    </pitch>
+    <duration>36</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <stem>up</stem>
+    <beam number="1">begin</beam>
+    <notations>
+     <slur number="1" type="stop" placement="below" orientation="under" />
+    </notations>
+   </note>
+   <note>
+    <pitch>
+     <step>E</step>
+     <alter>0</alter>
+     <octave>2</octave>
+    </pitch>
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>32nd</type>
+    <stem>up</stem>
+    <beam number="1">continue</beam>
+    <beam number="2">begin</beam>
+    <beam number="3">begin</beam>
+   </note>
+   <note>
+    <pitch>
+     <step>D</step>
+     <alter>1</alter>
+     <octave>2</octave>
+    </pitch>
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>32nd</type>
+    <stem>up</stem>
+    <beam number="1">end</beam>
+    <beam number="2">end</beam>
+    <beam number="3">end</beam>
+   </note>
+   <figured-bass placement="below">
+    <figure>
+     <figure-number>6</figure-number>
+    </figure>
+    <duration>24</duration>
+   </figured-bass>
+   <note>
+    <pitch>
+     <step>E</step>
+     <alter>0</alter>
+     <octave>2</octave>
+    </pitch>
+    <duration>24</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>up</stem>
+    <beam number="1">begin</beam>
+   </note>
+   <note>
+    <pitch>
+     <step>E</step>
+     <alter>0</alter>
+     <octave>3</octave>
+    </pitch>
+    <duration>24</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>up</stem>
+    <beam number="1">end</beam>
+   </note>
+   <figured-bass placement="below">
+    <figure>
+     <figure-number>4</figure-number>
+    </figure>
+    <duration>24</duration>
+   </figured-bass>
+   <figured-bass placement="below">
+    <figure>
+     <prefix>sharp</prefix>
+    </figure>
+    <duration>12</duration>
+   </figured-bass>
+   <note>
+    <pitch>
+     <step>F</step>
+     <alter>1</alter>
+     <octave>3</octave>
+    </pitch>
+    <duration>36</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <stem>up</stem>
+    <beam number="1">begin</beam>
+   </note>
+   <note>
+    <pitch>
+     <step>F</step>
+     <alter>1</alter>
+     <octave>2</octave>
+    </pitch>
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>32nd</type>
+    <stem>up</stem>
+    <beam number="1">continue</beam>
+    <beam number="2">begin</beam>
+    <beam number="3">begin</beam>
+   </note>
+   <note>
+    <pitch>
+     <step>E</step>
+     <alter>0</alter>
+     <octave>2</octave>
+    </pitch>
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>32nd</type>
+    <stem>up</stem>
+    <beam number="1">end</beam>
+    <beam number="2">end</beam>
+    <beam number="3">end</beam>
+   </note>
+   <figured-bass placement="below">
+    <figure>
+     <figure-number>6</figure-number>
+    </figure>
+    <figure>
+     <prefix>(♯)</prefix>
+    </figure>
+    <duration>24</duration>
+   </figured-bass>
+   <note>
+    <pitch>
+     <step>F</step>
+     <alter>1</alter>
+     <octave>2</octave>
+    </pitch>
+    <duration>24</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>up</stem>
+    <beam number="1">begin</beam>
+   </note>
+   <note>
+    <pitch>
+     <step>F</step>
+     <alter>1</alter>
+     <octave>3</octave>
+    </pitch>
+    <duration>24</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>up</stem>
+    <beam number="1">end</beam>
+   </note>
+  </measure>
+  <measure number="5">
+   <figured-bass placement="below">
+    <figure>
+     <figure-number>5</figure-number>
+     <extend type="start" />
+    </figure>
+    <figure>
+     <figure-number>4</figure-number>
+    </figure>
+    <duration>24</duration>
+   </figured-bass>
+   <figured-bass placement="below">
+    <figure>
+     <extend type="stop" />
+    </figure>
+    <figure>
+     <figure-number>3</figure-number>
+    </figure>
+    <duration>12</duration>
+   </figured-bass>
+   <note>
+    <pitch>
+     <step>G</step>
+     <alter>1</alter>
+     <octave>3</octave>
+    </pitch>
+    <duration>36</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <stem>up</stem>
+    <beam number="1">begin</beam>
+   </note>
+   <note>
+    <pitch>
+     <step>G</step>
+     <alter>1</alter>
+     <octave>2</octave>
+    </pitch>
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>32nd</type>
+    <stem>up</stem>
+    <beam number="1">continue</beam>
+    <beam number="2">begin</beam>
+    <beam number="3">begin</beam>
+   </note>
+   <note>
+    <pitch>
+     <step>F</step>
+     <alter>1</alter>
+     <octave>2</octave>
+    </pitch>
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>32nd</type>
+    <stem>up</stem>
+    <beam number="1">end</beam>
+    <beam number="2">end</beam>
+    <beam number="3">end</beam>
+   </note>
+   <figured-bass placement="below">
+    <figure>
+     <figure-number>6</figure-number>
+    </figure>
+    <duration>24</duration>
+   </figured-bass>
+   <note>
+    <pitch>
+     <step>G</step>
+     <alter>1</alter>
+     <octave>2</octave>
+    </pitch>
+    <duration>24</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>up</stem>
+    <beam number="1">begin</beam>
+   </note>
+   <note>
+    <pitch>
+     <step>G</step>
+     <alter>1</alter>
+     <octave>3</octave>
+    </pitch>
+    <duration>24</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>up</stem>
+    <beam number="1">end</beam>
+   </note>
+   <figured-bass placement="below">
+    <figure>
+     <figure-number>6</figure-number>
+     <extend type="start" />
+    </figure>
+    <figure>
+     <figure-number>5</figure-number>
+     <extend type="start" />
+    </figure>
+    <duration>36</duration>
+   </figured-bass>
+   <note>
+    <pitch>
+     <step>A</step>
+     <alter>1</alter>
+     <octave>3</octave>
+    </pitch>
+    <duration>36</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <accidental>sharp</accidental>
+    <stem>up</stem>
+    <beam number="1">begin</beam>
+   </note>
+   <figured-bass placement="below">
+    <figure>
+     <extend type="continue" />
+    </figure>
+    <figure>
+     <extend type="continue" />
+    </figure>
+    <duration>12</duration>
+   </figured-bass>
+   <note>
+    <pitch>
+     <step>A</step>
+     <alter>1</alter>
+     <octave>2</octave>
+    </pitch>
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>32nd</type>
+    <accidental>sharp</accidental>
+    <stem>up</stem>
+    <beam number="1">continue</beam>
+    <beam number="2">begin</beam>
+    <beam number="3">begin</beam>
+   </note>
+   <note>
+    <pitch>
+     <step>G</step>
+     <alter>1</alter>
+     <octave>2</octave>
+    </pitch>
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>32nd</type>
+    <stem>up</stem>
+    <beam number="1">end</beam>
+    <beam number="2">end</beam>
+    <beam number="3">end</beam>
+   </note>
+   <figured-bass placement="below">
+    <figure>
+     <extend type="stop" />
+    </figure>
+    <figure>
+     <extend type="stop" />
+    </figure>
+   </figured-bass>
+   <note>
+    <pitch>
+     <step>A</step>
+     <alter>1</alter>
+     <octave>2</octave>
+    </pitch>
+    <duration>24</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>up</stem>
+    <beam number="1">begin</beam>
+   </note>
+   <note>
+    <pitch>
+     <step>F</step>
+     <alter>1</alter>
+     <octave>2</octave>
+    </pitch>
+    <duration>24</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>up</stem>
+    <beam number="1">end</beam>
+   </note>
+  </measure>
+ </part>
+</score-partwise>

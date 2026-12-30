@@ -474,7 +474,7 @@ export class ExpressionReader {
             dirContentNode = dirNode.element("rehearsal");
             if (dirContentNode) {
                 const text: string = dirNode.elements("rehearsal").map((rehearsalNode: IXmlElement): string => rehearsalNode.value).join("");
-                this.interpretRehearsalMark(text, currentMeasure, inSourceMeasureCurrentFraction, currentMeasure.MeasureNumber,
+                this.interpretRehearsalMark(text, currentMeasure, timestampFraction, currentMeasure.MeasureNumber,
                                             dirContentNode.attribute("enclosure")?.value);
                 continue;
             }
@@ -1473,7 +1473,18 @@ export class ExpressionReader {
                 figures.lines.push(text);
                 figures.strokes.push(stroke);
                 figures.special.push(stroke !== "" || prefix === "plus" || suffix === "plus");
+            } else if (extend === "stop" || extend === "continue") {
+                // the line after a figure goes on here, in that figure's row: "5 4" to "- 3" has the 3 under the line, beside
+                //   the 4 (Bach, BWV 1035 m4), not in the first row. A blank, so that it is a line of the text.
+                figures.lines.push(" ");
+                figures.strokes.push("");
+                figures.special.push(false);
             }
+        }
+        while (figures.lines[figures.lines.length - 1] === " ") {
+            figures.lines.pop();
+            figures.strokes.pop();
+            figures.special.pop();
         }
         this.pendingFiguredBass.push(figures);
     }
@@ -1541,7 +1552,8 @@ export class ExpressionReader {
     /** The words of measure that stand in for the figures of a `<figured-bass>` (see resolveFiguredBass()): words of
      *  their time and side whose lines are the figures, or the figures that can be written as plain text. */
     private figureWordsOf(measure: SourceMeasure, figures: PendingFiguredBass, taken: Set<UnknownExpression>): UnknownExpression {
-        const plain: string[] = figures.lines.filter((_, index) => !figures.special[index]);
+        const figureLines: string[] = figures.lines.filter(line => line !== " ");
+        const plain: string[] = figures.lines.filter((line, index) => !figures.special[index] && line !== " ");
         const same: (a: string[], b: string[]) => boolean =
             (a, b) => a.length === b.length && a.every((line, index) => line === b[index]);
         for (const multiExpression of measure.StaffLinkedExpressions[this.globalStaffIndex] ?? []) {
@@ -1554,7 +1566,7 @@ export class ExpressionReader {
                     continue;
                 }
                 const lines: string[] = (expression.Label ?? "").split(/[\n\r]+/g).map(line => line.trim()).filter(line => line !== "");
-                if (same(lines, figures.lines) || plain.length > 0 && same(lines, plain)) {
+                if (same(lines, figureLines) || plain.length > 0 && same(lines, plain)) {
                     return expression;
                 }
             }
@@ -1659,7 +1671,11 @@ export class ExpressionReader {
         if (ofThisPart) {
             return;
         }
-        currentMeasure.rehearsalExpressions.push(new RehearsalExpression(text, this.placement, this.globalStaffIndex, enclosure));
+        const mark: RehearsalExpression = new RehearsalExpression(text, this.placement, this.globalStaffIndex, enclosure);
+        if (inSourceMeasureCurrentFraction.RealValue > 0) {
+            mark.timestamp = inSourceMeasureCurrentFraction.clone();
+        }
+        currentMeasure.rehearsalExpressions.push(mark);
     }
     private createNewMultiExpressionIfNeeded(currentMeasure: SourceMeasure, numberXml: number,
         timestamp: Fraction = undefined, playbackTimestamp: Fraction = undefined): MultiExpression {
@@ -1778,7 +1794,7 @@ export class ExpressionReader {
                     if (this.wedgeVoice) {
                         currentMeasure.voiceWedges.push({staff: this.globalStaffIndex, voice: this.wedgeVoice, wedge: continuousDynamicExpression});
                     }
-                    if (this.GraceNotesBefore > 0 && this.GraceNoteFollows && this.offsetDivisions === 0) {
+                    if (this.GraceNotesBefore > 0 && this.offsetDivisions === 0) {
                         continuousDynamicExpression.GraceNotesBeforeStart = this.GraceNotesBefore;
                     }
                     if (this.activeInstantaneousDynamic !== undefined &&

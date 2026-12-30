@@ -8,6 +8,7 @@ import { StemDirectionType, VoiceEntry } from "../../VoiceData/VoiceEntry";
 import { Voice } from "../../VoiceData/Voice";
 import { BoundingBox } from "../BoundingBox";
 import { EngravingRules } from "../EngravingRules";
+import { GraphicalContinuousDynamicExpression } from "../GraphicalContinuousDynamicExpression";
 import { GraphicalMeasure } from "../GraphicalMeasure";
 import { GraphicalNote } from "../GraphicalNote";
 import { GraphicalSlur } from "../GraphicalSlur";
@@ -20,6 +21,8 @@ import { VexFlowMeasure } from "./VexFlowMeasure";
 export interface CrossStaffCurveNote {
     headLeft: number;
     accidentals?: {left: number, right: number, top: number, bottom: number}[];
+    /** the staccatos and tenutos at the note, which stay between it and a slur on their side */
+    marks?: {above: boolean, top: number, bottom: number}[];
     headRight: number;
     /** the notehead's centre line */
     headY: number;
@@ -48,6 +51,8 @@ export interface CrossStaffCurveGeometry {
 /** The drawn notes on the placed staves, in absolute units: VexFlow's pixels over unitInPixels (the staves are at
  *  their absolute positions when a measure is drawn, VexFlowMeasure.setAbsoluteCoordinates). */
 export class CrossStaffCurveDrawGeometry implements CrossStaffCurveGeometry {
+    /** staccato, staccatissimo and tenuto (see GraphicalSlur.articulationsInsideSlur) */
+    private static readonly marksInsideSlur: string[] = ["a.", "av", "a-"];
     public readonly hasBeams: boolean = true;
     public readonly unitInPixels: number;
     constructor(unitInPixels: number) {
@@ -83,6 +88,14 @@ export class CrossStaffCurveDrawGeometry implements CrossStaffCurveGeometry {
                 left: box.getX() / u, right: (box.getX() + box.getW()) / u,
                 top: box.getY() / u, bottom: (box.getY() + box.getH()) / u,
             })),
+            marks: vfNote.getModifiers()
+                .filter((modifier: any) => modifier instanceof VF.Articulation &&
+                    CrossStaffCurveDrawGeometry.marksInsideSlur.indexOf((modifier as any).type) >= 0)
+                .map((mark: any) => ({ mark, extent: mark.inkYExtent?.() }))
+                .filter(({ extent }: any) => !!extent)
+                .map(({ mark, extent }: any) => ({
+                    above: mark.getPosition() === VF.Modifier.Position.ABOVE, top: extent.top / u, bottom: extent.bottom / u,
+                })),
             headRight: vfNote.getNoteHeadEndX() / u,
             headY: ys[Math.min(Math.max(index, 0), ys.length - 1)] / u,
             stem: 0, stemX: 0, stemTip: 0, beamCount: 0,
@@ -291,8 +304,70 @@ export class CrossStaffCurve {
         return this.endNote.parentVoiceEntry?.parentStaffEntry?.parentMeasure?.ParentStaffLine;
     }
 
-    /** Calculates the curve in the geometry's frame. False when its notes are not both placed in one system. */
+    /** The ends of the lines of the wedges the slur is to go around, see calculate(). */
+    private wedgePoints: PointF2D[] = [];
+
+    /**
+     * Calculates the curve in the geometry's frame. False when its notes are not both placed in one system.
+     * A slur from the lower staff up to a note of the upper one, under its notes, takes a wedge under the upper staff's notes in as
+     * it does the notes, rather than run through it (down to the lower staff, over its notes, one over them): the print bends the
+     * slur around the wedge's end up to its last note (Elgar, Salut d'amour, piano m79-81: the crescendo under the right hand,
+     * the slur from the left hand's G#3 past its right end to the G#4). Where no clean curve does, as without the wedge. As in
+     * osmd-dart.
+     */
     public calculate(rules: EngravingRules, geometry: CrossStaffCurveGeometry): boolean {
+        this.wedgePoints = [];
+        if (!this.calculateClearOfAccidentals(rules, geometry)) {
+            return false;
+        }
+        const wedges: PointF2D[][] = this.isTie || !geometry.hasBeams ? [] : this.wedgesInside(geometry);
+        const crossed: (wedge: PointF2D[]) => boolean = wedge => {
+            const xs: number[] = wedge.map(p => p.x);
+            const ys: number[] = wedge.map(p => p.y);
+            return CrossStaffCurve.heightsWithin(this.sample(), Math.min(...xs), Math.max(...xs))
+                .some(y => y > Math.min(...ys) - 0.1 && y < Math.max(...ys) + 0.1);
+        };
+        if (!wedges.some(crossed)) {
+            return true;
+        }
+        const wasHull: boolean = this.followsHull;
+        const uncleared: number = this.unclearedObstacles;
+        this.wedgePoints = wedges.flat();
+        if (this.calculateClearOfAccidentals(rules, geometry) && (wasHull || !this.followsHull) &&
+            this.unclearedObstacles <= uncleared && !wedges.some(crossed)) {
+            return true;
+        }
+        this.wedgePoints = [];
+        return this.calculateClearOfAccidentals(rules, geometry);
+    }
+
+    /** The ends of the lines of each wedge of the end note's staff on the slur's inner side: under the upper staff for a slur below
+     *  that ends there, over the lower one for a slur above. */
+    private wedgesInside(geometry: CrossStaffCurveGeometry): PointF2D[][] {
+        const line: StaffLine = this.endLine;
+        const below: boolean = this.placement === PlacementEnum.Below;
+        const origin: PointF2D = geometry.origin(line);
+        const startY: number = geometry.origin(this.startLine).y;
+        if (below ? startY <= origin.y : startY >= origin.y) {
+            return [];
+        }
+        const result: PointF2D[][] = [];
+        for (const expression of line.AbstractExpressions) {
+            if (!(expression instanceof GraphicalContinuousDynamicExpression) || expression.IsVerbal || expression.Lines.length < 2 ||
+                (expression.ContinuousDynamic.Placement === PlacementEnum.Below) !== below) {
+                continue;
+            }
+            const points: PointF2D[] = expression.Lines.flatMap(l => [l.Start, l.End])
+                .map(p => new PointF2D(origin.x + p.x, origin.y + p.y));
+            if (Math.min(...points.map(p => p.x)) > this.startPoint.x && Math.max(...points.map(p => p.x)) < this.endPoint.x) {
+                result.push(points);
+            }
+        }
+        return result;
+    }
+
+    /** The curve clear of the accidentals it passes, see calculate(). */
+    private calculateClearOfAccidentals(rules: EngravingRules, geometry: CrossStaffCurveGeometry): boolean {
         const startLine: StaffLine = this.startLine;
         const endLine: StaffLine = this.endLine;
         if (!startLine || !endLine || startLine.ParentMusicSystem !== endLine.ParentMusicSystem) {
@@ -564,6 +639,7 @@ export class CrossStaffCurve {
         if (!best) {
             return false;
         }
+        best = this.besideEndAccidentals(rules, geometry, startLine, otherLine, start, end, inner, below, best) ?? best;
         this.placement = below ? PlacementEnum.Below : PlacementEnum.Above;
         gSlur.placement = this.placement;
         this.segments = best.segments;
@@ -582,6 +658,36 @@ export class CrossStaffCurve {
         gSlur.bezierEndControlPt = this.segments[this.segments.length - 1][2];
         gSlur.bezierEndPt = this.segments[this.segments.length - 1][3];
         return true;
+    }
+
+    /** A slur to the far side of its end note's notehead (down to a note of the lower staff, under it) through the accidental before
+     *  it: it ends left of the accidental, at the notehead's height, as printed (Fauré, Op. 16, piano m10, m69: from under the
+     *  right hand's A3 down to the E#3 of the left hand's staff, the slur ending beside its sharp). Undefined where it doesn't run
+     *  through one, or no clean curve goes there. As in osmd-dart. */
+    private besideEndAccidentals(rules: EngravingRules, geometry: CrossStaffCurveGeometry, startLine: StaffLine, otherLine: StaffLine,
+                                 start: CrossStaffCurveNote, end: CrossStaffCurveNote, inner: CrossStaffCurveNote[], below: boolean,
+                                 fit: SlurFit): SlurFit {
+        const accidentals: CrossStaffCurveNote["accidentals"] = end.accidentals ?? [];
+        if (startLine === otherLine || this.endLine !== otherLine || fit.endAtStem || accidentals.length === 0 ||
+            (below ? end.headY <= start.headY : end.headY >= start.headY) ||
+            !CrossStaffCurve.sampleOf(fit.segments, 32).some(p => accidentals.some(acc =>
+                p.x > acc.left - 0.1 && p.x < acc.right + 0.1 && p.y > acc.top && p.y < acc.bottom))) {
+            return undefined;
+        }
+        const p3: PointF2D = new PointF2D(Math.min(...accidentals.map(acc => acc.left)) - 0.25, end.headY + (below ? 0.4 : -0.4));
+        // (from further left under its first notehead where the notes stand close)
+        const from: PointF2D = fit.segments[0][0];
+        const p0: PointF2D = new PointF2D(Math.min(from.x, p3.x - 0.4), from.y);
+        if (p0.x < from.x && (fit.startAtStem || p0.x < start.headLeft)) {
+            return undefined;
+        }
+        const points: PointF2D[] = inner.flatMap(note => this.noteObstacles(note, below))
+            .filter(point => point.x > p0.x + 0.1 && point.x < p3.x - 0.1);
+        const segments: Segment[] = this.fitArch(rules, p0, p3, points, below);
+        if (CrossStaffCurve.uncleared(segments, points, below) > 0 || !this.passesClear(geometry, segments, [startLine, otherLine])) {
+            return undefined;
+        }
+        return { segments, hull: false, uncleared: 0, startAtStem: fit.startAtStem, endAtStem: false };
     }
 
     /** A steep slur from a grace note to the note over (under) it on the other staff, placed on the grace note's far side, started
@@ -815,6 +921,7 @@ export class CrossStaffCurve {
         const candidates: PointF2D[] = [
             ...CrossStaffCurve.lineObstacles(rules, far, farOrigin, below, fromX, toX).filter(point => !overEdge(point)),
             ...inner.flatMap(note => this.noteObstacles(note, below)),
+            ...this.wedgePoints,
             ...(geometry.hasBeams ? this.beamObstacles(geometry, below) : []),
             // The number on the outside of the starting staff belongs inside
             // a descending (ascending below) slur, just like the first beam.
@@ -1164,7 +1271,10 @@ export class CrossStaffCurve {
         if (atStem) {
             return new PointF2D(note.stemX, note.stemTip + side * gap);
         }
-        return new PointF2D(headCenterX(note) + (isStart ? 0.2 : -0.2), (below ? headBottom(note) : headTop(note)) + side * gap);
+        // (beyond a staccato or tenuto on the slur's side)
+        const y: number = (note.marks ?? []).filter(mark => mark.above !== below).reduce(
+            (far, mark) => below ? Math.max(far, mark.bottom) : Math.min(far, mark.top), below ? headBottom(note) : headTop(note));
+        return new PointF2D(headCenterX(note) + (isStart ? 0.2 : -0.2), y + side * gap);
     }
 
     /** The notes of the curve's measures on both staves (or on one of them, on), any voice, across its width — but its own two. */
@@ -1294,7 +1404,9 @@ export class CrossStaffCurve {
             CrossStaffCurve.distanceToPolyline(samples, new PointF2D(x, y)) >= CrossStaffCurve.MinClearance)));
     }
 
-    /** A note's ink on the slur's side: its notehead, and its stem's end when the stem points that way. */
+    /** A note's ink on the slur's side: its notehead, a staccato or tenuto there (Elgar, Salut d'amour, piano m15: the slur from the left
+     *  hand's G#3 under two more chords with tenutos up to the right hand went through the last tenuto), and its stem's end when the
+     *  stem points that way. */
     private noteObstacles(note: CrossStaffCurveNote, below: boolean): PointF2D[] {
         const y: number = below ? headBottom(note) : headTop(note);
         const result: PointF2D[] = [new PointF2D(note.headLeft, y), new PointF2D(note.headRight, y)];
@@ -1303,6 +1415,12 @@ export class CrossStaffCurve {
             const far: number = below ? acc.bottom + this.accidentalRoom : acc.top - this.accidentalRoom;
             const shoulder: number = this.accidentalRoom > 0 ? CrossStaffCurve.AccidentalShoulder : 0;
             result.push(new PointF2D(acc.left - shoulder, far), new PointF2D(acc.right + shoulder, far));
+        }
+        for (const mark of note.marks ?? []) {
+            if (mark.above !== below) {
+                const far: number = below ? mark.bottom : mark.top;
+                result.push(new PointF2D(note.headLeft, far), new PointF2D(note.headRight, far));
+            }
         }
         if (note.stem === (below ? -1 : 1)) {
             result.push(new PointF2D(note.stemX, note.stemTip));
@@ -1802,7 +1920,9 @@ export class CrossStaffCurve {
      * (Enescu, Konzertstück, piano m151; Schumann, Op. 70, piano m35: a slur from the left hand's note at the wedge's
      * start up to the right hand; moved, the wedge was still crossed, on the left hand's notes, or the staves went far
      * apart for it). Bowen m142's crescendo is a third of the way from the curve's end on its staff to its other end at
-     * most. As in osmd-dart.
+     * most. Nor does a wedge under its staff move for a curve bowing down that ends on that staff, right of it (over its staff for one
+     * bowing up): that slur goes around the wedge (calculate()); moved, the wedge pushed the staves far apart and was still
+     * crossed (Elgar, Salut d'amour, piano m80). As in osmd-dart.
      */
     public static wedgeMove(curves: PointF2D[][], left: number, right: number, top: number, bottom: number,
                             below: boolean, staffTop: number = 0, staffHeight: number = 4): number {
@@ -1817,6 +1937,9 @@ export class CrossStaffCurve {
                 continue;
             }
             const anchored: PointF2D = other === curve[0] ? curve[curve.length - 1] : curve[0];
+            if (other === curve[0] && left > other.x && right < anchored.x && CrossStaffCurve.bowsDown(curve) === below) {
+                continue;
+            }
             if (CrossStaffCurve.follow(anchored, other, left) > CrossStaffCurve.wedgeFollowMax ||
                 CrossStaffCurve.follow(anchored, other, right) > CrossStaffCurve.wedgeFollowMax) {
                 continue;
@@ -1830,6 +1953,14 @@ export class CrossStaffCurve {
                 : Math.min(move, Math.min(...inRange) - clearance - bottom);
         }
         return move;
+    }
+
+    /** Whether the sampled curve bows down from the line between its ends. */
+    private static bowsDown(curve: PointF2D[]): boolean {
+        const a: PointF2D = curve[0];
+        const b: PointF2D = curve[curve.length - 1];
+        const n: PointF2D = CrossStaffCurve.normal(a, b, true);
+        return curve.reduce((sum, p) => sum + (p.x - a.x) * n.x + (p.y - a.y) * n.y, 0) > 0;
     }
 
     /** How much of the other staff's move the curve from anchored (its end on the wedge's staff) to other follows at x:

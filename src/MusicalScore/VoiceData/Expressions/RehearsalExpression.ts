@@ -1,4 +1,5 @@
 import { AbstractExpression, PlacementEnum } from "./AbstractExpression";
+import { Fraction } from "../../../Common/DataObjects/Fraction";
 
 export class RehearsalExpression extends AbstractExpression {
     /** @param staffIndex the staff the mark was read on, as an index into MusicSheet.Staves (the column index of
@@ -18,4 +19,8 @@ export class RehearsalExpression extends AbstractExpression {
     /** The MusicXML `enclosure` of the `<rehearsal>`: "none" draws the mark without its box (Boccherini, Cello Concerto
      *  No. 2 III). undefined = the default box. As osmd_dart. */
     public enclosure: string;
+    /** Where in the measure the mark is written, if that is after its start: it is drawn above the note or rest at that time
+     *  (Schumann, Märchenbilder Op. 113 IV viola: B at the second beat of m38). undefined = the measure's start.
+     *  As osmd_dart. */
+    public timestamp: Fraction;
 }

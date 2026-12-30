@@ -911,8 +911,26 @@ export class Articulation extends Modifier {
         glyph.getMetrics().height > 0.8 * staffSpace) {
       y -= staffSpace;
     }
+    y = this.offLinesOfBeamStaves(y, centred, staffSpace);
     this.renderCentred = centred; // VexFlowPatch: (for drawnInk, see draw())
     return this.beyondInnerArticulations(y, centred, staffSpace);
+  }
+
+  // VexFlowPatch: y of a staccato at the end of a stem that goes to a beam in another staff (beamStaves: that beam's staves,
+  //   VexFlowMusicSheetDrawer.prepareCrossStaffBeams()), moved away from the note into that staff's next space or off its outer
+  //   line: snapped to the lines of its own staff only, it lay on one of the other's (Elgar, Salut d'amour, piano m64).
+  offLinesOfBeamStaves(y, centred, staffSpace) {
+    if (this.type !== 'a.' || !this.beamStaves) return y;
+    const above = this.position === ABOVE;
+    const toCentre = centred ? 0 : this.glyph.getMetrics().height / 2 * (above ? -1 : 1);
+    for (const stave of this.beamStaves) {
+      if (stave === this.note.getStave()) continue;
+      const line = (y + toCentre - stave.getYForLine(0)) / staffSpace;
+      if (line > -0.45 && line < 4.45) {
+        return y + ((above ? Math.floor(line + 0.5) - 0.5 : Math.ceil(line - 0.5) + 0.5) - line) * staffSpace;
+      }
+    }
+    return y;
   }
 
   // VexFlowPatch: y, moved away from the note where the articulation would run into one drawn nearer to the note (of a lower
