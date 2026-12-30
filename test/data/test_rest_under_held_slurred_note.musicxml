@@ -1,0 +1,676 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+ <part-list>
+  <score-part id="P">
+   <part-name>Piano</part-name>
+   <part-abbreviation>Pno.</part-abbreviation>
+  </score-part>
+ </part-list>
+ <part id="P">
+  <measure number="3">
+   <attributes>
+    <divisions>4</divisions>
+    <key>
+     <fifths>3</fifths>
+    </key>
+    <time symbol="cut">
+     <beats>2</beats>
+     <beat-type>2</beat-type>
+    </time>
+    <staves>2</staves>
+    <clef number="1">
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+    <clef number="2">
+     <sign>F</sign>
+     <line>4</line>
+    </clef>
+   </attributes>
+   <note id="n-P-3-v1-s1-e1-1">
+    <pitch>
+     <step>D</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <notations>
+     <slur number="1" type="stop" placement="above" orientation="over" />
+    </notations>
+   </note>
+   <note id="n-P-3-v1-s1-e1-2">
+    <chord />
+    <pitch>
+     <step>F</step>
+     <alter>1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-3-v1-s1-e1-3">
+    <chord />
+    <pitch>
+     <step>B</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-3-v1-s1-e2-1">
+    <pitch>
+     <step>D</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <notations>
+     <slur number="1" type="start" placement="above" orientation="over" />
+    </notations>
+   </note>
+   <note id="n-P-3-v1-s1-e2-2">
+    <chord />
+    <pitch>
+     <step>F</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <accidental>natural</accidental>
+    <stem>up</stem>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-3-v1-s1-e2-3">
+    <chord />
+    <pitch>
+     <step>A</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <accidental>natural</accidental>
+    <stem>up</stem>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-3-v1-s1-e2-4">
+    <chord />
+    <pitch>
+     <step>D</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-3-v1-s1-e3-1">
+    <pitch>
+     <step>E</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-3-v1-s1-e3-2">
+    <chord />
+    <pitch>
+     <step>G</step>
+     <alter>1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-3-v1-s1-e3-3">
+    <chord />
+    <pitch>
+     <step>C</step>
+     <alter>1</alter>
+     <octave>5</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-3-v1-s1-e4-1">
+    <pitch>
+     <step>D</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-3-v1-s1-e4-2">
+    <chord />
+    <pitch>
+     <step>G</step>
+     <alter>1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-3-v1-s1-e4-3">
+    <chord />
+    <pitch>
+     <step>B</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>1</staff>
+   </note>
+   <backup>
+    <duration>16</duration>
+   </backup>
+   <note id="n-P-3-v1-s2-e1-1">
+    <pitch>
+     <step>B</step>
+     <octave>2</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>4</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>2</staff>
+   </note>
+   <note id="n-P-3-v1-s2-e1-2">
+    <chord />
+    <pitch>
+     <step>F</step>
+     <alter>1</alter>
+     <octave>3</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>4</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>2</staff>
+   </note>
+   <note id="n-P-3-v1-s2-e1-3">
+    <chord />
+    <pitch>
+     <step>B</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>4</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>2</staff>
+   </note>
+   <note id="n-P-3-v1-s2-e2-1">
+    <pitch>
+     <step>B</step>
+     <octave>2</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>4</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>2</staff>
+    <notations>
+     <slur number="2" type="start" placement="above" orientation="over" />
+    </notations>
+   </note>
+   <note id="n-P-3-v1-s2-e2-2">
+    <chord />
+    <pitch>
+     <step>F</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>4</voice>
+    <type>quarter</type>
+    <accidental>natural</accidental>
+    <stem>down</stem>
+    <staff>2</staff>
+   </note>
+   <note id="n-P-3-v1-s2-e2-3">
+    <chord />
+    <pitch>
+     <step>A</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>4</voice>
+    <type>quarter</type>
+    <accidental>natural</accidental>
+    <stem>down</stem>
+    <staff>2</staff>
+   </note>
+   <note id="n-P-3-v1-s2-e3-1">
+    <pitch>
+     <step>E</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>8</duration>
+    <voice>4</voice>
+    <type>half</type>
+    <stem>down</stem>
+    <staff>2</staff>
+    <notations>
+     <slur number="2" type="stop" placement="above" orientation="over" />
+    </notations>
+   </note>
+   <note id="n-P-3-v1-s2-e3-2">
+    <chord />
+    <pitch>
+     <step>G</step>
+     <alter>1</alter>
+     <octave>3</octave>
+    </pitch>
+    <duration>8</duration>
+    <voice>4</voice>
+    <type>half</type>
+    <stem>down</stem>
+    <staff>2</staff>
+   </note>
+  </measure>
+  <measure number="4">
+   <direction placement="below">
+    <direction-type>
+     <dynamics>
+      <p />
+     </dynamics>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <direction placement="above">
+    <direction-type>
+     <words>Ob.</words>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <direction placement="below">
+    <direction-type>
+     <wedge type="crescendo" number="1" />
+    </direction-type>
+    <offset sound="yes">4</offset>
+    <staff>1</staff>
+   </direction>
+   <note id="n-P-4-v1-s1-e1-1">
+    <pitch>
+     <step>A</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>16</duration>
+    <tie type="start" />
+    <voice>1</voice>
+    <type>whole</type>
+    <staff>1</staff>
+    <notations>
+     <tied type="start" placement="above" orientation="over" />
+     <slur number="1" type="stop" placement="above" orientation="over" />
+    </notations>
+   </note>
+   <direction placement="below">
+    <direction-type>
+     <wedge type="stop" number="1" />
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <backup>
+    <duration>16</duration>
+   </backup>
+   <note id="n-P-4-v2-s1-e1-1">
+    <pitch>
+     <step>E</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>8</duration>
+    <voice>2</voice>
+    <type size="cue">half</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <notations>
+     <slur number="1" type="start" placement="above" orientation="over" />
+    </notations>
+   </note>
+   <note id="n-P-4-v2-s1-e2-1">
+    <pitch>
+     <step>F</step>
+     <alter>1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>8</duration>
+    <voice>2</voice>
+    <type size="cue">half</type>
+    <stem>up</stem>
+    <staff>1</staff>
+   </note>
+   <backup>
+    <duration>16</duration>
+   </backup>
+   <note id="n-P-4-v3-s1-e1-1">
+    <rest />
+    <duration>2</duration>
+    <voice>3</voice>
+    <type>eighth</type>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-4-v3-s1-e2-1">
+    <pitch>
+     <step>A</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>2</duration>
+    <voice>3</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <slur number="2" type="start" placement="below" orientation="under" />
+    </notations>
+   </note>
+   <note id="n-P-4-v3-s1-e3-1">
+    <pitch>
+     <step>C</step>
+     <alter>1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>3</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <slur number="2" type="stop" placement="below" orientation="under" />
+    </notations>
+   </note>
+   <note id="n-P-4-v3-s1-e3-2">
+    <chord />
+    <pitch>
+     <step>E</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>3</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-4-v3-s1-e4-1">
+    <rest />
+    <duration>4</duration>
+    <voice>3</voice>
+    <type>quarter</type>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-4-v3-s1-e5-1">
+    <pitch>
+     <step>A</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>3</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-4-v3-s1-e5-2">
+    <chord />
+    <pitch>
+     <step>C</step>
+     <alter>1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>3</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-4-v3-s1-e5-3">
+    <chord />
+    <pitch>
+     <step>F</step>
+     <alter>1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>3</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+   </note>
+   <backup>
+    <duration>16</duration>
+   </backup>
+   <note id="n-P-4-v1-s2-e1-1">
+    <pitch>
+     <step>A</step>
+     <octave>2</octave>
+    </pitch>
+    <duration>8</duration>
+    <voice>4</voice>
+    <type>half</type>
+    <stem>up</stem>
+    <staff>2</staff>
+   </note>
+   <note id="n-P-4-v1-s2-e2-1">
+    <pitch>
+     <step>E</step>
+     <octave>2</octave>
+    </pitch>
+    <duration>8</duration>
+    <voice>4</voice>
+    <type>half</type>
+    <stem>up</stem>
+    <staff>2</staff>
+   </note>
+  </measure>
+  <measure number="5">
+   <direction placement="below">
+    <direction-type>
+     <wedge type="diminuendo" number="1" />
+    </direction-type>
+    <offset sound="yes">4</offset>
+    <staff>1</staff>
+   </direction>
+   <note id="n-P-5-v1-s1-e1-1">
+    <pitch>
+     <step>A</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>16</duration>
+    <tie type="stop" />
+    <voice>1</voice>
+    <type>whole</type>
+    <staff>1</staff>
+    <notations>
+     <tied type="stop" placement="above" orientation="over" />
+    </notations>
+   </note>
+   <direction placement="below">
+    <direction-type>
+     <wedge type="stop" number="1" />
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <backup>
+    <duration>16</duration>
+   </backup>
+   <note id="n-P-5-v2-s1-e1-1">
+    <pitch>
+     <step>A</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>8</duration>
+    <voice>2</voice>
+    <type size="cue">half</type>
+    <stem>up</stem>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-5-v2-s1-e2-1">
+    <pitch>
+     <step>F</step>
+     <alter>1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>8</duration>
+    <voice>2</voice>
+    <type size="cue">half</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <notations>
+     <slur number="1" type="stop" placement="above" orientation="over" />
+    </notations>
+   </note>
+   <backup>
+    <duration>16</duration>
+   </backup>
+   <note id="n-P-5-v3-s1-e1-1">
+    <rest />
+    <duration>2</duration>
+    <voice>3</voice>
+    <type>eighth</type>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-5-v3-s1-e2-1">
+    <pitch>
+     <step>A</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>2</duration>
+    <voice>3</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <slur number="2" type="start" placement="below" orientation="under" />
+    </notations>
+   </note>
+   <note id="n-P-5-v3-s1-e3-1">
+    <pitch>
+     <step>C</step>
+     <alter>1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>3</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <slur number="2" type="stop" placement="below" orientation="under" />
+    </notations>
+   </note>
+   <note id="n-P-5-v3-s1-e3-2">
+    <chord />
+    <pitch>
+     <step>E</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>3</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-5-v3-s1-e4-1">
+    <rest />
+    <duration>4</duration>
+    <voice>3</voice>
+    <type>quarter</type>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-5-v3-s1-e5-1">
+    <pitch>
+     <step>A</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>3</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-5-v3-s1-e5-2">
+    <chord />
+    <pitch>
+     <step>C</step>
+     <alter>1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>3</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-5-v3-s1-e5-3">
+    <chord />
+    <pitch>
+     <step>F</step>
+     <alter>1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>3</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+   </note>
+   <backup>
+    <duration>16</duration>
+   </backup>
+   <note id="n-P-5-v1-s2-e1-1">
+    <pitch>
+     <step>A</step>
+     <octave>2</octave>
+    </pitch>
+    <duration>8</duration>
+    <voice>4</voice>
+    <type>half</type>
+    <stem>up</stem>
+    <staff>2</staff>
+   </note>
+   <note id="n-P-5-v1-s2-e2-1">
+    <pitch>
+     <step>E</step>
+     <octave>2</octave>
+    </pitch>
+    <duration>8</duration>
+    <voice>4</voice>
+    <type>half</type>
+    <stem>up</stem>
+    <staff>2</staff>
+   </note>
+   <barline location="right">
+    <bar-style>light-light</bar-style>
+   </barline>
+  </measure>
+ </part>
+</score-partwise>

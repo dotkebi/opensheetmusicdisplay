@@ -73,7 +73,7 @@ describe("Slurs, rests and barlines beside other ink", () => {
         expect(to).to.be.lessThan(lower.getYForLine(0));
         // The SVG y is the baseline. Starting a connector there joins the bottom of italic letters to the line.
         const word: SVGTextElement = Array.from(container.querySelectorAll<SVGTextElement>("g.osmd-words text"))
-            .find(label => label.textContent === "dolce");
+            .find(label => label.textContent === "dolcissimo");
         expect(to).to.be.greaterThan(word.y.baseVal.getItem(0).value + 1);
         // drawn: no part of a barline in the gap at the barline's x
         const x: number = upper.getX() + upper.getWidth();

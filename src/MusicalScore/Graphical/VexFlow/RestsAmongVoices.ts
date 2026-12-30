@@ -43,6 +43,10 @@ export function undoRestsAmongVoices(staffEntries: GraphicalStaffEntry[]): void 
  *    piano m210: between a whole G#4 and a dotted half B3, not under the B3 against its stem).
  * 3. A rest over or under another voice's head that touches that note's lone stem goes beside the stem, still at the head
  *    (Franck, Violin Sonata IV piano m206, m207, m210).
+ * 4. A voice's only rest beside another voice's note that has a slur or tie isn't on that note's far side, where the curve runs
+ *    through it, but on its own voice's side, also while the note is held (Kern, Why Do I Love You, piano m4, m20, m92: the
+ *    quarter rests of the lower voice under the whole notes of the melody). Not beside a chord with ties on both sides
+ *    (Saint-Saëns, Cello Concerto No. 1, piano m330).
  * Not a rest the MusicXML puts on a line (display-step). undoRestsAmongVoices() takes back what it did, so drawing again
  * doesn't add it up. Same as osmd-dart (placeRestsAmongVoices()).
  */
@@ -156,12 +160,12 @@ export function placeRestsAmongVoices(staffEntries: GraphicalStaffEntry[], stave
             nextX = stave.getNoteEndX();
         }
 
+        const held: GraphicalVoiceEntry[] = [];
+        for (const staffEntry of staffEntries.slice(0, i)) {
+            held.push(...staffEntry.graphicalVoiceEntries.filter(gve => visible(gve) && !noteOf(gve).isRest() &&
+                gve.parentVoiceEntry.Timestamp.RealValue + gve.notes[0].sourceNote.Length.RealValue > time + 0.0001));
+        }
         if (rests.length === 2) {
-            const held: GraphicalVoiceEntry[] = [];
-            for (const staffEntry of staffEntries.slice(0, i)) {
-                held.push(...staffEntry.graphicalVoiceEntries.filter(gve => visible(gve) && !noteOf(gve).isRest() &&
-                    gve.parentVoiceEntry.Timestamp.RealValue + gve.notes[0].sourceNote.Length.RealValue > time + 0.0001));
-            }
             const [restA, restB]: any[] = rests.map(noteOf);
             const apart: boolean = restA.getKeyLine(0) - restA.glyph.line_below >= restB.getKeyLine(0) + restB.glyph.line_above ||
                 restB.getKeyLine(0) - restB.glyph.line_below >= restA.getKeyLine(0) + restA.glyph.line_above;
@@ -219,6 +223,20 @@ export function placeRestsAmongVoices(staffEntries: GraphicalStaffEntry[], stave
                         moveTo(rest, middle); // against the heads
                     }
                 }
+            }
+        }
+
+        if (rests.length === 1 && notes.length < 2 && [...notes, ...held].some(gve => gve.notes.some(note =>
+            note.sourceNote.NoteSlurs.length > 0 || !!note.sourceNote.NoteTie)) &&
+            ![...notes, ...held].some(gve => gve.notes.filter(note => note.sourceNote.NoteTie).length > 1)) {
+            const rest: any = noteOf(rests[0]);
+            const line: number = voiceLine(rests[0]);
+            const sounding: Span[] = [...notes, ...held].map(headOf);
+            const low: number = Math.min(...sounding.map(head => head.low));
+            const high: number = Math.max(...sounding.map(head => head.high));
+            const side: number = line < low ? -1 : line > high ? 1 : 0; // (0 also without a line)
+            if (side === -1 && rest.getKeyLine(0) > low || side === 1 && rest.getKeyLine(0) < high) {
+                moveTo(rest, outside(rest, side, notes, held));
             }
         }
 

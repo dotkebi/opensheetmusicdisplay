@@ -1,0 +1,212 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+ <part-list>
+  <score-part id="Voice">
+   <part-name print-object="no">PHILIPE</part-name>
+  </score-part>
+ </part-list>
+ <part id="Voice">
+  <measure number="19">
+   <attributes>
+    <divisions>12</divisions>
+    <key>
+     <fifths>1</fifths>
+    </key>
+    <time>
+     <beats>2</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <clef number="1">
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+   </attributes>
+   <note id="Voice-m19-v1-e1-n1">
+    <rest>
+     <display-step>B</display-step>
+     <display-octave>4</display-octave>
+    </rest>
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <staff>1</staff>
+   </note>
+   <direction placement="above">
+    <direction-type>
+     <wedge type="crescendo" number="1" />
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <note id="Voice-m19-v1-e2-n1">
+    <pitch>
+     <step>B</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>begin</syllabic>
+     <text xml:lang="en">for</text>
+    </lyric>
+   </note>
+   <note id="Voice-m19-v1-e3-n1">
+    <pitch>
+     <step>C</step>
+     <alter>1</alter>
+     <octave>5</octave>
+    </pitch>
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <accidental>sharp</accidental>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>middle</syllabic>
+     <text xml:lang="en">ev</text>
+    </lyric>
+   </note>
+   <note id="Voice-m19-v1-e4-n1">
+    <pitch>
+     <step>D</step>
+     <alter>1</alter>
+     <octave>5</octave>
+    </pitch>
+    <duration>6</duration>
+    <tie type="start" />
+    <voice>1</voice>
+    <type>eighth</type>
+    <accidental>sharp</accidental>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <tied type="start" placement="above" orientation="over" />
+    </notations>
+    <lyric number="1">
+     <syllabic>end</syllabic>
+     <text xml:lang="en">er,</text>
+     <extend type="start" />
+    </lyric>
+   </note>
+   <direction placement="above">
+    <direction-type>
+     <wedge type="stop" number="1" />
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+  </measure>
+  <measure number="20">
+   <direction placement="above">
+    <direction-type>
+     <words font-style="italic">rall</words>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <note id="Voice-m20-v1-e1-n1">
+    <pitch>
+     <step>D</step>
+     <alter>1</alter>
+     <octave>5</octave>
+    </pitch>
+    <duration>24</duration>
+    <tie type="stop" />
+    <voice>1</voice>
+    <type>half</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <tied type="stop" />
+    </notations>
+    <lyric number="1">
+     <extend type="stop" />
+    </lyric>
+   </note>
+   <backup>
+    <duration>12</duration>
+   </backup>
+   <direction placement="above">
+    <direction-type>
+     <wedge type="diminuendo" number="1" />
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <forward>
+    <duration>12</duration>
+   </forward>
+   <direction placement="above">
+    <direction-type>
+     <wedge type="stop" number="1" />
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <barline location="right">
+    <bar-style>light-light</bar-style>
+   </barline>
+  </measure>
+  <measure number="21">
+   <barline location="left">
+    <bar-style>heavy-light</bar-style>
+    <repeat direction="forward" />
+   </barline>
+   <attributes>
+    <time>
+     <beats>2</beats>
+     <beat-type>4</beat-type>
+    </time>
+   </attributes>
+   <direction placement="above">
+    <direction-type>
+     <dynamics>
+      <other-dynamics>p-f</other-dynamics>
+     </dynamics>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <direction placement="above">
+    <direction-type>
+     <words font-style="italic">a tempo</words>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <direction placement="above">
+    <direction-type>
+     <words font-style="normal">Refrain</words>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <note id="Voice-m21-v1-e1-n1">
+    <pitch>
+     <step>E</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>12</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>begin</syllabic>
+     <text xml:lang="en">Soft</text>
+    </lyric>
+   </note>
+   <note id="Voice-m21-v1-e2-n1">
+    <pitch>
+     <step>B</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>12</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1">
+     <syllabic>end</syllabic>
+     <text xml:lang="en">ly,</text>
+    </lyric>
+   </note>
+  </measure>
+ </part>
+</score-partwise>

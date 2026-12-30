@@ -881,6 +881,17 @@ export class InstrumentReader {
             const location: IXmlAttribute = xmlNode.attribute("location");
             const locationValue: string = location?.value ?? "right"; // right is assumed by default in MusicXML spec, see #1522
             const isEndingBarline: boolean = (xmlNodeIndex === xmlMeasureListArr.length - 1);
+            // A segno or coda sign on the barline (MusicXML `<barline><segno/>`), e.g. the segno over the final barline that
+            //   sends the player back to the one at the verse (Monaco, You Made Me Love You, m60). It was read nowhere.
+            //   Same as osmd-dart.
+            if (this.repetitionInstructionReader && this.instrument.Staves.length > 0 &&
+                (xmlNode.element("segno") || xmlNode.element("coda"))) {
+              const signTime: Fraction = locationValue === "left" ? new Fraction(0, 1) :
+                locationValue === "middle" ? currentFraction.clone() : Fraction.max(this.measureEndFraction, currentFraction).clone();
+              this.repetitionInstructionReader.handleRepetitionInstructionsFromWordsOrSymbols(
+                xmlNode, locationValue === "left" ? 0 : 1, undefined,
+                { staff: this.instrument.Staves[0], timestamp: signTime, below: false });
+            }
             if (!isEndingBarline && (locationValue === "left" || locationValue === "middle")) {
               // Same as osmd-dart.
               const style: string = xmlNode.element("bar-style")?.value;

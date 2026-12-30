@@ -1611,11 +1611,12 @@ export class MusicSystemBuilder {
                     endLine = omitted ? SystemLinesEnum.None : this.currentSystemParams.systemMeasures[measureIndex].endLine;
                 }
                 // an end repeat barline stays before a start repeat barline that follows a key change (getMeasureEndLine()), and
-                //   the double barline before a thick and thin line without a repeat that follows one
+                //   the double barline before a thick and thin line that follows a new signature, with a repeat (Monaco, You Made
+                //   Me Love You, voice m26-27: a common time sign before the chorus) or without. Same as osmd-dart.
                 const nextMeasure: GraphicalMeasure = staffLine.Measures[measureIndex + 1];
-                const staysBeforeHeavyBarline: boolean = nextMeasureHasRepStartLine && endLine === SystemLinesEnum.DoubleThin &&
-                    nextMeasure?.beginInstructionsWidth > 0 && nextMeasure.parentSourceMeasure?.beginsWithHeavyBarline();
-                if (!nextMeasureHasRepStartLine || endLine === SystemLinesEnum.DotsThinBold || staysBeforeHeavyBarline) {
+                const staysBeforeStartRepeat: boolean = nextMeasureHasRepStartLine && endLine === SystemLinesEnum.DoubleThin &&
+                    nextMeasure?.beginInstructionsWidth > 0;
+                if (!nextMeasureHasRepStartLine || endLine === SystemLinesEnum.DotsThinBold || staysBeforeStartRepeat) {
                     const lineWidth: number = measure.getLineWidth(endLine);
                     let xPos: number = measure.PositionAndShape.RelativePosition.x + measure.PositionAndShape.BorderRight - lineWidth;
                     if (endLine === SystemLinesEnum.DotsBoldBoldDots) {

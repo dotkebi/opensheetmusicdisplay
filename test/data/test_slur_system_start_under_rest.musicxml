@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+ <part-list>
+  <score-part id="Piano">
+   <part-name>Piano</part-name>
+  </score-part>
+ </part-list>
+ <part id="Piano">
+  <measure number="54" implicit="yes">
+   <attributes>
+    <divisions>12</divisions>
+    <key>
+     <fifths>1</fifths>
+    </key>
+    <time>
+     <beats>2</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <staves>2</staves>
+    <clef number="1">
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+    <clef number="2">
+     <sign>F</sign>
+     <line>4</line>
+    </clef>
+   </attributes>
+   <direction placement="above">
+    <direction-type>
+     <words font-style="normal">Allegretto</words>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <direction placement="below">
+    <direction-type>
+     <dynamics>
+      <p />
+     </dynamics>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <note id="Piano-m54-v1-m54-e1-n1">
+    <pitch>
+     <step>D</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <notations>
+     <slur type="start" number="1" placement="above" />
+    </notations>
+   </note>
+   <backup>
+    <duration>6</duration>
+   </backup>
+   <note id="Piano-m54-v5-m54-e1-n1">
+    <rest />
+    <duration>6</duration>
+    <voice>5</voice>
+    <type>eighth</type>
+    <staff>2</staff>
+   </note>
+  </measure>
+  <measure number="55">
+   <print new-system="yes" />
+   <note id="Piano-m55-v1-m55-e1-n1">
+    <rest>
+     <display-step>D</display-step>
+     <display-octave>5</display-octave>
+    </rest>
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <staff>1</staff>
+   </note>
+   <note id="Piano-m55-v1-m55-e2-n1">
+    <pitch>
+     <step>D</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <beam number="1">begin</beam>
+    <notations>
+     <arpeggiate number="1" />
+    </notations>
+   </note>
+   <note id="Piano-m55-v1-m55-e2-n2">
+    <chord />
+    <pitch>
+     <step>B</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <notations>
+     <arpeggiate number="1" />
+    </notations>
+   </note>
+   <note id="Piano-m55-v1-m55-e2-n3">
+    <chord />
+    <pitch>
+     <step>D</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <notations>
+     <arpeggiate number="1" />
+    </notations>
+   </note>
+   <note id="Piano-m55-v1-m55-e3-n1">
+    <rest>
+     <display-step>D</display-step>
+     <display-octave>5</display-octave>
+    </rest>
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <staff>1</staff>
+   </note>
+   <note id="Piano-m55-v1-m55-e4-n1">
+    <pitch>
+     <step>D</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <beam number="1">end</beam>
+    <notations>
+     <arpeggiate number="1" />
+    </notations>
+   </note>
+   <note id="Piano-m55-v1-m55-e4-n2">
+    <chord />
+    <pitch>
+     <step>B</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <notations>
+     <arpeggiate number="1" />
+    </notations>
+   </note>
+   <note id="Piano-m55-v1-m55-e4-n3">
+    <chord />
+    <pitch>
+     <step>D</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <notations>
+     <arpeggiate number="1" />
+    </notations>
+   </note>
+   <backup>
+    <duration>24</duration>
+   </backup>
+   <note id="Piano-m55-v2-m55-e1-n1">
+    <pitch>
+     <step>G</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>24</duration>
+    <voice>2</voice>
+    <type>half</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <slur type="stop" number="1" />
+     <articulations>
+      <tenuto placement="below" />
+     </articulations>
+    </notations>
+   </note>
+   <backup>
+    <duration>24</duration>
+   </backup>
+   <note id="Piano-m55-v5-m55-e1-n1">
+    <pitch>
+     <step>G</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>12</duration>
+    <voice>5</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>2</staff>
+   </note>
+   <note id="Piano-m55-v5-m55-e1-n2">
+    <chord />
+    <pitch>
+     <step>B</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>12</duration>
+    <voice>5</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>2</staff>
+   </note>
+   <note id="Piano-m55-v5-m55-e2-n1">
+    <pitch>
+     <step>D</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>12</duration>
+    <voice>5</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>2</staff>
+   </note>
+  </measure>
+ </part>
+</score-partwise>

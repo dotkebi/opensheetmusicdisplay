@@ -1988,6 +1988,8 @@ export abstract class MusicSheetCalculator {
             }
             const style: SystemLinesEnum = MusicSheetCalculator.endingBarline(sourceMeasure);
             const margin: number = MusicSheetCalculator.wordsBarlineMargin(MusicSheetCalculator.isStrongBarline(style) ? style : undefined);
+            // (after the lines of a begin repeat, where they start: Kern, Why Do I Love You, piano m150 "dolce, con espressione")
+            const repeat: number = sourceMeasure.beginsWithLineRepetition() ? measure.beginInstructionsWidth : 0;
             for (const multiExpression of staffExpressions) {
                 if ((multiExpression.MoodList.length === 0 && multiExpression.UnknownList.length === 0) ||
                     MusicSheetCalculator.wordsAfterFinalBarline(sourceMeasure, multiExpression)) {
@@ -2003,7 +2005,7 @@ export abstract class MusicSheetCalculator {
                     const end: number = Math.max(box.BorderRight + margin,
                                                  // as calculateLabel() ends it
                                                  box.BorderMarginRight * MusicSheetCalculator.labelMarginFactor + this.rules.MeasureRightMargin);
-                    width = Math.max(width, end - box.BorderLeft);
+                    width = Math.max(width, repeat + end - box.BorderLeft);
                 }
             }
         }
@@ -2089,6 +2091,15 @@ export abstract class MusicSheetCalculator {
         const style: SystemLinesEnum = MusicSheetCalculator.endingBarline(measure.parentSourceMeasure);
         const strongBarline: boolean = MusicSheetCalculator.isStrongBarline(style);
         if (!strongBarline && staffLine.Measures[staffLine.Measures.length - 1] !== measure) {
+            // between the staves of an instrument, whose barline goes through there, words that end at the barline or a little past
+            //   it end before it (Kern, Why Do I Love You, piano m183 "Magnolia exit."); longer ones go over it
+            const staves: Staff[] = measure.ParentStaff.ParentInstrument.Staves;
+            const barlineX: number = measureX + measure.PositionAndShape.Size.width;
+            const outerStaff: Staff = placement === PlacementEnum.Below ? staves[staves.length - 1] : staves[0];
+            if (outerStaff !== measure.ParentStaff && x + right > barlineX - MusicSheetCalculator.wordsPlainBarlineGap &&
+                x + right < barlineX + MusicSheetCalculator.wordsPlainBarlineReach) {
+                x = barlineX - MusicSheetCalculator.wordsPlainBarlineGap - right;
+            }
             return Math.max(x, start - left);
         }
         if (strongBarline) {
@@ -2104,8 +2115,27 @@ export abstract class MusicSheetCalculator {
         if (x + right <= limit) {
             return Math.max(x, start - left);
         }
+        // Between the staves of an instrument, whose barlines go through there, words a little too long for the measure stand
+        //   in the middle between them (Kern, Why Do I Love You, piano m183 "Magnolia exit.").
+        const partStaves: Staff[] = measure.ParentStaff.ParentInstrument.Staves;
+        if (strongBarline && staffLine.Measures[staffLine.Measures.length - 1] !== measure &&
+            !measure.parentSourceMeasure.beginsWithLineRepetition() &&
+            (placement === PlacementEnum.Below ? partStaves[partStaves.length - 1] : partStaves[0]) !== measure.ParentStaff) {
+            const spare: number = measure.PositionAndShape.Size.width - MusicSheetCalculator.wordsBetweenBarlinesGap - (right - left);
+            if (spare >= 0) {
+                return Math.max(Math.min(measureX + spare / 2, start) - left, limit - right);
+            }
+        }
         return Math.max(limit - right, Math.min(x, start - left), start - left);
     }
+
+    /** Distance (units) before a plain barline between the staves of an instrument where words end that would end at it, and how far
+     *  past it they would end at most. */
+    private static readonly wordsPlainBarlineGap: number = 0.5;
+    private static readonly wordsPlainBarlineReach: number = 2.0;
+    /** How much less room (units) words that fill a measure between the staves of an instrument have than the measure is wide: the
+     *  lines at its end. */
+    private static readonly wordsBetweenBarlinesGap: number = 0.2;
 
     /** Words after the last note of the piece (e.g. "Fin" written after the final notes or with an offset to the end of
      *  the last measure) have no following staff entry to interpolate to. Anchor them at the measure's last staff entry
@@ -2572,6 +2602,20 @@ export abstract class MusicSheetCalculator {
         }
     }
 
+    /** Whether the "poco" `words` of a direction are the first of "poco a poco" written in separate directions, which belongs to the
+     *  wedge from there on, not to the dynamic at its time: "pp" and "poco" under the wedge, not "poco pp" (Herbert, I'm Falling
+     *  in Love with Someone, piano m37). Same as osmd-dart. */
+    private static beginsPocoAPoco(multiExpression: MultiExpression | MultiTempoExpression, words: string): boolean {
+        if (words.toLowerCase() !== "poco" || !(multiExpression instanceof MultiExpression)) {
+            return false;
+        }
+        const expressions: MultiExpression[] =
+            multiExpression.SourceMeasureParent?.StaffLinkedExpressions.find(staff => staff.includes(multiExpression)) ?? [];
+        const next: MultiExpression = expressions.find(
+            other => other.UnknownList.length > 0 && other.Timestamp.gt(multiExpression.Timestamp));
+        return next !== undefined && /^a( poco)?$/i.test(next.UnknownList[0].Label.trim());
+    }
+
     /**
      * Words and an instantaneous dynamic of the same staff, placement and time are one phrase, engraved on one line: the words
      * go on the dynamic's baseline, before it if they qualify it ("leggero e pp", "sempre p", see
@@ -2591,7 +2635,8 @@ export abstract class MusicSheetCalculator {
         //   Gounod Méditation m33 "piu" + " " + f): "piu   "
         text = text.trim();
         if (!this.rules.PlaceWordsBesideSameTimeDynamic || !measure || text === "" || text.includes("\n") ||
-            (placement !== PlacementEnum.Above && placement !== PlacementEnum.Below) || MusicSheetCalculator.isInstrumentCue(text)) {
+            (placement !== PlacementEnum.Above && placement !== PlacementEnum.Below) || MusicSheetCalculator.isInstrumentCue(text) ||
+            MusicSheetCalculator.beginsPocoAPoco(multiExpression, text)) {
             return undefined;
         }
         // Words qualifying a dynamic also go before one shortly after them (closelyFollowingDynamic()): "più" at the third beat
@@ -3481,6 +3526,10 @@ export abstract class MusicSheetCalculator {
             const obstacle: number = this.firstExpressionDashesObstacleX(staffLine, ownBox, below, pieceStart, endX, y);
             if (obstacle - distance - pieceStart >= dashLength) {
                 pieces.push([pieceStart, obstacle - distance]);
+            } else if (obstacle >= endX && endX - pieceStart >= dashLength) {
+                // nothing in the way: the end is already clear of what follows (Sullivan, Oh, Is There Not One Maiden Breast,
+                //   piano m58 at the end of a system: "cresc." had room for one dash, and got none). Same as osmd-dart.
+                pieces.push([pieceStart, endX]);
             }
             if (obstacle >= endX) {
                 return pieces;
@@ -7014,12 +7063,16 @@ export abstract class MusicSheetCalculator {
             // A time inside the last note of a measure stays in that measure: towards the next measure's first note it went over the
             //   barline when that measure has a clef, key or few notes (Bruch, Kol Nidrei, Violoncello m58: the p at the fourth
             //   beat of a whole note; Popper, Hungarian Rhapsody, Piano m41: a crescendo from the second beat of a half note).
-            //   Same as osmd-dart.
+            //   Also before a measure that begins with a time, key or clef, whose room it had a part of (Romberg, Softly, As in a
+            //   Morning Sunrise, Voice m20: a diminuendo from the second beat of a half note, before a new time signature, was as
+            //   short as an accent). Same as osmd-dart.
             if (firstVisibleMeasureRelativeX <= 0 && timestampQuotient > 0 && leftMeasureEnd !== undefined && timestamp.lt(leftMeasureEnd) &&
                 rightStaffEntry.parentMeasure !== leftMeasure && leftMeasure.ParentStaffLine === staffLine) {
                 const leftTime: Fraction = leftStaffEntry.getAbsoluteTimestamp();
                 const barlineX: number = leftMeasure.PositionAndShape.RelativePosition.x + leftMeasure.PositionAndShape.BorderRight;
-                if (x > barlineX - this.rules.WedgeHorizontalMargin && barlineX > leftX) {
+                const beforeInstructions: boolean = rightStaffEntry.parentMeasure.parentSourceMeasure
+                    ?.FirstInstructionsStaffEntries[leftMeasure.ParentStaff.idInMusicSheet]?.Instructions.length > 0;
+                if ((beforeInstructions || x > barlineX - this.rules.WedgeHorizontalMargin) && barlineX > leftX) {
                     x = leftX + (barlineX - leftX) * Fraction.minus(timestamp, leftTime).RealValue /
                         Fraction.minus(leftMeasureEnd, leftTime).RealValue;
                 }
@@ -9222,12 +9275,17 @@ export abstract class MusicSheetCalculator {
                 // the end staffline's first measure can be missing when it isn't laid out (e.g. a lazy/incremental render batch)
                 endStaffLine.Measures[0]?.staffEntries[0]) {
                 const firstEntry: GraphicalStaffEntry = endStaffLine.Measures[0].staffEntries[0];
-                const secondStartX: number = endStaffLine.Measures[0].PositionAndShape.RelativePosition.x +
+                let secondStartX: number = endStaffLine.Measures[0].PositionAndShape.RelativePosition.x +
                     firstEntry.PositionAndShape.RelativePosition.x + firstEntry.PositionAndShape.BorderMarginLeft;
                 let secondEndX: number = endStaffEntry.parentMeasure.PositionAndShape.RelativePosition.x +
                     endStaffEntry.PositionAndShape.RelativePosition.x +
                     this.extendEndRightInStaffEntry(endStaffEntry, endGraceEntry);
                 secondEndX = Math.min(secondEndX, this.lyricLineLimitBeforeNextSyllable(nextLyricStaffEntry, endStaffLine));
+                // With the next syllable right after the first note, the line was a dot: it starts before that note, up to the
+                //   clef and signatures (Sullivan, The Sun Whose Rays m32: "wake!" held to a 16th, "The" on the next one).
+                //   Same as osmd-dart.
+                secondStartX = Math.min(secondStartX, Math.max(secondEndX - this.rules.LyricExtendMinimumLength,
+                    endStaffLine.Measures[0].PositionAndShape.RelativePosition.x + endStaffLine.Measures[0].beginInstructionsWidth));
                 if (secondEndX > secondStartX) {
                     // at the verse's row in the end staff line, which has rows of its own (Bellini, Vaga luna, voice m29:
                     //   verse 2's line continued at the first system's row, at verse 1's height on the second, into its hyphens)
@@ -9438,6 +9496,11 @@ export abstract class MusicSheetCalculator {
 
     /** Whether the voice has syllables of other verses in the measure, but none of the given verse. */
     private isSungOnlyInOtherVerses(measure: GraphicalMeasure, verseNumber: string, voice: Voice): boolean {
+        // (not a measure in which a note's <lyric> carries the verse's extend on or stops it: Herbert, I'm Falling in Love with
+        //   Someone m35-36, the second verse's last syllable held under a new one of the first. As in osmd-dart.)
+        if (measure.staffEntries.some(staffEntry => this.voiceCarriesExtendInStaffEntry(staffEntry, verseNumber, voice))) {
+            return false;
+        }
         const voiceLyrics: GraphicalLyricEntry[] = measure.staffEntries.flatMap(staffEntry => staffEntry.LyricsEntries)
             .filter(lyricEntry => lyricEntry.LyricsEntry.Parent?.ParentVoice === voice);
         return voiceLyrics.length > 0 && !voiceLyrics.some(lyricEntry => lyricEntry.LyricsEntry.VerseNumber === verseNumber);
@@ -10163,7 +10226,8 @@ export abstract class MusicSheetCalculator {
                     return false;
                 }
                 const text: string = entries.map(entry => (entry.prefix ? entry.prefix + " " : "") + entry.label).join(" ").trim();
-                if (text === "" || text.includes("\n") || MusicSheetCalculator.isInstrumentCue(text)) {
+                if (text === "" || text.includes("\n") || MusicSheetCalculator.isInstrumentCue(text) ||
+                    MusicSheetCalculator.beginsPocoAPoco(multiExpression, text)) {
                     return false;
                 }
                 return (this.sameTimeDynamic(staffLine, multiExpression, placement) ??
