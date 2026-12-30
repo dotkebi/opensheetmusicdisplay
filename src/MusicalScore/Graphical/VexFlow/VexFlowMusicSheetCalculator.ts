@@ -1895,7 +1895,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       elongationFactorForMeasureWidth = result.factor;
       if (this.rules.RenderChordSymbols) {
         elongationFactorForMeasureWidth = Math.max(elongationFactorForMeasureWidth,
-                                                   this.chordFrameElongation(measure.staffEntries, oldMinimumStaffEntriesWidth));
+                                                   this.chordSymbolElongation(measure.staffEntries, oldMinimumStaffEntriesWidth));
       }
       const style: SystemLinesEnum = MusicSheetCalculator.endingBarline(measure.parentSourceMeasure);
       if (MusicSheetCalculator.isStrongBarline(style) && oldMinimumStaffEntriesWidth > 0) {
