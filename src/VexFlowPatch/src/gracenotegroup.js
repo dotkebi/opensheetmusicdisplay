@@ -340,6 +340,8 @@ export class GraceNoteGroup extends Modifier {
             direction * this.render_options.slur_y_shift,
         };
         this.slur.end_on_head = true; // not past it, where another slur starts from the main note
+      } else if (is_stavenote && GraceNoteGroup.dotsBeyondStem(note, direction)) {
+        this.slur.end_on_head = true;
       }
 
       if (this.slur_direction) {
@@ -367,6 +369,16 @@ export class GraceNoteGroup extends Modifier {
     return this.grace_notes.length > 1 &&
       !(note.hasStem() && note.getStemDirection() === -direction) &&
       this.grace_notes.every(n => n.beam && n.hasStem() && n.getStemDirection() === -direction);
+  }
+
+  /**
+   * vexflowpatch: whether the main `note` is dotted and its stem stands on the arc's side: VexFlow ends the arc after the
+   * note's dots, so it ran through the stem to the dot. It ends on the notehead, as printed (Bach, Violin Partita No. 3,
+   * Menuet I m12). Same as osmd-dart VexFlowGraceNoteGroup._dotsBeyondStem.
+   */
+  static dotsBeyondStem(note, direction) {
+    return note.hasStem() && note.getStemDirection() === -direction &&
+      note.getModifiers().some(modifier => modifier.getCategory() === 'dots');
   }
 
   /** vexflowpatch: the ends of the stems after the slur's grace note, for an arc from its stem end (arcFromStemEnd()). */

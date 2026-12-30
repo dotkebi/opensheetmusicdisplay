@@ -506,6 +506,12 @@ export class StaveNote extends StemmableNote {
       const chord = voices.every(note => !note.beam && note.duration === voices[0].duration && note.dots === voices[0].dots &&
         note.explicitStemEntry === voices[0].explicitStemEntry && !StaveNote.hasTremolo(note));
       voices.forEach((note, i) => note.setXShift(chord ? 0 : 4 * i)); // 4 as for crossed stems in formatCollisions()
+      if (!chord) {
+        voices.forEach((note, i) => { // see Beam.clearHeadsOfOtherVoices()
+          const next = voices[i - direction];
+          note.osmdHeadsBeyond = next ? [next] : undefined;
+        });
+      }
       if (chord) {
         voices.slice(1).forEach((note, i) => StaveNote.joinParallelStems(voices[i], note, true));
       } else if (direction === Stem.UP) {
@@ -526,6 +532,11 @@ export class StaveNote extends StemmableNote {
   //   does for three: on one stem, a quarter G4 over a dotted quarter C4 read as a chord (Rachmaninoff, Cello Sonata II,
   //   piano m56). Two that are a chord already, a half note and a shorter one, or two whose stems don't meet, are left to
   //   formatCollisions().
+  //   Beamed ones too where the stems go up: the lower voice stands a little to the right, its stem beside the upper one's,
+  //   as the lower of three does. The upper note moved right by a whole head read as a note after the lower one (Bach, Cello
+  //   Suite No. 2, Sarabande m5, m22 and m26: a quarter under the first note of a beam; Bach-Gesellschaft). Stems down, the
+  //   beam of the upper voice runs into the lower one's heads: left to formatCollisions(). So is an upper note tied on over a
+  //   beamed lower one, whose beam would begin on the tie (Joachim, Hebrew Melodies III, piano m177).
   //   Same as vexflow-dart (StaveNote._placeParallelPair).
   static placeParallelPair(notes) {
     const bottom = note => note.getKeyProps()[0].line;
@@ -535,21 +546,27 @@ export class StaveNote extends StemmableNote {
         .sort((a, b) => bottom(b) - bottom(a));
       if (pair.length !== 2) continue;
       const [upper, lower] = pair;
-      if (!upper.explicitStemEntry || upper.explicitStemEntry !== lower.explicitStemEntry || upper.beam || lower.beam ||
+      if (!upper.explicitStemEntry || upper.explicitStemEntry !== lower.explicitStemEntry ||
+          (upper.beam || lower.beam) && (direction !== Stem.UP || upper.beam === lower.beam) || lower.beam && upper.osmdTiedOn ||
           StaveNote.hasTremolo(upper) || StaveNote.hasTremolo(lower) || bottom(upper) - top(lower) < 1) continue;
       const others = notes.filter(note => !pair.includes(note));
       if (others.some(note => note.isRest() || !note.hasStem() ||
           (direction === Stem.UP ? bottom(lower) - top(note) : bottom(note) - top(upper)) < 1)) continue;
-      const chord = upper.duration === lower.duration && upper.dots === lower.dots;
+      const beamed = !!(upper.beam || lower.beam);
+      const chord = !beamed && upper.duration === lower.duration && upper.dots === lower.dots;
       const inner = direction === Stem.UP ? lower : upper;
       if (others.length === 0 && (chord || bottom(upper) - top(lower) > inner.getStemLength() / 10)) return false;
       // An open and a filled head alone tell their durations on one stem, as engraved (Schumann, Märchenbilder III, viola m18:
       //   a quarter B3 under a half F4+D5).
       const half = note => /^(h|2)$/.test(note.duration);
-      if (others.length === 0 && half(upper) !== half(lower)) return false;
+      if (!beamed && others.length === 0 && half(upper) !== half(lower)) return false;
       others.forEach(note => note.setXShift(0));
       upper.setXShift(0);
-      lower.setXShift(chord ? 0 : 4); // 4 as for crossed stems in formatCollisions()
+      // 4 as for crossed stems in formatCollisions(). Two flags reach down to the lower voice's beam: beside them (Bach,
+      //   Violin Sonata No. 1, Fuga m6; Mozart, K.191 I, right hand m83)
+      const flags = lower.beam && upper.hasFlag() && upper.getBeamCount() > 1;
+      lower.setXShift(chord ? 0 : flags ? upper.getGlyphWidth() + 2 : 4);
+      if (!chord) inner.osmdHeadsBeyond = [inner === lower ? upper : lower]; // see Beam.clearHeadsOfOtherVoices()
       if (chord) {
         StaveNote.joinParallelStems(upper, lower, true);
       } else if (direction === Stem.UP) {
@@ -625,6 +642,7 @@ export class StaveNote extends StemmableNote {
         delete notes[i].osmdJoinedStem;
       }
       notes[i].osmdDotShift = 0; // see placeParallelVoices()
+      notes[i].osmdHeadsBeyond = undefined;
       const props = notes[i].getKeyProps();
       const line = props[0].line;
       let minL = props[props.length - 1].line;
