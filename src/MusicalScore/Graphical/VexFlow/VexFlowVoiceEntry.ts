@@ -100,6 +100,7 @@ export class VexFlowVoiceEntry extends GraphicalVoiceEntry {
             (entry.StemDirectionXml === StemDirectionType.Up || entry.StemDirectionXml === StemDirectionType.Down) &&
             entry.ParentSourceStaffEntry?.VoiceEntries.length > 1) {
             (value as any).explicitStemEntry = entry.ParentSourceStaffEntry;
+            (value as any).osmdTiedOn = entry.Notes.some(note => note.NoteTies.some(tie => tie.Notes[tie.Notes.length - 1] !== note));
         }
     }
 

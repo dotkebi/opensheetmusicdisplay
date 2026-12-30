@@ -563,7 +563,10 @@ export class Beam extends Element {
     // (a note without its ys yet, e.g. before its stave is set, can't be placed: leave the beam)
     if (notes.some(note => !note.isRest() && !(note.ys && note.ys.length > 0))) return;
     const pitched = notes.filter(note => !note.isRest());
-    if (!pitched.some(note => note.getStemDirection() !== dir)) return;
+    if (!pitched.some(note => note.getStemDirection() !== dir)) {
+      this.clearHeadsOfOtherVoices();
+      return;
+    }
     const stave = notes[0].getStave && notes[0].getStave();
     if (!stave || notes.some(note => note.getStave() !== stave)) return;
     const firstX = notes[0].getStemX();
@@ -672,6 +675,47 @@ export class Beam extends Element {
       this.slope = best.slope;
       this.y_shift = best.lineY - firstTipY;
     }
+  }
+
+  // VexFlowPatch: a beam between the heads of its own voice and those of another voice stemmed the same way (osmdHeadsBeyond:
+  //   StaveNote.placeParallelVoices(), placeParallelPair()) lay on the other voice's heads, where the voices are a fifth or a
+  //   sixth apart: a stem ends there. It moves off them, toward its own heads, as engraved (Bach, Violin Sonata No. 1, Fuga
+  //   m58, m61 and m82: three voices in eighths; Bach-Gesellschaft). Not where a stem would be shorter than 1.4 spaces or
+  //   the beams come within a tenth of a space of a head of their own. Same as vexflow-dart Beam.clearHeadsOfOtherVoices().
+  clearHeadsOfOtherVoices() {
+    const { notes, stem_direction: dir, slope, render_options: { beam_width } } = this;
+    const stave = notes[0].getStave && notes[0].getStave();
+    const beyond = notes.filter(note => note.osmdHeadsBeyond && note.osmdHeadsBeyond.length > 0);
+    if (!stave || beyond.length === 0) return;
+    const half = stave.getSpacingBetweenLines() / 2;
+    const thickness = beam_width + (this.getBeamCount() - 1) * beam_width * 1.5;
+    const firstX = notes[0].getStemX();
+    const lastX = notes[notes.length - 1].getStemX();
+    const tipY = this.getBeamYToDraw() + this.y_shift;
+    const lineY = x => tipY + slope * (x - firstX); // the beam's edge away from its own heads
+    let shift = 0; // toward its own heads
+    for (const other of beyond.flatMap(note => note.osmdHeadsBeyond)) {
+      const left = other.getAbsoluteX() + other.getXShift();
+      const from = Math.max(left, firstX);
+      const to = Math.min(left + other.getGlyphWidth(), lastX);
+      if (from > to) continue;
+      const ys = other.getKeyProps().map(key => stave.getYForNote(key.line));
+      const near = (dir === Stem.UP ? Math.max(...ys) : Math.min(...ys)) + dir * half; // the head's edge on the beam's side
+      for (const x of [from, to]) {
+        // (not a beam a quarter of a space beyond that head)
+        if ((lineY(x) + dir * thickness - (near - dir * 2 * half)) * dir > -half / 2) {
+          shift = Math.max(shift, (near - lineY(x)) * dir + 0.5);
+        }
+      }
+    }
+    if (shift === 0) return;
+    const fits = notes.every((note) => {
+      if (note.isRest()) return true;
+      const ys = note.getYs();
+      const stem = ((dir === Stem.UP ? Math.min(...ys) : Math.max(...ys)) - lineY(note.getStemX())) * dir - shift;
+      return stem >= 2.8 * half && stem - thickness >= 1.2 * half;
+    });
+    if (fits) this.y_shift += shift * dir;
   }
 
   // Calculate a slope and y-shift for flat beams
