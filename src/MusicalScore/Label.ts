@@ -2,6 +2,7 @@ import {TextAlignmentEnum} from "../Common/Enums/TextAlignment";
 import {OSMDColor} from "../Common/DataObjects/OSMDColor";
 import {Fonts} from "../Common/Enums/Fonts";
 import {FontStyles} from "../Common/Enums/FontStyles";
+import {TextRun} from "../Common/DataObjects/TextRun";
 
 /**
  * A text label on the graphical music sheet.
@@ -31,6 +32,8 @@ export class Label {
     public language: string;
     public textAlignment: TextAlignmentEnum;
     public IsCreditLabel: boolean = false;
+    /** The parts of the text in fonts of their own (TextRun), undefined for a text in one font. */
+    public textRuns: TextRun[];
 
     public ToString(): string {
         return this.text;

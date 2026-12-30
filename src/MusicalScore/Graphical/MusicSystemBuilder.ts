@@ -1616,6 +1616,13 @@ export class MusicSystemBuilder {
                     const omitted: boolean = sourceMeasure?.omittedEndBars.has(staffLine.ParentStaff.idInMusicSheet) &&
                         this.getLastMeasureOfMultiRest(sourceMeasure) === sourceMeasure;
                     endLine = omitted ? SystemLinesEnum.None : this.currentSystemParams.systemMeasures[measureIndex].endLine;
+                    // (not a repeat barline, or the double barline before a new key for a staff without the thick line)
+                    const ownLine: SystemLinesEnum = sourceMeasure?.ownEndBarStyle(staffLine.ParentStaff.idInMusicSheet);
+                    if (ownLine !== undefined && !omitted && (endLine === SystemLinesEnum.Bold ||
+                        ownLine === SystemLinesEnum.Bold && endLine !== SystemLinesEnum.DotsThinBold &&
+                        endLine !== SystemLinesEnum.DotsBoldBoldDots)) {
+                        endLine = ownLine;
+                    }
                 }
                 // an end repeat barline stays before a start repeat barline that follows a key change (getMeasureEndLine()), and
                 //   the double barline before a thick and thin line that follows a new signature, with a repeat (Monaco, You Made

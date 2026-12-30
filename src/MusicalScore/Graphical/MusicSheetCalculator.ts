@@ -36,6 +36,7 @@ import { SystemLinesEnum } from "./SystemLinesEnum";
 import { MultiTempoExpression } from "../VoiceData/Expressions/MultiTempoExpression";
 import { Repetition } from "../MusicSource/Repetition";
 import { PointF2D } from "../../Common/DataObjects/PointF2D";
+import { TextRun } from "../../Common/DataObjects/TextRun";
 import { SourceStaffEntry } from "../VoiceData/SourceStaffEntry";
 import { BoundingBox } from "./BoundingBox";
 import { GraphicalSlur } from "./GraphicalSlur";
@@ -2411,7 +2412,9 @@ export abstract class MusicSheetCalculator {
                 return "undefined|plain|0";
             }
             const style: string = expression.fontStyle === undefined || expression.fontStyle === FontStyles.Regular ? "plain" : `${expression.fontStyle}`;
-            return `${expression.fontSizeXml}|${style}|${expression.wordsDefaultY ?? 0}`;
+            // (words in several fonts are a label of their own)
+            const runs: string = expression.textRuns ? `|${entries.indexOf(entry)}` : "";
+            return `${expression.fontSizeXml}|${style}|${expression.wordsDefaultY ?? 0}${runs}`;
         };
         // (blank words, as an exporter leaves them, go with the first label)
         const keyed: (entry: MultiExpressionEntry) => boolean = (entry: MultiExpressionEntry): boolean =>
@@ -2575,6 +2578,8 @@ export abstract class MusicSheetCalculator {
                                                  fontStyle, placement, fontHeight);
         const skyBottomCalc: SkyBottomLineCalculator = staffLine.SkyBottomLineCalculator;
         const lineBeforeLabel: number[] = (placement === PlacementEnum.Below ? skyBottomCalc.BottomLine : skyBottomCalc.SkyLine).slice();
+        this.expressionTextRuns = entries.map(entry => entry.expression).find((expression): expression is UnknownExpression =>
+            expression instanceof UnknownExpression && expression.textRuns && expression.Label === combinedExprString.trim())?.textRuns;
         const graphLabel: GraphicalLabel  = besideDynamic ?? this.calculateLabel(staffLine,
                                                                 relative, combinedExprString,
                                                                 fontStyle,
@@ -2590,6 +2595,7 @@ export abstract class MusicSheetCalculator {
                                                                 afterFinalBarlineX !== undefined || overStaffEndX !== undefined || !inRow &&
                                                                 this.fillsLastMeasure(measures[staffIndex], staffLine, relative.x,
                                                                                       combinedExprString, fontStyle, placement, fontHeight));
+        this.expressionTextRuns = undefined;
         graphLabel.SVGClass = "osmd-words";
         graphLabel.Enclosure = (entries[0]?.expression as UnknownExpression)?.enclosure;
         const colorXML: string = entries[0]?.expression.ColorXML;
@@ -2621,6 +2627,9 @@ export abstract class MusicSheetCalculator {
                 // a stacked figure reaches one line's margin to its sides (wordsReach()): calculateLabel() read the line under
                 //   its whole margin box
                 this.placeWordsAtLineInReach(staffLine, graphLabel, isAbove, lineBeforeLabel);
+            }
+            if (isAbove) {
+                this.raiseDescendersOffSlurs(staffLine, graphLabel);
             }
             this.keepWordsClearOfPlacedWords(staffLine, graphLabel, isAbove);
             if (!inRow && withoutDashes) {
@@ -6114,12 +6123,68 @@ export abstract class MusicSheetCalculator {
                 right: t.endsWith("f") ? CrossStaffExpressionClearance.ForteReachRight : 0};
     }
 
+    /** The parts in fonts of their own (Label.textRuns) of the words calculateLabel() is called for. */
+    private expressionTextRuns: TextRun[];
+
+    /** Distance (units) of words between two staves from the line at the start of the system. */
+    private static readonly systemStartLineGap: number = 0.5;
+
+    /** Whether words on the side `placement` of `staffLine` lie between it and another staff of its system. */
+    private static isBetweenStaves(staffLine: StaffLine, placement: PlacementEnum): boolean {
+        const lines: StaffLine[] = staffLine.ParentMusicSystem?.StaffLines;
+        return lines?.length > 1 && staffLine !== (placement === PlacementEnum.Below ? lines[lines.length - 1] : lines[0]);
+    }
+
+    /** Least distance (units) of the letters below the baseline of words above the staff from the top edge of a slur under
+     *  them. */
+    private static readonly descenderSlurGap: number = 0.25;
+
+    /** Moves `graphLabel`, words above the staff placed at the skyline, up until their letters that reach below the baseline
+     *  (g, j, p, q, y) are clear of the slurs under them. The skyline holds a slur's middle in steps and the label's margin
+     *  starts at the letters' feet: the "pp" of "Gretchen appears at the window of the mill." touched a flat long slur
+     *  (Herbert, Moonbeams m4). Same as osmd-dart. */
+    private raiseDescendersOffSlurs(staffLine: StaffLine, graphLabel: GraphicalLabel): void {
+        const line: { text: string, xOffset: number, width: number } = graphLabel.TextLines?.[graphLabel.TextLines.length - 1];
+        const letters: RegExpMatchArray[] = Array.from((line?.text ?? "").matchAll(/[gjpqy]/g));
+        if (staffLine.GraphicalSlurs.length === 0 || letters.length === 0) {
+            return;
+        }
+        const box: BoundingBox = graphLabel.PositionAndShape;
+        const textLeft: number = box.RelativePosition.x + box.BorderLeft + line.xOffset;
+        // (the text's baseline is a fifth of its height above the label's bottom, see MusicSheetDrawer.drawLabel(); the letters
+        //   reach a bit more below it)
+        const foot: number = box.RelativePosition.y + box.BorderBottom + 0.02 * graphLabel.Label.fontHeight;
+        const offset: number = TextRun.count(graphLabel.Label.text) - TextRun.count(line.text);
+        let raise: number = 0;
+        for (const curve of staffLine.GraphicalSlurs) {
+            if (curve.placement !== PlacementEnum.Above || curve.crossStaffCurve || curve.slur.isCrossed() && !curve.isCrossStaffPiece ||
+                !curve.bezierStartPt || !curve.bezierEndPt ||
+                curve.bezierEndPt.x < textLeft || curve.bezierStartPt.x > textLeft + line.width) {
+                continue;
+            }
+            const top: PointF2D[] = curve.topEdge();
+            for (const letter of letters) {
+                const x0: number = textLeft + graphLabel.lineWidth(line.text.substring(0, letter.index), offset);
+                const x1: number = textLeft + graphLabel.lineWidth(line.text.substring(0, letter.index + 1), offset);
+                for (let i: number = 1; i < top.length; i++) {
+                    if (top[i].x >= x0 && top[i - 1].x <= x1) {
+                        raise = Math.max(raise, foot + MusicSheetCalculator.descenderSlurGap - Math.min(top[i - 1].y, top[i].y));
+                    }
+                }
+            }
+        }
+        if (raise > 0) {
+            box.RelativePosition = new PointF2D(box.RelativePosition.x, box.RelativePosition.y - raise);
+        }
+    }
+
     /** An expression's label with its borders, not yet positioned (see calculateLabel()). */
     protected createExpressionLabel(staffLine: StaffLine, combinedString: string, style: FontStyles, placement: PlacementEnum,
                                     fontHeight: number, textAlignment: TextAlignmentEnum = TextAlignmentEnum.CenterBottom): GraphicalLabel {
         const label: Label = new Label(combinedString, textAlignment);
         label.fontStyle = style;
         label.fontHeight = fontHeight;
+        label.textRuns = this.expressionTextRuns;
 
         // TODO_RR: TextHeight from first Entry
         const graphLabel: GraphicalLabel = new GraphicalLabel(label, fontHeight, label.textAlignment, this.rules, staffLine.PositionAndShape);
@@ -6163,6 +6228,17 @@ export abstract class MusicSheetCalculator {
             left += rightShift;
             right += rightShift;
             relative.x += rightShift;
+        }
+        // Words between two staves of the system start clear of the line at its left end, which runs through them there: an
+        //   italic A leaned onto it (Sullivan, When You're Lying Awake m36 "Allegro ma non troppo." over the second staff). Not
+        //   where the staff line has no room for that. Same as osmd-dart.
+        const startLineShift: number = MusicSheetCalculator.systemStartLineGap - relative.x - graphLabel.PositionAndShape.BorderLeft;
+        if (startLineShift > 0 &&
+            relative.x + graphLabel.PositionAndShape.BorderRight + startLineShift <= staffLine.PositionAndShape.Size.width &&
+            MusicSheetCalculator.isBetweenStaves(staffLine, placement)) {
+            left += startLineShift;
+            right += startLineShift;
+            relative.x += startLineShift;
         }
 
         // find allowed position (where the Label can be positioned) from Sky- BottomLine

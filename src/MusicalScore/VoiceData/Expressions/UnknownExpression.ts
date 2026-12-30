@@ -1,6 +1,7 @@
 import { PlacementEnum, AbstractExpression } from "./AbstractExpression";
 import { TextAlignmentEnum } from "../../../Common/Enums/TextAlignment";
 import { FontStyles } from "../../../Common/Enums/FontStyles";
+import { TextRun } from "../../../Common/DataObjects/TextRun";
 
 export class UnknownExpression extends AbstractExpression {
     constructor(label: string, placement: PlacementEnum, textAlignment: TextAlignmentEnum, staffNumber: number) {
@@ -45,6 +46,9 @@ export class UnknownExpression extends AbstractExpression {
      *  or "plus" (a raised 4 or 5, the line ending in "+": printed as a cross on the number's arm), "" for none.
      *  Undefined for words and for figures without strokes. (ExpressionReader.resolveFiguredBass()) */
     public figureStrokes: string[];
+    /** The parts of the words in fonts of their own, where the <words> of one direction differ in font-style or
+     *  font-weight; undefined for words in one font. */
+    public textRuns: TextRun[];
 
     public get Label(): string {
         return this.label;

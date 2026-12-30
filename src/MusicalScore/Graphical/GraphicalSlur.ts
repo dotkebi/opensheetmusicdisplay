@@ -1893,7 +1893,7 @@ export class GraphicalSlur extends GraphicalCurve {
     private otherChordNote(note: Note): GraphicalNote {
         const from: Note = this.slur.StartNote;
         const to: Note = this.slur.EndNote;
-        if (!from || !to || from.ParentVoiceEntry.Notes.length < 3 ||
+        if (!from || !to || from.ParentVoiceEntry.Notes.length < 3 && !this.isInnerOfSlursFromSameNote() ||
             to.SourceMeasure.measureListIndex !== from.SourceMeasure.measureListIndex + 1) {
             return undefined;
         }
@@ -1908,6 +1908,42 @@ export class GraphicalSlur extends GraphicalCurve {
         return other;
     }
 
+    /** Whether another slur starts at the same note, on the same side in the XML, and ends at a note of the same end chord
+     *  further on that side: this is the inner one of slurs that fan out to the notes of a chord, each printed to its own
+     *  notehead. Around the chord the two were one curve (Herbert, Moonbeams, piano m42: E4 to G#4 and to B4 above; Cohan,
+     *  Give My Regards to Broadway: D5 to B4 and to G5). Same as osmd-dart. */
+    private isInnerOfSlursFromSameNote(): boolean {
+        const end: Note = this.slur.EndNote;
+        if (!end?.Pitch || this.slur.PlacementXml !== this.placement) {
+            return false;
+        }
+        const above: boolean = this.placement === PlacementEnum.Above;
+        return (this.slur.StartNote?.NoteSlurs ?? []).some(other => {
+            if (other === this.slur || other.StartNote !== this.slur.StartNote || !other.EndNote?.Pitch ||
+                other.EndNote.ParentVoiceEntry !== end.ParentVoiceEntry || other.PlacementXml !== this.placement ||
+                other.isGraceGroupSlur()) {
+                return false;
+            }
+            const difference: number = other.EndNote.Pitch.getHalfTone() - end.Pitch.getHalfTone();
+            return above ? difference > 0 : difference < 0;
+        });
+    }
+
+    /** The slur's upper edge as it is drawn (VexFlowMusicSheetDrawer.drawSlur(): up to 0.3 beyond a curve above the staff),
+     *  from left to right. */
+    public topEdge(): PointF2D[] {
+        const steps: number = 100;
+        const points: PointF2D[] = [];
+        for (let i: number = 0; i <= steps; i++) {
+            const t: number = i / steps;
+            const s: number = 1 - t;
+            const point: PointF2D = i === steps ? this.bezierEndPt : this.calculateCurvePointAtIndex(t);
+            const thickness: number = this.placement === PlacementEnum.Above ? 0.05 * (s * s * s + t * t * t) + 0.9 * s * t : 0;
+            points.push(new PointF2D(point.x, point.y - thickness));
+        }
+        return points;
+    }
+
     /** Whether the slur starts at an inner note of its chord and the chord's outer note on the slur's side starts a slur
      *  placed on that side in the XML, or a tie curved to that side, ending in the slur's end chord. A slur on the chord's
      *  bottom note placed above, the usual MusicXML for a slur over the chord, stays over the chord, also over a tie of its
@@ -1915,6 +1951,9 @@ export class GraphicalSlur extends GraphicalCurve {
      *  own over the chord's top note it is the inner one of two (Fauré, Élégie, piano m16: the left hand's Ab3/Eb3-G3/D3, a
      *  slur above for each note). */
     private hasOuterCurveInChord(slurStartNote: GraphicalNote, slurEndNote: GraphicalNote): boolean {
+        if (this.isInnerOfSlursFromSameNote()) {
+            return true;
+        }
         const above: boolean = this.placement === PlacementEnum.Above;
         const endChord: GraphicalVoiceEntry = slurEndNote.parentVoiceEntry;
         const inEndChord: (note: Note) => boolean = (note: Note): boolean => endChord.notes.some(n => n.sourceNote === note);

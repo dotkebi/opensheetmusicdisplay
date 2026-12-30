@@ -5,6 +5,16 @@ import { BoundingBox } from "./BoundingBox";
 import { Clickable } from "./Clickable";
 import { EngravingRules } from "./EngravingRules";
 import { ITextMeasurer } from "../Interfaces/ITextMeasurer";
+import { FontStyles } from "../../Common/Enums/FontStyles";
+import { TextRun } from "../../Common/DataObjects/TextRun";
+
+/** A part of a line of a label in a font of its own (Label.textRuns), its width in units. */
+export interface LabelLineRun {
+    text: string;
+    fontStyle: FontStyles;
+    scale: number;
+    width: number;
+}
 
 /**
  * The graphical counterpart of a Label
@@ -12,7 +22,7 @@ import { ITextMeasurer } from "../Interfaces/ITextMeasurer";
 export class GraphicalLabel extends Clickable {
     private label: Label;
     private rules: EngravingRules;
-    public TextLines: {text: string, xOffset: number, width: number}[];
+    public TextLines: {text: string, xOffset: number, width: number, runs?: LabelLineRun[]}[];
     /** A reference to the Node in the SVG, if SVGBackend, otherwise undefined.
      *  Allows manipulation without re-rendering, e.g. for dynamics, lyrics, etc.
      *  For the Canvas backend, this is unfortunately not possible.
@@ -81,6 +91,30 @@ export class GraphicalLabel extends Clickable {
         return `${this.label.text} (${this.boundingBox.RelativePosition.x},${this.boundingBox.RelativePosition.y})`;
     }
 
+    /** The parts of `line` in fonts of their own (Label.textRuns); `offset` characters of the text, without white space, come
+     *  before it. */
+    public lineRuns(line: string, offset: number): LabelLineRun[] {
+        return TextRun.split(this.label.textRuns, line, offset, this.label.fontStyle).map(part => ({
+            ...part, width: part.scale * this.widthOf(part.text, part.fontStyle)
+        }));
+    }
+
+    /** The width (units) of `line`, see lineRuns(). */
+    public lineWidth(line: string, offset: number = 0): number {
+        return this.label.textRuns ? this.lineRuns(line, offset).reduce((sum, run) => sum + run.width, 0) :
+            this.widthOf(line, this.label.fontStyle);
+    }
+
+    private widthOf(text: string, fontStyle: FontStyles): number {
+        // the instance's measurer (its fonts), see EngravingRules.TextMeasurer
+        const textMeasurer: ITextMeasurer = this.rules?.TextMeasurer;
+        if (!textMeasurer) {
+            throw new Error("GraphicalLabel: no EngravingRules.TextMeasurer to measure the label's text with. " +
+                "Create the label with the rules of its OSMD instance (osmd.EngravingRules), or set a measurer on its rules.");
+        }
+        return this.label.fontHeight * textMeasurer.computeTextWidthToHeightRatio(text, this.label.font, fontStyle, this.label.fontFamily);
+    }
+
     /**
      * Calculate GraphicalLabel's Borders according to its Alignment
      * Create also the text-lines and their offsets here
@@ -94,21 +128,17 @@ export class GraphicalLabel extends Clickable {
         const lines: string[] = this.Label.text.split(/[\n\r]+/g);
         const numOfLines: number = lines.length;
         let maxWidth: number = 0;
-        // the instance's measurer (its fonts), see EngravingRules.TextMeasurer
-        const textMeasurer: ITextMeasurer = this.rules?.TextMeasurer;
-        if (!textMeasurer) {
-            throw new Error("GraphicalLabel: no EngravingRules.TextMeasurer to measure the label's text with. " +
-                "Create the label with the rules of its OSMD instance (osmd.EngravingRules), or set a measurer on its rules.");
-        }
+        let offset: number = 0; // characters of the lines before, without white space
         for (let i: number = 0; i < numOfLines; i++) {
             const line: string = lines[i].trim();
-            const widthToHeightRatio: number =
-            textMeasurer.computeTextWidthToHeightRatio(
-               line, this.Label.font, this.Label.fontStyle, this.label.fontFamily);
-            const currWidth: number = this.Label.fontHeight * widthToHeightRatio;
+            const currWidth: number = this.lineWidth(line, offset);
             maxWidth = Math.max(maxWidth, currWidth);
             // here push only text and width of the text:
             this.TextLines.push({text: line, xOffset: 0, width: currWidth});
+            if (this.label.textRuns) {
+                this.TextLines[i].runs = this.lineRuns(line, offset);
+                offset += TextRun.count(line);
+            }
         }
 
         // maxWidth is calculated ->
