@@ -21,6 +21,11 @@ export class TechnicalInstruction {
      *  Undefined for a plain fingering. */
     public substitution: string;
 
+    /** The height the MusicXML gives this fingering (its default-y, from the top line of the staff, upwards), undefined without
+     *  one. The fingerings of a chord that all have one are stacked by it: some editions print them in another order than the
+     *  notes. */
+    public DefaultY: number;
+
     /** The fingering as text in one piece: "1-2" for a substitution (drawn beside a note head, without the arc). */
     public get DisplayValue(): string {
         return this.substitution ? `${this.value}-${this.substitution}` : this.value;

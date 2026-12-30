@@ -333,6 +333,10 @@ export class ArticulationReader {
       const currentTechnicalInstruction: TechnicalInstruction = this.createTechnicalInstruction(node, currentNote);
       lastFingering = currentTechnicalInstruction;
       currentTechnicalInstruction.type = TechnicalInstructionType.Fingering;
+      const defaultY: number = Number.parseFloat(node.attribute("default-y")?.value);
+      if (!Number.isNaN(defaultY)) {
+        currentTechnicalInstruction.DefaultY = defaultY;
+      }
       if (!currentNote.Fingering) {
         currentNote.Fingering = currentTechnicalInstruction;
       }

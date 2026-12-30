@@ -8580,6 +8580,14 @@ export abstract class MusicSheetCalculator {
                 other.OtherTechnicals.some((mark: OtherTechnical) => mark.IsThumbPosition));
     }
 
+    /** Whether the XML gives each fingering of one side a height of its own (TechnicalInstruction.DefaultY). They are stacked in
+     *  that order then, not in the pitch order of their notes: an edition can print them the other way round (Arends, Viola
+     *  Concertino Op. 7 m105: 1 over 3 at C5 B5). As osmd_dart. */
+    private haveDifferentHeights(fingerings: TechnicalInstruction[]): boolean {
+        return fingerings.length > 1 && fingerings.every((fingering: TechnicalInstruction) => fingering.DefaultY !== undefined) &&
+            new Set<number>(fingerings.map((fingering: TechnicalInstruction) => fingering.DefaultY)).size === fingerings.length;
+    }
+
     /**
      * Places the fingerings of a staff entry that go on one side of the staff (see getFingeringPlacement()) as labels, stacked from
      * the notes outward on the sky or bottom line, and adds them to the staff entry's FingeringEntries.
@@ -8599,6 +8607,10 @@ export abstract class MusicSheetCalculator {
             if (placement === PlacementEnum.Above) {
                 fingerings.reverse();
             }
+        } else if (this.haveDifferentHeights(fingerings)) {
+            // as printed: from the lowest up above the notes, from the highest down below them
+            const order: number = placement === PlacementEnum.Above ? 1 : -1;
+            fingerings.sort((a: TechnicalInstruction, b: TechnicalInstruction) => order * (a.DefaultY - b.DefaultY));
         } else if (fingerings.length > 1) {
             // const isBulkFingering: boolean = fingerings.last().sourceNote === fingerings[0].sourceNote;
             //   // bulk fingering = more than one fingering per note given in MusicXML. (some programs export like this sometimes)
