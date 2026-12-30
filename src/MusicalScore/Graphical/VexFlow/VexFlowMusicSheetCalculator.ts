@@ -760,6 +760,53 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     return required;
   }
 
+  /** The staff entries width (units) of a measure ending in a double, final or repeat barline, `width` units wide as it is, in
+   *  which words between two staves of an instrument that are a little too long for it (wordsBetweenBarlinesMaxWidening) stand
+   *  clear of the barlines on both sides, which go through there (Kern, Why Do I Love You, piano m183 "Magnolia exit."; see
+   *  keepWordsBeforeStrongBarline()). Same as osmd-dart. */
+  private wordsBetweenBarlinesMinimumWidth(measures: GraphicalMeasure[], width: number): number {
+    const source: SourceMeasure = measures[0]?.parentSourceMeasure;
+    if (!source || source.beginsWithLineRepetition() ||
+        !MusicSheetCalculator.isStrongBarline(MusicSheetCalculator.endingBarline(source))) {
+      return width;
+    }
+    let required: number = width;
+    for (const measure of measures) {
+      const staves: Staff[] = measure.ParentStaff.ParentInstrument.Staves;
+      if (!measure.isVisible() || staves.length < 2) {
+        continue;
+      }
+      for (const multiExpression of source.StaffLinkedExpressions[measure.ParentStaff.idInMusicSheet] ?? []) {
+        if (multiExpression.MoodList.length === 0 && multiExpression.UnknownList.length === 0 ||
+            MusicSheetCalculator.wordsAfterFinalBarline(source, multiExpression)) {
+          continue;
+        }
+        for (const group of multiExpression.getEntryGroupsByPlacement()) {
+          if (!group.some(entry => MultiExpression.isMoodOrUnknownEntry(entry))) {
+            continue;
+          }
+          const placement: PlacementEnum = MultiExpression.getPlacementOfEntry(group[0]);
+          if ((placement === PlacementEnum.Above ? staves[0] : staves[staves.length - 1]) === measure.ParentStaff) {
+            continue;
+          }
+          const text: string = MusicSheetCalculator.combinedWordsText(group);
+          const [fontStyle, fontHeight] = this.wordsLabelStyle(text, group);
+          const [left, right] = this.wordsLabelExtent(text, fontStyle, placement, fontHeight);
+          const need: number = right - left + VexFlowMusicSheetCalculator.wordsBetweenBarlinesRoom - this.rules.MeasureLeftMargin;
+          if (need <= width + VexFlowMusicSheetCalculator.wordsBetweenBarlinesMaxWidening) {
+            required = Math.max(required, need);
+          }
+        }
+      }
+    }
+    return required;
+  }
+
+  /** The room (units) such words leave in their measure: half a unit on both sides and the lines at its end; and how much the
+   *  measure is widened for them at most. */
+  private static readonly wordsBetweenBarlinesRoom: number = 1.2;
+  private static readonly wordsBetweenBarlinesMaxWidening: number = 2.0;
+
   protected notesWidth(measures: GraphicalMeasure[]): number {
     for (const measure of measures) {
       for (const voiceEntry of measure?.staffEntries[0]?.graphicalVoiceEntries ?? []) {
@@ -1052,6 +1099,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
           formatter.preCalculateMinTotalWidth(allVoices) / unitInPixels + VexFlowMusicSheetCalculator.pickupMeasureEndRoom);
       }
       minStaffEntriesWidth = Math.max(minStaffEntriesWidth, cueWidth, chordRunWidth, this.trailingWordsMinimumWidth(measures, formatter));
+      minStaffEntriesWidth = this.wordsBetweenBarlinesMinimumWidth(measures, minStaffEntriesWidth);
       // A trill covering a whole note or half note needs room for the mark, a visible wave and the following gap.
       for (const measure of measures) {
         const expressions: MultiExpression[] = measure.parentSourceMeasure?.StaffLinkedExpressions[measure.ParentStaff.idInMusicSheet] ?? [];

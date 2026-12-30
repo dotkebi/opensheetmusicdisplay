@@ -104,6 +104,12 @@ export abstract class GraphicalMeasure extends GraphicalObject {
     protected svgGElement: SVGGElement = undefined;
 
     /** Whether a backend replaces this measure's note content with a repeat sign. */
+    /** The width (units) from the measure's start to the end of the glyphs of its clef, key and time signature, without the room
+     *  after them that beginInstructionsWidth has. */
+    public get beginGlyphsWidth(): number {
+        return this.beginInstructionsWidth;
+    }
+
     public get NotesAreAbbreviated(): boolean {
         return false;
     }
