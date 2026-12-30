@@ -105,7 +105,7 @@ interface XLayoutInputs {
  * Class used to do all the calculations in a MusicSheet, which in the end populates a GraphicalMusicSheet.
  */
 /** A chord symbol with a fretboard diagram; movable if it isn't over a note. */
-interface ChordFrameSlot {
+interface ChordSlot {
     chord: GraphicalChordSymbolContainer;
     staffEntry: GraphicalStaffEntry;
     width: number;
@@ -2147,6 +2147,44 @@ export abstract class MusicSheetCalculator {
         return Math.max(limit - right, Math.min(x, start - left), start - left);
     }
 
+    /** The x of words in the staff line's last measure that would start before the note that sounds at their time, over the one
+     *  before it, if they ended at the staff line's end (keepWordsBeforeStrongBarline()): they start at that note and reach into the
+     *  page's right margin (Sullivan, The Sun Whose Rays, piano m17 "a tempo." during the last chord). Undefined for other words,
+     *  also for those too long for the margin. Between the staves of an instrument or at a double, final or repeat barline words
+     *  don't go over it. Same as osmd-dart. */
+    private wordsOverStaffEndX(measure: GraphicalMeasure, staffLine: StaffLine, x: number, timestamp: Fraction, text: string,
+                               fontStyle: FontStyles, placement: PlacementEnum, fontHeight: number): number | undefined {
+        const staves: Staff[] = measure.ParentStaff.ParentInstrument.Staves;
+        if (staffLine.Measures[staffLine.Measures.length - 1] !== measure ||
+            MusicSheetCalculator.isStrongBarline(MusicSheetCalculator.endingBarline(measure.parentSourceMeasure)) ||
+            (placement === PlacementEnum.Below ? staves[staves.length - 1] : staves[0]) !== measure.ParentStaff) {
+            return undefined;
+        }
+        const entries: GraphicalStaffEntry[] = measure.staffEntries.filter(
+            entry => entry.graphicalVoiceEntries.some(gve => gve.notes.length > 0 && !gve.parentVoiceEntry.IsGrace));
+        const index: number = entries.filter(entry => !entry.relInMeasureTimestamp.gt(timestamp)).length - 1;
+        if (index < 1) {
+            return undefined;
+        }
+        const xOf: (i: number) => number = i =>
+            measure.PositionAndShape.RelativePosition.x + entries[i].PositionAndShape.RelativePosition.x;
+        const [left, right] = this.wordsLabelExtent(text, fontStyle, placement, fontHeight);
+        const width: number = staffLine.PositionAndShape.Size.width;
+        const inside: number = width - MusicSheetCalculator.wordsBarlineMargin(undefined) - right;
+        if (x <= inside || inside + left >= xOf(index) - MusicSheetCalculator.wordsNoteReach) {
+            return undefined;
+        }
+        const hanging: number = Math.min(x, width + this.rules.PageRightMargin - MusicSheetCalculator.wordsPageEdgeGap - right);
+        // where they would stand within a staff line, or nearer to their note than to the one before
+        return hanging === x && timestamp.gt(entries[index].relInMeasureTimestamp) ||
+            hanging + left >= (xOf(index - 1) + xOf(index)) / 2 ? hanging : undefined;
+    }
+
+    /** How far (units) before its note's x words start that still read as at that note, and the room words in the page's right margin
+     *  leave to its edge. */
+    private static readonly wordsNoteReach: number = 1.2;
+    private static readonly wordsPageEdgeGap: number = 0.2;
+
     /** Distance (units) before a plain barline between the staves of an instrument where words end that would end at it, and how far
      *  past it they would end at most. */
     private static readonly wordsPlainBarlineGap: number = 0.5;
@@ -2491,8 +2529,13 @@ export abstract class MusicSheetCalculator {
             return undefined;
         }
         const afterFinalBarlineX: number = this.wordsAfterFinalBarlineX(measures[staffIndex], staffLine, multiExpression);
+        const overStaffEndX: number = afterFinalBarlineX !== undefined || inRow ? undefined :
+            this.wordsOverStaffEndX(measures[staffIndex], staffLine, relative.x, multiExpression.Timestamp,
+                                    combinedExprString, fontStyle, placement, fontHeight);
         if (afterFinalBarlineX !== undefined) {
             relative.x = afterFinalBarlineX - this.wordsLabelExtent(combinedExprString, fontStyle, placement, fontHeight)[0];
+        } else if (overStaffEndX !== undefined) {
+            relative.x = overStaffEndX;
         } else if (!inRow) {
             relative.x = this.keepWordsBeforeStrongBarline(measures[staffIndex], staffLine, relative.x, multiExpression.Timestamp,
                                                            combinedExprString, fontStyle, placement, fontHeight);
@@ -2515,8 +2558,9 @@ export abstract class MusicSheetCalculator {
                                                                 this.expressionDashesEndX(lastEntry?.expression, staffLine, staffIndex),
                                                                 // words after the final barline reach past the courtesy signs at the
                                                                 //   end of the staff line, into the page's right margin
-                                                                //   (MusicSystemBuilder.endWordsWidth)
-                                                                afterFinalBarlineX !== undefined);
+                                                                //   (MusicSystemBuilder.endWordsWidth), as do words at the last
+                                                                //   note of the staff line
+                                                                afterFinalBarlineX !== undefined || overStaffEndX !== undefined);
         graphLabel.SVGClass = "osmd-words";
         graphLabel.Enclosure = (entries[0]?.expression as UnknownExpression)?.enclosure;
         const colorXML: string = entries[0]?.expression.ColorXML;
@@ -4378,9 +4422,17 @@ export abstract class MusicSheetCalculator {
                             // shift second chord same way as first chord
                         }
                     }
-                    const measureEndX: number = measure.PositionAndShape.Size.width - measure.endInstructionsWidth;
-                    const proportionInMeasure: number = staffEntry.relInMeasureTimestamp.RealValue / measure.parentSourceMeasure.Duration.RealValue;
-                    let newStartX: number = firstNoteStartX + (measureEndX - firstNoteStartX) * proportionInMeasure +
+                    // between the notes around it, or the last one and the end of the measure
+                    const time: number = staffEntry.relInMeasureTimestamp.RealValue;
+                    const noteBefore: GraphicalStaffEntry = MusicSheetCalculator.noteEntryBefore(measure.staffEntries, time);
+                    const noteAfter: GraphicalStaffEntry = measure.staffEntries.find(entry =>
+                        entry.graphicalVoiceEntries.length > 0 && entry.relInMeasureTimestamp.RealValue > time);
+                    const startX: number = noteBefore?.PositionAndShape.RelativePosition.x ?? firstNoteStartX;
+                    const startTime: number = noteBefore?.relInMeasureTimestamp.RealValue ?? 0;
+                    const endX: number = noteAfter?.PositionAndShape.RelativePosition.x ??
+                        measure.PositionAndShape.Size.width - measure.endInstructionsWidth;
+                    const endTime: number = noteAfter?.relInMeasureTimestamp.RealValue ?? measure.parentSourceMeasure.Duration.RealValue;
+                    let newStartX: number = startX + (endX - startX) * (time - startTime) / (endTime - startTime) +
                         graphicalChordContainer.PositionAndShape.BorderMarginLeft; // negative -> shift a bit left to where it starts visually
                     if (previousChordContainer) {
                         // prevent overlap to previous chord symbol
@@ -4431,17 +4483,24 @@ export abstract class MusicSheetCalculator {
                 previousChordContainer = graphicalChordContainer;
             }
         }
-        this.spreadChordFrames(measure);
+        this.spreadChordSymbols(measure);
     }
 
-    /** Fretboard diagrams are printed next to each other: a diagram that isn't over a note goes between its neighbors (or
-     *  the end of the measure), for which [[chordFrameElongation]] made room. */
-    private spreadChordFrames(measure: GraphicalMeasure): void {
-        const slots: ChordFrameSlot[] = MusicSheetCalculator.chordFrameSlots(measure.staffEntries);
+    /** The last staff entry with notes before `time` in the measure, without one at its start (it can be a whole measure rest,
+     *  drawn in the middle). */
+    private static noteEntryBefore(staffEntries: GraphicalStaffEntry[], time: number): GraphicalStaffEntry | undefined {
+        return staffEntries.filter(entry => entry.graphicalVoiceEntries.length > 0 &&
+            entry.relInMeasureTimestamp.RealValue > 0 && entry.relInMeasureTimestamp.RealValue < time).pop();
+    }
+
+    /** Chord symbols are printed next to each other: one that isn't over a note goes between its neighbors (or the end of
+     *  the measure), after the note before it, for which [[chordSymbolElongation]] made room. */
+    private spreadChordSymbols(measure: GraphicalMeasure): void {
+        const slots: ChordSlot[] = MusicSheetCalculator.chordSlots(measure.staffEntries);
         if (!slots.some(slot => slot.movable)) {
             return;
         }
-        const xOf: (slot: ChordFrameSlot) => number = slot => slot.chord.PositionAndShape.RelativePosition.x +
+        const xOf: (slot: ChordSlot) => number = slot => slot.chord.PositionAndShape.RelativePosition.x +
             (slot.chord.PositionAndShape.Parent === slot.staffEntry.PositionAndShape ? slot.staffEntry.PositionAndShape.RelativePosition.x : 0);
         let end: number = measure.PositionAndShape.Size.width - measure.endInstructionsWidth - this.rules.ChordSymbolRelativeXOffset;
         for (const slot of slots.slice().reverse()) {
@@ -4453,7 +4512,9 @@ export abstract class MusicSheetCalculator {
         let start: number = Number.NEGATIVE_INFINITY;
         for (const slot of slots) {
             if (slot.movable) {
-                slot.chord.PositionAndShape.RelativePosition.x = Math.max(xOf(slot), start);
+                const noteX: number = MusicSheetCalculator.noteEntryBefore(measure.staffEntries, slot.staffEntry.relInMeasureTimestamp.RealValue)
+                    ?.PositionAndShape.RelativePosition.x ?? start;
+                slot.chord.PositionAndShape.RelativePosition.x = Math.max(xOf(slot), start, noteX);
             }
             start = xOf(slot) + slot.width + this.rules.ChordSymbolXSpacing;
         }
@@ -4462,7 +4523,7 @@ export abstract class MusicSheetCalculator {
     /** The x in the staffline for words at the time of a fretboard diagram that isn't over a note, e.g. its "(open)"
      *  (Romberg, Lover, Come Back to Me m16), which stood over the diagram before. */
     private static chordFrameXAt(measure: GraphicalMeasure, timestamp: Fraction): number | undefined {
-        for (const slot of MusicSheetCalculator.chordFrameSlots(measure.staffEntries)) {
+        for (const slot of MusicSheetCalculator.chordSlots(measure.staffEntries)) {
             if (slot.movable && slot.chord.PositionAndShape.Parent !== slot.staffEntry.PositionAndShape &&
                 slot.staffEntry.relInMeasureTimestamp.Equals(timestamp)) {
                 return measure.PositionAndShape.RelativePosition.x + slot.chord.PositionAndShape.RelativePosition.x;
@@ -4471,49 +4532,59 @@ export abstract class MusicSheetCalculator {
         return undefined;
     }
 
-    /** The chord symbols with a fretboard diagram of a measure, in order. */
-    private static chordFrameSlots(staffEntries: GraphicalStaffEntry[]): ChordFrameSlot[] {
-        const slots: ChordFrameSlot[] = [];
+    /** The chord symbols of a measure to space, in order: those with a fretboard diagram, or all when one comes between or after
+     *  the notes of the measure (over a single whole note they are stacked in a narrow measure, see calculateChordSymbols()). */
+    private static chordSlots(staffEntries: GraphicalStaffEntry[]): ChordSlot[] {
+        const slots: ChordSlot[] = [];
         for (const staffEntry of staffEntries) {
             for (const chord of staffEntry.graphicalChordContainers ?? []) {
-                if (chord.GraphicalLabel instanceof GraphicalChordFrameLabel) {
-                    slots.push({
-                        chord,
-                        movable: staffEntry.graphicalVoiceEntries.length === 0 && staffEntry.relInMeasureTimestamp.RealValue > 0,
-                        staffEntry,
-                        width: chord.PositionAndShape.Size.width,
-                    });
-                }
+                slots.push({
+                    chord,
+                    movable: staffEntry.graphicalVoiceEntries.length === 0 && staffEntry.relInMeasureTimestamp.RealValue > 0,
+                    staffEntry,
+                    width: chord.PositionAndShape.Size.width,
+                });
             }
         }
-        return slots;
+        const amongNotes: boolean = slots.some(slot => slot.movable &&
+            MusicSheetCalculator.noteEntryBefore(staffEntries, slot.staffEntry.relInMeasureTimestamp.RealValue) !== undefined);
+        return amongNotes ? slots : slots.filter(slot => slot.chord.GraphicalLabel instanceof GraphicalChordFrameLabel);
     }
 
-    /** How much wider than `oldWidth` a measure has to be for its fretboard diagrams to stand next to each other (1 if it
-     *  needn't), also those that aren't over a note (Romberg, Lover, Come Back to Me m16, m36). */
-    protected chordFrameElongation(staffEntries: GraphicalStaffEntry[], oldWidth: number): number {
-        const slots: ChordFrameSlot[] = MusicSheetCalculator.chordFrameSlots(staffEntries);
+    /** How much wider than `oldWidth` a measure has to be for its chord symbols to stand next to each other (1 if it
+     *  needn't), also those that aren't over a note (Romberg, Lover, Come Back to Me m16, m36), and these after the note
+     *  before them (Johnson, Charleston m53: Gdim on beat 4, over a half note on beat 3). */
+    protected chordSymbolElongation(staffEntries: GraphicalStaffEntry[], oldWidth: number): number {
+        const slots: ChordSlot[] = MusicSheetCalculator.chordSlots(staffEntries);
         if (!slots.some(slot => slot.movable)) {
-            return 1; // (over notes: like chord symbols without a diagram)
+            return 1; // (over notes: see calculateElongationFactor())
         }
         let factor: number = 1;
-        let start: number = 0;
-        let needed: number = 0;
+        // where the chord symbols can start, and the width needed from there
+        let starts: { x: number, needed: number }[] = [{ needed: 0, x: 0 }];
+        const fitUntil: (x: number) => void = x => {
+            for (const start of starts) {
+                if (x > start.x) {
+                    factor = Math.max(factor, start.needed / (x - start.x));
+                }
+            }
+        };
         for (const slot of slots) {
             if (!slot.movable) {
                 const x: number = slot.chord.PositionAndShape.Parent === slot.staffEntry.PositionAndShape ?
                     slot.staffEntry.PositionAndShape.RelativePosition.x : 0;
-                if (x > start) {
-                    factor = Math.max(factor, needed / (x - start));
+                fitUntil(x);
+                starts = [{ needed: 0, x }];
+            } else {
+                const noteX: number = MusicSheetCalculator.noteEntryBefore(staffEntries, slot.staffEntry.relInMeasureTimestamp.RealValue)
+                    ?.PositionAndShape.RelativePosition.x;
+                if (noteX > starts[starts.length - 1].x) {
+                    starts.push({ needed: 0, x: noteX });
                 }
-                start = x;
-                needed = 0;
             }
-            needed += slot.width + this.rules.ChordSymbolXSpacing;
+            starts.forEach(start => start.needed += slot.width + this.rules.ChordSymbolXSpacing);
         }
-        if (oldWidth > start) {
-            factor = Math.max(factor, needed / (oldWidth - start));
-        }
+        fitUntil(oldWidth);
         return factor;
     }
 
@@ -9287,8 +9358,8 @@ export abstract class MusicSheetCalculator {
         let index: number = startStaffEntry.parentVerticalContainer.Index + 1;
         for (; index < containers.length; ++index) {
             const gse: GraphicalStaffEntry = containers[index].StaffEntries[staffIndex];
-            if (!gse) {
-                continue;
+            if (!gse || gse.sourceStaffEntry.VoiceEntries.length === 0) {
+                continue; // (no notes or rests here, e.g. only a chord symbol with an <offset>)
             }
             if (laterEndings.some(piece => piece.first === gse)) {
                 break; // its own line, not one over the endings before it

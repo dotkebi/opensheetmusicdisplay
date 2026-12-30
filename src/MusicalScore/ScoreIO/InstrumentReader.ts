@@ -34,10 +34,10 @@ import { ReaderPluginManager } from "./ReaderPluginManager";
 import { Note, TremoloInfo } from "../VoiceData/Note";
 import { WavyLine } from "../VoiceData/Expressions/ContinuousExpressions/WavyLine";
 import { Arpeggio } from "../VoiceData/Arpeggio";
+import { ChordSymbolContainer } from "../VoiceData/ChordSymbolContainer";
 // import {Dictionary} from "typescript-collections";
 
 // FIXME: The following classes are missing
-//type ChordSymbolContainer = any;
 //type SlurReader = any;
 //type RepetitionInstructionReader = any;
 //declare class MusicSymbolModuleFactory {
@@ -50,6 +50,9 @@ import { Arpeggio } from "../VoiceData/Arpeggio";
 //  public static readTempoInstruction(soundNode: IXmlElement, musicSheet: MusicSheet, currentXmlMeasureIndex: number): void { }
 //}
 
+
+/** A chord symbol (<harmony>) with an <offset>, read at readAt. */
+type OffsetChord = { chord: ChordSymbolContainer, offset: Fraction, readAt: Fraction, staff: Staff };
 
 /**
  * An InstrumentReader is used during the reading phase to keep parsing new measures from the MusicXML file
@@ -263,6 +266,7 @@ export class InstrumentReader {
       let previousNode: IXmlElement; // needs a null check when accessed because of node index 0!
       // the <duration>s of the <figured-bass> elements read since the last note: where the next one stands after its note
       let figuredBassOffset: Fraction = new Fraction(0, 1);
+      const offsetChords: OffsetChord[] = [];
       // A separate editorial parenthesis may belong to a hairpin or to a run of graces.
       // Bind only the dedicated words with matching staff and print offset.
       const brackets: Map<number, number> = new Map();
@@ -980,12 +984,16 @@ export class InstrumentReader {
             const noteStaff: number = this.getNoteStaff(xmlNode);
             this.currentStaff = this.instrument.Staves[noteStaff - 1];
             // new chord, could be second chord on same staffentry/note
-            const musicTimestamp: Fraction = currentFraction.clone();
-            this.currentStaffEntry = this.currentMeasure.findOrCreateStaffEntry(
-                musicTimestamp, this.inSourceMeasureInstrumentIndex + noteStaff - 1, this.currentStaff).staffEntry;
-            this.currentStaffEntry.ChordContainers.push(
-              ChordSymbolReader.readChordSymbol(xmlNode, this.musicSheet, this.activeKeys[noteStaff - 1])
-            );
+            const chord: ChordSymbolContainer = ChordSymbolReader.readChordSymbol(xmlNode, this.musicSheet, this.activeKeys[noteStaff - 1]);
+            const offset: number = Number.parseInt(xmlNode.element("offset")?.value ?? "", 10);
+            if (offset && this.divisions > 0) { // (not NaN)
+              offsetChords.push({ chord, offset: new Fraction(offset, 4 * this.divisions), readAt: currentFraction.clone(), staff: this.currentStaff });
+            } else {
+              const musicTimestamp: Fraction = currentFraction.clone();
+              this.currentStaffEntry = this.currentMeasure.findOrCreateStaffEntry(
+                  musicTimestamp, this.inSourceMeasureInstrumentIndex + noteStaff - 1, this.currentStaff).staffEntry;
+              this.currentStaffEntry.ChordContainers.push(chord);
+            }
           }
         } catch (e) {
           if (divisionsException) {
@@ -1011,6 +1019,7 @@ export class InstrumentReader {
         }
       }
       this.attachGraceNotesAfterMainNote();
+      this.attachChordsWithOffset(offsetChords, this.measureEndFraction);
       this.setPlaybackPizzicato();
       for (const reader of this.expressionReaders) {
         reader?.resolvePendingWedgeStops(this.measureEndFraction);
@@ -1206,6 +1215,23 @@ export class InstrumentReader {
       return undefined;
     }
     return new Fraction(noteDivisions, 4 * this.divisions);
+  }
+
+  /**
+   * Attaches the chord symbols with an <offset> (in divisions) where they are: at their position plus the offset, like a direction,
+   * e.g. a chord change under a whole note (Donaldson, My Baby Just Cares for Me m59: D7 on the second eighth of beat 3).
+   * They are read before the notes at that time, so this waits for the end of the measure. An offset that leads out of the measure
+   * is ignored.
+   */
+  private attachChordsWithOffset(chords: OffsetChord[], measureEnd: Fraction): void {
+    for (const { chord, offset, readAt, staff } of chords) {
+      let timestamp: Fraction = Fraction.plus(readAt, offset);
+      if (timestamp.RealValue < 0 || timestamp.RealValue >= measureEnd.RealValue) {
+        timestamp = readAt;
+      }
+      this.currentMeasure.findOrCreateStaffEntry(
+        timestamp, this.inSourceMeasureInstrumentIndex + this.instrument.Staves.indexOf(staff), staff).staffEntry.ChordContainers.push(chord);
+    }
   }
 
   /**

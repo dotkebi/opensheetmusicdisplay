@@ -184,8 +184,8 @@ function chordSymbolsOnOneNote(step: string, octave: number, placement: string):
               <attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time>
                 <clef><sign>G</sign><line>2</line></clef></attributes>
               <harmony placement="${placement}"><root><root-step>C</root-step></root><kind>major</kind></harmony>
-              <harmony placement="${placement}"><root><root-step>A</root-step></root><kind>minor</kind><offset>1</offset></harmony>
-              <harmony placement="${placement}"><root><root-step>G</root-step></root><kind>dominant</kind><offset>2</offset></harmony>
+              <harmony placement="${placement}"><root><root-step>A</root-step></root><kind>minor</kind></harmony>
+              <harmony placement="${placement}"><root><root-step>G</root-step></root><kind>dominant</kind></harmony>
               <note><pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>4</duration><type>whole</type></note>
             </measure>
           </part>
