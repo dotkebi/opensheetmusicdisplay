@@ -19,6 +19,7 @@ import {TextAlignmentEnum} from "../../../Common/Enums/TextAlignment";
 import {ITextTranslation} from "../../Interfaces/ITextTranslation";
 import { log } from "../../../Common/Logging";
 import { FontStyles } from "../../../Common/Enums/FontStyles";
+import { TextRun } from "../../../Common/DataObjects/TextRun";
 import { RehearsalExpression } from "../../VoiceData/Expressions/RehearsalExpression";
 import { Pedal } from "../../VoiceData/Expressions/ContinuousExpressions/Pedal";
 import { WavyLine } from "../../VoiceData/Expressions/ContinuousExpressions/WavyLine";
@@ -458,7 +459,9 @@ export class ExpressionReader {
                 } else {
                     // The words of a direction with <sound dynamics> are printed text like any other words, next to a dynamic
                     //   ("leggero e" + pp, "più" + f) or alone ("dolce", "cresc."). OSMD left them all out.
+                    this.wordsRuns = ExpressionReader.readTextRuns(dirNode);
                     this.interpretWords(dirContentNode, text, currentMeasure, timestampFraction);
+                    this.wordsRuns = undefined;
                 }
                 continue;
             }
@@ -1362,6 +1365,41 @@ export class ExpressionReader {
         }
         return italic ? FontStyles.Italic : FontStyles.Regular;
     }
+    /** The parts in fonts of their own of the words being read, for their UnknownExpression. */
+    private wordsRuns: TextRun[];
+    /** The CSS sizes of a `<words>` font-size, relative to the text's. */
+    private static readonly cssFontScales: Map<string, number> = new Map([["xx-small", 9 / 16], ["x-small", 10 / 16], ["small", 13 / 16],
+        ["medium", 1], ["large", 18 / 16], ["x-large", 24 / 16], ["xx-large", 32 / 16]]);
+    /** The parts of the words of one direction in fonts of their own, where they differ in font-style or font-weight: a cast
+     *  name in upright small capitals within italic words (Sullivan, When You're Lying Awake m196), a bold name before italic
+     *  ones (Romberg, Stouthearted Men m88). Each `<words>` is in the font it names. Undefined for words in one font, which
+     *  are drawn as before. Same as osmd-dart. */
+    private static readTextRuns(dirNode: IXmlElement): TextRun[] {
+        const nodes: IXmlElement[] = dirNode.elements();
+        if (nodes.some(node => node.name !== "words")) {
+            return undefined; // (a note symbol between the words)
+        }
+        const runs: TextRun[] = [];
+        let firstSize: number;
+        for (const words of nodes) {
+            const length: number = TextRun.count(words.value);
+            if (length === 0) {
+                continue;
+            }
+            const sizeText: string = words.attribute("font-size")?.value.trim() ?? "";
+            const size: number = sizeText !== "" && !isNaN(Number(sizeText)) ? Number(sizeText) : undefined;
+            firstSize ??= size;
+            const scale: number = size !== undefined && firstSize > 0 ? size / firstSize : ExpressionReader.cssFontScales.get(sizeText) ?? 1;
+            const style: FontStyles = ExpressionReader.readWordsFontStyle(words) ?? FontStyles.Regular;
+            const last: TextRun = runs[runs.length - 1];
+            if (last?.fontStyle === style && last.scale === scale) {
+                runs[runs.length - 1] = new TextRun(last.length + length, style, scale);
+            } else {
+                runs.push(new TextRun(length, style, scale));
+            }
+        }
+        return runs.some(run => run.fontStyle !== runs[0].fontStyle) ? runs : undefined;
+    }
     /** The first line of a (possibly multi-line) <words> text, trimmed. */
     private static firstTextLine(text: string): string {
         return text.split(/[\r\n]+/)[0].trim();
@@ -2057,6 +2095,7 @@ export class ExpressionReader {
         unknownExpression.ColorXML = fontColor;
         unknownExpression.language = language;
         unknownExpression.defaultYXml = defaultYXml;
+        unknownExpression.textRuns = this.wordsRuns;
         unknownExpression.enclosure = this.wordsEnclosure;
         this.wordsEnclosure = undefined;
         unknownExpression.fontSizeXml = this.wordsFontSize;

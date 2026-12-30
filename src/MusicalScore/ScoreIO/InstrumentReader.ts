@@ -924,6 +924,12 @@ export class InstrumentReader {
               if (stringValue && (stringValue !== "none" || currentMeasure.omittedEndBars.size === currentMeasure.CompleteNumberOfStaves)) {
                 this.currentMeasure.endingBarStyleXml = stringValue;
                 this.currentMeasure.endingBarStyleEnum = SystemLinesEnumHelper.xmlBarlineStyleToSystemLinesEnum(stringValue);
+                if (stringValue !== "none") {
+                  for (let staff: number = 0; staff < this.instrument.Staves.length; staff++) {
+                    this.currentMeasure.endBarStyles.set(this.inSourceMeasureInstrumentIndex + staff,
+                                                         this.currentMeasure.endingBarStyleEnum);
+                  }
+                }
               }
               // a wavy line that stops at the barline (MusicXML `<barline>` `<wavy-line type="stop">`, Dittersdorf D major
               //   bass concerto Full m54): it ends at the end of the measure. It was never closed and ran to the end of the score.

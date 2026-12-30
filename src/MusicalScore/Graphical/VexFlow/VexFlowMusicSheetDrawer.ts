@@ -12,7 +12,7 @@ import { CrossStaffCurve, CrossStaffCurveDrawGeometry } from "./CrossStaffCurve"
 import { ClearanceBox, CrossStaffExpressionClearance } from "./CrossStaffExpressionClearance";
 import { AbstractGraphicalExpression } from "../AbstractGraphicalExpression";
 import { PointF2D } from "../../../Common/DataObjects/PointF2D";
-import { GraphicalLabel } from "../GraphicalLabel";
+import { GraphicalLabel, LabelLineRun } from "../GraphicalLabel";
 import { GraphicalChordFrameLabel } from "../GraphicalChordFrameLabel";
 import { ChordFrame } from "../../VoiceData/ChordFrame";
 import { VexFlowTextMeasurer } from "./VexFlowTextMeasurer";
@@ -2383,6 +2383,24 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
         }
     }
 
+    /** Draws a line of words in several fonts (GraphicalLabel.lineRuns()) on one baseline. */
+    private renderTextRuns(runs: LabelLineRun[], height: number, font: Fonts, fontHeightInPixel: number, position: PointF2D, color: string,
+                           fontFamily: string, language: string): Node {
+        let node: Node;
+        let x: number = position.x;
+        for (const run of runs) {
+            const runNode: Node = this.backend.renderText(height * run.scale, run.fontStyle, font, run.text, fontHeightInPixel,
+                                                          new PointF2D(x, position.y), color, fontFamily, language);
+            if (!node) {
+                node = runNode;
+            } else if (runNode) {
+                node.appendChild(runNode);
+            }
+            x += this.calculatePixelDistance(run.width);
+        }
+        return node;
+    }
+
     /**
      * Renders a Label to the screen (e.g. Title, composer..)
      * @param graphicalLabel holds the label string, the text height in units and the font parameters
@@ -2419,13 +2437,16 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
 
         let node: Node;
         for (let i: number = 0; i < graphicalLabel.TextLines?.length; i++) {
-            const currLine: {text: string, xOffset: number, width: number} = graphicalLabel.TextLines[i];
+            const currLine: {text: string, xOffset: number, width: number, runs?: LabelLineRun[]} = graphicalLabel.TextLines[i];
             const xOffsetInPixel: number = this.calculatePixelDistance(currLine.xOffset);
             const linePosition: PointF2D = new PointF2D(screenPosition.x + xOffsetInPixel, screenPosition.y);
             const figureStroke: string = graphicalLabel.FigureStrokes?.[i];
             // (the "+" of a raised figured bass figure is drawn as the cross on the number's arm, in the room of the "+")
             const lineText: string = figureStroke === "plus" && currLine.text.endsWith("+") ? currLine.text.slice(0, -1) : currLine.text;
-            const newNode: Node = VexFlowMusicSheetDrawer.hasNoteSymbol(lineText) ?
+            const newNode: Node = currLine.runs ?
+                this.renderTextRuns(currLine.runs, height, font, fontHeightInPixel, linePosition, color,
+                                    graphicalLabel.Label.fontFamily, graphicalLabel.Label.language) :
+                VexFlowMusicSheetDrawer.hasNoteSymbol(lineText) ?
                 this.renderTextWithNoteSymbols(height, fontStyle, font, lineText, fontHeightInPixel, linePosition, color,
                                                graphicalLabel.Label.fontFamily, graphicalLabel.Label.language) :
                 this.backend.renderText(height, fontStyle, font, lineText, fontHeightInPixel, linePosition, color,

@@ -92,6 +92,18 @@ export class SourceMeasure {
     /** Augmentation dots carried across the bar, indexed by staff; lines count from the bottom. */
     public readonly carryDots: Map<number, number[]> = new Map();
     public readonly omittedEndBars: Set<number> = new Set();
+    /** The style of the ending barline each part gives its staves, by staff index. endingBarStyleEnum is one style for the
+     *  whole column, the last part's. See ownEndBarStyle(). */
+    public readonly endBarStyles: Map<number, SystemLinesEnum> = new Map();
+    /** The style of the ending barline of `staff` where the parts end the measure with different barlines, one of them a
+     *  single thick line: each staff draws its own (Herbert, Moonbeams m26: the solo voice's part ends with a thick line,
+     *  the piano goes on after a double barline). Else undefined: other differences are left to the column's style, as
+     *  before, they are mostly a part's missing or simpler barline. Same as osmd-dart. */
+    public ownEndBarStyle(staff: number): SystemLinesEnum {
+        const styles: SystemLinesEnum[] = Array.from(this.endBarStyles.values());
+        return styles.includes(SystemLinesEnum.Bold) && styles.some(style => style !== SystemLinesEnum.Bold) ?
+            this.endBarStyles.get(staff) : undefined;
+    }
     /** The style of the barline the measure begins with (MusicXML <barline location="left"><bar-style>), None without one or
      *  with a <repeat>, which the repetition instructions hold. Only heavy-light is drawn (Joachim, Hebräische Melodien Op.9
      *  III m130, the viola part), see beginsWithHeavyBarline(). Same as osmd-dart. */

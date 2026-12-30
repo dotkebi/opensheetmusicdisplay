@@ -9,4 +9,5 @@ export * from "./PointF2D";
 export * from "./RectangleF2D";
 export * from "./SizeF2D";
 export * from "./PlaybackSettings";
+export * from "./TextRun";
 export * from "./XmlColor";
