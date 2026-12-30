@@ -1966,7 +1966,7 @@ export class VexFlowConverter {
             start = onStemTip ? stemExtents.topY : stemExtents.baseY;
         }
         const offset: number = ((art.text_line ?? 0) + (onStemTip ? 0.5 : 1)) * space;
-        const natural: number = (above ? start - offset : start + offset) + baseShift;
+        const natural: number = art.outsideStaffAtStemEnd(above ? start - offset : start + offset) + baseShift;
         let extreme: number = undefined;
         for (const entry of staffEntry.graphicalVoiceEntries) {
             if (entry === ownEntry || entry.parentVoiceEntry?.IsGrace ||

@@ -43,7 +43,10 @@ describe("Accent clear of the other voices", () => {
         const draw: any = proto.draw;
         proto.draw = function (): void {
             const glyphRender: any = this.glyph.render;
-            this.glyph.render = (ctx: any, x: number, y: number): void => { drawnY = y; glyphRender.call(this.glyph, ctx, x, y); };
+            this.glyph.render = (ctx: any, x: number, y: number): void => {
+                if (this.type === "a>") { drawnY = y; }
+                glyphRender.call(this.glyph, ctx, x, y);
+            };
             try { draw.call(this); } finally { this.glyph.render = glyphRender; }
         };
         try {
@@ -94,6 +97,41 @@ describe("Accent clear of the other voices", () => {
             .map(entry => (entry as any).vfStaveNote.getStemExtents().topY)));
         osmd3.render();
         expect(drawnY, "middle voice, render 2").to.be.closeTo(middle, 0.01);
+    });
+
+    // Schumann, Die beiden Grenadiere m61, piano: the accent over the stem of G3-B3-D4, whose tip is on the fourth line,
+    //   hung on the top line of the staff.
+    describe("at the end of a stem that ends inside the staff", () => {
+        const space: number = 10;
+        const note: (pitches: string[], stem: string, notations: string, voice?: number) => string = (pitches, stem, notations, voice = 5) =>
+            pitches.map((pitch, i) => `<note>${i ? "<chord/>" : ""}<pitch><step>${pitch[0]}</step><octave>${pitch[1]}</octave></pitch>` +
+                `<duration>4</duration><voice>${voice}</voice><type>half</type><stem>${stem}</stem>` +
+                `${i ? "" : `<notations><articulations>${notations}</articulations></notations>`}</note>`).join("");
+        const accentAt: (placement: string) => string = placement => `<accent placement="${placement}"/>`;
+
+        it("goes just outside the staff", async () => {
+            // (bass clef: the stem ends on the fourth line, and on the second one)
+            for (const [pitches, stem, placement, line] of [[["D2", "F2"], "up", "above", -0.5], [["B3"], "down", "below", 4.5]] as
+                [string[], string, string, number][]) {
+                const osmd: OpenSheetMusicDisplay = await render(score(note(pitches, stem, accentAt(placement)), ""));
+                const { y, accented } = accent(osmd);
+                expect((y - accented.getStave().getYForLine(0)) / space, `${pitches} ${placement}`).to.be.closeTo(line, 0.01);
+                osmd.render();
+                expect(drawnY, "render 2").to.be.closeTo(y, 0.01);
+            }
+        });
+
+        it("stays at the notehead, or where something else goes beyond it", async () => {
+            const inside: (xml: string) => Promise<void> = async xml => {
+                const { y, accented } = accent(await render(xml));
+                const line: number = (y - accented.getStave().getYForLine(0)) / space;
+                expect(line).to.be.within(0, 4);
+            };
+            await inside(score(note(["E3"], "down", accentAt("above")), ""));
+            // (an up-bow over it)
+            await inside(score(note(["F2"], "up", accentAt("above")).replace("</articulations>",
+                "</articulations><technical><up-bow placement=\"above\"/></technical>"), ""));
+        });
     });
 
     it("keeps the accent next to its note without another voice, also at a slur below", async () => {

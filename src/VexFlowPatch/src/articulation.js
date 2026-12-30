@@ -468,7 +468,7 @@ export class Articulation extends Modifier {
         getTopY(note, textLine) - ((textLine + initialOffset) * staffSpace))
       : Math.max(canSitBetweenLines ? -Infinity : stave.getYForBottomText(Articulation.INITIAL_OFFSET),
         getBottomY(note, textLine) + ((textLine + initialOffset) * staffSpace));
-    y = clearOfRest(this.type, note, position, y);
+    y = this.outsideStaffAtStemEnd(clearOfRest(this.type, note, position, y));
     if (this.y_shift) {
       y += this.y_shift;
     }
@@ -481,6 +481,36 @@ export class Articulation extends Modifier {
     const { height } = glyph.getMetrics();
     const top = isWithinLines(snappedLine, position) ? y - height / 2 : position === ABOVE ? y - height : y;
     return { top, bottom: top + height };
+  }
+
+  // VexFlowPatch: y, or for an accent at the stem's end that would lie inside the staff the y just outside it. In a space the
+  //   accent, about a space high, touches the lines on both sides (Schumann, Die beiden Grenadiere m61, piano: over the
+  //   beam-less stem of G3-B3-D4 it hung on the top line). At the notehead it stays in the staff, near the head.
+  //   Not where another articulation goes beyond it, or another voice has notes beyond the stem.
+  //   Before any shift. As osmd-dart's VexFlowOtherVoicesArticulation.stemEndLines.
+  outsideStaffAtStemEnd(y) {
+    const { note, index, position, text_line: textLine } = this;
+    const above = position === ABOVE;
+    if (this.type !== 'a>' || note.getCategory() !== 'stavenotes' || !note.hasStem() ||
+      above !== (note.getStemDirection() === Stem.UP)) return y;
+    const stave = note.getStave();
+    const space = stave.getSpacingBetweenLines();
+    const line = (note.getYs()[index] - y) / space + note.getKeyProps()[index].line;
+    const snapped = snapLineToStaff(true, line, position, above ? -1 : 1);
+    if (snapped < 1 || snapped > 5) return y;
+    const further = articulation => articulation !== this && articulation.getPosition() === position &&
+      !articulation.isBreathMark() && articulation.text_line > textLine;
+    const own = note.getModifiers().filter(modifier => modifier.getCategory() === Articulation.CATEGORY);
+    if (own.concat(this.getOtherArticulationsOnSameSide()).some(further)) return y;
+    const { topY, baseY } = note.getStemExtents();
+    const tip = above ? Math.min(topY, baseY) : Math.max(topY, baseY);
+    const beyondStem = other => {
+      if (other === note || !isStaveNote(other) || other.getStave() !== stave || other.isRest() || this.isHiddenNote(other)) return false;
+      other.setStave(stave); // (a note's ys follow the stave only when its voice draws it)
+      return above ? Math.min(...other.getYs()) < tip : Math.max(...other.getYs()) > tip;
+    };
+    if ((note.getTickContext()?.getTickables() ?? []).some(beyondStem)) return y;
+    return stave.getYForLine(above ? -0.5 : 4.5);
   }
 
   // VexFlowPatch: the other articulations at this time on the side of this one: those of the other voices' notes in the
@@ -844,7 +874,7 @@ export class Articulation extends Modifier {
         ? Math.min(y, other.getTextLineBaseY() - textLine * staffSpace)
         : Math.max(y, other.getTextLineBaseY() + textLine * staffSpace);
     }
-    y = clearOfRest(this.type, note, position, y);
+    y = this.outsideStaffAtStemEnd(clearOfRest(this.type, note, position, y));
     // VexFlowPatch: respect modifier.y_shift
     if (this.y_shift) {
         y += this.y_shift;
