@@ -2121,7 +2121,12 @@ export abstract class MusicSheetCalculator {
                     MusicSheetCalculator.wordsAfterLastNoteBarlineReach : MusicSheetCalculator.wordsPlainBarlineReach)) {
                 x = barlineX - MusicSheetCalculator.wordsPlainBarlineGap - right;
             }
-            return Math.max(x, start - left);
+            // (and start as far after the one before it, or in the middle: Elgar, Salut d'amour, piano m69: the c of "colla parte"
+            //   lay on the barline)
+            const spare: number = measure.PositionAndShape.Size.width - (right - left);
+            const gap: number = outerStaff === measure.ParentStaff || staffLine.Measures[0] === measure ? 0 :
+                spare < 0 ? MusicSheetCalculator.wordsPlainBarlineGap : Math.min(MusicSheetCalculator.wordsPlainBarlineGap, spare / 2);
+            return Math.max(x, start - left, measureX + gap - left);
         }
         if (strongBarline) {
             if (afterLastNote) {
@@ -2130,21 +2135,43 @@ export abstract class MusicSheetCalculator {
         }
         const limit: number = measureX + measure.PositionAndShape.Size.width -
             MusicSheetCalculator.wordsBarlineMargin(strongBarline ? style : undefined);
+        const partStaves: Staff[] = measure.ParentStaff.ParentInstrument.Staves;
+        const betweenStaves: boolean =
+            (placement === PlacementEnum.Below ? partStaves[partStaves.length - 1] : partStaves[0]) !== measure.ParentStaff;
+        // (between the staves off the barline before them, as above; as far from the one at the end where there is little room)
+        const room: number = measure.PositionAndShape.Size.width - (right - left);
+        const afterBarline: number = betweenStaves && !strongBarline && room >= 0 && staffLine.Measures[0] !== measure ?
+            measureX + Math.min(MusicSheetCalculator.wordsPlainBarlineGap, room / 2) - left : start - left;
         if (x + right <= limit) {
-            return Math.max(x, start - left);
+            return Math.max(x, start - left, afterBarline);
         }
         // Between the staves of an instrument, whose barlines go through there, words a little too long for the measure stand
         //   in the middle between them (Kern, Why Do I Love You, piano m183 "Magnolia exit.").
-        const partStaves: Staff[] = measure.ParentStaff.ParentInstrument.Staves;
         if (strongBarline && staffLine.Measures[staffLine.Measures.length - 1] !== measure &&
-            !measure.parentSourceMeasure.beginsWithLineRepetition() &&
-            (placement === PlacementEnum.Below ? partStaves[partStaves.length - 1] : partStaves[0]) !== measure.ParentStaff) {
+            !measure.parentSourceMeasure.beginsWithLineRepetition() && betweenStaves) {
             const spare: number = measure.PositionAndShape.Size.width - MusicSheetCalculator.wordsBetweenBarlinesGap - (right - left);
             if (spare >= 0) {
                 return Math.max(Math.min(measureX + spare / 2, start) - left, limit - right);
             }
         }
-        return Math.max(limit - right, Math.min(x, start - left), start - left);
+        return Math.max(limit - right, Math.min(x, start - left), start - left, afterBarline);
+    }
+
+    /** Whether words between the staves of an instrument at `x` fill the staff line's last measure but for a little room at both
+     *  barlines (keepWordsBeforeStrongBarline()): calculateLabel(), which ends them with their margin before the end of the line,
+     *  would move them onto the barline before them. Same as osmd-dart. */
+    private fillsLastMeasure(measure: GraphicalMeasure, staffLine: StaffLine, x: number, text: string, fontStyle: FontStyles,
+                             placement: PlacementEnum, fontHeight: number): boolean {
+        const staves: Staff[] = measure.ParentStaff.ParentInstrument.Staves;
+        if (staffLine.Measures[staffLine.Measures.length - 1] !== measure || staffLine.Measures[0] === measure ||
+            (placement === PlacementEnum.Below ? staves[staves.length - 1] : staves[0]) === measure.ParentStaff) {
+            return false;
+        }
+        const [left, right] = this.wordsLabelExtent(text, fontStyle, placement, fontHeight);
+        const start: number = measure.PositionAndShape.RelativePosition.x;
+        const end: number = start + measure.PositionAndShape.Size.width;
+        return x + right <= end && end - this.rules.MeasureRightMargin - (right - left) * MusicSheetCalculator.labelMarginFactor <
+            start + MusicSheetCalculator.wordsPlainBarlineGap;
     }
 
     /** The x of words in the staff line's last measure that would start before the note that sounds at their time, over the one
@@ -2560,7 +2587,9 @@ export abstract class MusicSheetCalculator {
                                                                 //   end of the staff line, into the page's right margin
                                                                 //   (MusicSystemBuilder.endWordsWidth), as do words at the last
                                                                 //   note of the staff line
-                                                                afterFinalBarlineX !== undefined || overStaffEndX !== undefined);
+                                                                afterFinalBarlineX !== undefined || overStaffEndX !== undefined || !inRow &&
+                                                                this.fillsLastMeasure(measures[staffIndex], staffLine, relative.x,
+                                                                                      combinedExprString, fontStyle, placement, fontHeight));
         graphLabel.SVGClass = "osmd-words";
         graphLabel.Enclosure = (entries[0]?.expression as UnknownExpression)?.enclosure;
         const colorXML: string = entries[0]?.expression.ColorXML;
@@ -3257,6 +3286,9 @@ export abstract class MusicSheetCalculator {
                     staffLines.push(parentStaffLine);
                 }
             }
+            if (staffLines.length === 1 && this.addFigureRowLine(pending)) {
+                continue;
+            }
             const box: BoundingBox = pending.textBox;
             const textY: number = box.RelativePosition.y + (box.BorderTop + box.BorderBottom) / 2;
             const below: boolean = pending.placement === PlacementEnum.Below;
@@ -3396,6 +3428,45 @@ export abstract class MusicSheetCalculator {
         }
         this.pendingExpressionDashes = [];
         this.skyBottomLinesBeforeExpressions = undefined;
+    }
+
+    /** The line after a figured bass figure (<extend>) that ends at figures with a blank first line ("5 4" to "- 3", see
+     *  ExpressionReader.readFiguredBass()): in the first row, over what is under the blank, the two stacks on the same rows.
+     *  Without such figures at its end it is drawn as the other lines (returns false). Same as osmd-dart. */
+    private addFigureRowLine(pending: typeof this.pendingExpressionDashes[0]): boolean {
+        const expression: AbstractExpression = pending.expression;
+        const line: StaffLine = pending.staffLine;
+        const words: GraphicalUnknownExpression[] = line.AbstractExpressions.filter((e): e is GraphicalUnknownExpression =>
+            e instanceof GraphicalUnknownExpression && e.Placement === pending.placement &&
+            MusicSheetCalculator.isFigureWords(e.Label?.Label.text ?? ""));
+        const own: GraphicalUnknownExpression = words.find(e => e.Label.PositionAndShape === pending.textBox);
+        const end: GraphicalUnknownExpression = words.find(e => e.Label.Label.text.startsWith(" \n") &&
+            e.sourceMultiExpression?.SourceMeasureParent === expression.DashesEndMeasure &&
+            e.sourceMultiExpression.Timestamp.Equals(expression.DashesEndTimestamp));
+        if (!own || !end || own === end || expression.DashesLineType !== "solid" || own.Label.TextLines.length < 2) {
+            return false;
+        }
+        const below: boolean = pending.placement === PlacementEnum.Below;
+        const boxes: BoundingBox[] = [pending.textBox, end.Label.PositionAndShape];
+        const tops: number[] = boxes.map(textBox => textBox.RelativePosition.y + textBox.BorderTop);
+        const top: number = below ? Math.max(...tops) : Math.min(...tops);
+        [own, end].forEach((e, index) => {
+            if (tops[index] !== top) {
+                boxes[index].RelativePosition.y += top - tops[index];
+                e.updateSkyBottomLine();
+            }
+        });
+        const [box, endBox] = boxes;
+        const y: number = top + (box.BorderBottom - box.BorderTop) / own.Label.TextLines.length / 2;
+        const startX: number = box.RelativePosition.x + box.BorderRight + this.rules.ExpressionDashesTextDistance / 2;
+        const endX: number = endBox.RelativePosition.x + (endBox.BorderLeft + endBox.BorderRight) / 2;
+        if (endX - startX >= this.rules.ExpressionDashesDashLength) {
+            const dashes: GraphicalExpressionDashes = new GraphicalExpressionDashes(
+                expression, new PointF2D(startX, y), new PointF2D(endX, y), this.rules.ExpressionDashesLineWidth);
+            dashes.Color = pending.color;
+            line.ExpressionDashes.push(dashes);
+        }
+        return true;
     }
 
     /** Whether a dynamic leaves no room for a dash of a line continued from startX to endX before it, but the line goes on past
@@ -5176,6 +5247,25 @@ export abstract class MusicSheetCalculator {
         return undefined;
     }
 
+    /** The other wedge of a crescendo and a diminuendo without text that start and stop at the same times of one measure, on the
+     *  same staff and side: a swell "<>" over one note whose halves the XML puts beside each other with relative-x only (Schumann,
+     *  Märchenbilder I m33, m38, viola). [first, second] in the order they were read, undefined if there is none. Same as osmd-dart. */
+    protected sameSpanWedges(wedge: ContinuousDynamicExpression, staffIndex: number): [ContinuousDynamicExpression, ContinuousDynamicExpression] {
+        const start: MultiExpression = wedge.StartMultiExpression;
+        const stop: Fraction = this.wedgeStopTime(wedge);
+        const measure: SourceMeasure = start?.SourceMeasureParent;
+        if (!stop || wedge.Label?.length > 0 || wedge.EndMultiExpression?.SourceMeasureParent !== measure || !start.Timestamp.lt(stop)) {
+            return undefined;
+        }
+        const wedges: ContinuousDynamicExpression[] = (measure.StaffLinkedExpressions[staffIndex] ?? [])
+            .filter(multi => multi.Timestamp.Equals(start.Timestamp) && multi.StartingContinuousDynamic?.StartMultiExpression === multi)
+            .map(multi => multi.StartingContinuousDynamic)
+            .filter(other => !other.Label && other.Placement === wedge.Placement && other.StaffNumber === wedge.StaffNumber &&
+                other.EndMultiExpression?.SourceMeasureParent === measure && this.wedgeStopTime(other)?.Equals(stop));
+        return wedges.length === 2 && wedges.includes(wedge) && wedges[0].DynamicType !== wedges[1].DynamicType ?
+            [wedges[0], wedges[1]] : undefined;
+    }
+
     /** The wedge whose stop is where the wedge starts (the first of the pair, wedgeStartingAtStop()), starting up to three measures before. */
     protected wedgeStoppingAtStart(wedge: ContinuousDynamicExpression, staffIndex: number): ContinuousDynamicExpression {
         const start: MultiExpression = wedge.StartMultiExpression;
@@ -5380,8 +5470,10 @@ export abstract class MusicSheetCalculator {
         // eighth and dim. to a quarter over a dotted half; the print has a short swell over the note). Same as osmd-dart.
         const continuousDynamic: ContinuousDynamicExpression = graphicalContinuousDynamic.ContinuousDynamic;
         const pairedNext: ContinuousDynamicExpression = isSoftAccent ? undefined : this.wedgeStartingAtStop(continuousDynamic, staffIndex);
+        const sameSpan: [ContinuousDynamicExpression, ContinuousDynamicExpression] =
+            isSoftAccent || pairedNext ? undefined : this.sameSpanWedges(continuousDynamic, staffIndex);
         const pairedPrevious: ContinuousDynamicExpression = isSoftAccent || pairedNext ? undefined :
-            this.wedgeStoppingAtStart(continuousDynamic, staffIndex);
+            sameSpan?.[1] === continuousDynamic ? sameSpan[0] : this.wedgeStoppingAtStart(continuousDynamic, staffIndex);
         let pairEndX: number = undefined;
         if (pairedNext || pairedPrevious) {
             const stop: Fraction = this.wedgeStopTime(continuousDynamic);
@@ -5487,6 +5579,11 @@ export abstract class MusicSheetCalculator {
         if (graceEndX !== undefined) {
             endPosInStaffLine.x = graceEndX;
         }
+        if (sameStaffLine && sameSpan?.[0] === continuousDynamic) {
+            // the first half of the swell; the second starts after it (startCollideBox)
+            endPosInStaffLine.x = startPosInStaffline.x +
+                Math.max(1, (endPosInStaffLine.x - startPosInStaffline.x - this.rules.WedgeHorizontalMargin) / 2);
+        }
         // (a wedge ending in the grace notes keeps its start where its dynamic went to the main note, past its end, and where it
         //   starts at a later grace note; a dynamic before it moves it as ever: the wedge touched it, and the two went to a row
         //   further down. Same as osmd-dart)
@@ -5531,7 +5628,7 @@ export abstract class MusicSheetCalculator {
         }
 
         // last length check (not for a part of a wedge that the measures drawn cut off, like the parts at a system break)
-        if (sameStaffLine && !startIsClipped && !endIsClipped &&
+        if (sameStaffLine && !startIsClipped && !endIsClipped && !sameSpan &&
             endPosInStaffLine.x - startPosInStaffline.x < this.rules.WedgeMinLength && !isSoftAccent) {
             endPosInStaffLine.x = startPosInStaffline.x + this.rules.WedgeMinLength;
         }

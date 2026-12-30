@@ -920,6 +920,14 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
                     (note as any).setStave(note.getStave());
                 }
             }
+            const staves: any[] = (beam.participants as VexFlowMeasure[]).map(participant => participant.getVFStave());
+            for (const note of (beam as any).notes as VF.StemmableNote[]) {
+                for (const modifier of (note as any).getModifiers?.() ?? []) {
+                    if (modifier instanceof VF.Articulation) {
+                        (modifier as any).beamStaves = staves; // see VexFlowPatch articulation.js offLinesOfBeamStaves()
+                    }
+                }
+            }
             (beam as any).postFormatted = false;
             beam.lowering = 0;
             try {

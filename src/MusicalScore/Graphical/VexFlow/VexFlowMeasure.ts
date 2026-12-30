@@ -1988,6 +1988,11 @@ export class VexFlowMeasure extends GraphicalMeasure {
             if (beforeAccidental !== undefined && beforeAccidental < lastX && beforeAccidental - firstX >= shortTieCutoff) {
                 anyTie.render_options.last_x_shift = beforeAccidental - lastX;
             }
+            // It starts after an accent it would run into, wider than the notehead, if that leaves it one staff space.
+            const afterAccent: number = VexFlowMeasure.startAfterAccent(first, firstIndices, direction);
+            if (afterAccent > firstX && lastX + anyTie.render_options.last_x_shift - afterAccent >= shortTieCutoff) {
+                anyTie.render_options.first_x_shift = afterAccent - firstX;
+            }
             return;
         }
         const firstOffset: number = VexFlowMeasure.headOffset(first, firstIndices[0]);
@@ -2007,6 +2012,12 @@ export class VexFlowMeasure extends GraphicalMeasure {
             end = lastX;
         } else if (direction > 0 && lastOffset === 0 && last.hasStem() && last.getStemDirection() === VF.Stem.DOWN) {
             end = lastBegin;
+        }
+        // Not from the head's middle through an accent on it (Schumann, Märchenbilder II, viola m81): after the accent, if that
+        //   leaves the tie one staff space.
+        const besideAccent: number = VexFlowMeasure.startAfterAccent(first, firstIndices, direction);
+        if (besideAccent > start && end - besideAccent >= shortTieCutoff) {
+            start = besideAccent;
         }
         if (end - start <= lastX - firstX) {
             return;
@@ -2035,6 +2046,26 @@ export class VexFlowMeasure extends GraphicalMeasure {
             }
         }
         return reach;
+    }
+
+    /** Where a tie curved in [direction] from the heads [indices] of a note starts right of the note's accent next to them on that
+     * side, undefined if there is none. Same rule as osmd-dart's _startAfterAccent(). */
+    private static startAfterAccent(note: any, indices: number[], direction: number): number | undefined {
+        const space: number = note.getStave().getSpacingBetweenLines();
+        const side: number = direction < 0 ? VF.Modifier.Position.ABOVE : VF.Modifier.Position.BELOW;
+        let start: number = undefined;
+        for (const accent of note.getModifiers().filter((modifier: any) => modifier instanceof VF.Articulation &&
+            (modifier as any).type === "a>" && modifier.getPosition() === side)) {
+            const extent: { right: number, top: number, bottom: number } = accent.getExtent();
+            const near: number = direction < 0 ? extent.bottom : extent.top;
+            if (indices.some(index => {
+                const off: number = (near - note.getYs()[index]) * direction;
+                return off > -0.5 * space && off < 1.5 * space;
+            })) {
+                start = Math.max(start ?? 0, (note.getNoteHeadBeginX() + note.getNoteHeadEndX()) / 2 + extent.right + 0.2 * space);
+            }
+        }
+        return start;
     }
 
     /** Where a tie curved in [direction] to the heads [indices] of a note ends before an accidental it would run through

@@ -35,6 +35,7 @@ import VF = Vex.Flow;
 import { log } from "../../../Common/Logging";
 import { ICrossStaffTremoloBlock, ITremoloNoteFrame, ITremoloStrokes, unitInPixels, VexFlowMusicSheetDrawer } from "./VexFlowMusicSheetDrawer";
 import { VexFlowGraphicalNote } from "./VexFlowGraphicalNote";
+import { CrossStaffChord } from "./CrossStaffChord";
 import { CrossStaffCurve, CrossStaffCurveLayoutGeometry } from "./CrossStaffCurve";
 import { TechnicalInstruction } from "../../VoiceData/Instructions/TechnicalInstruction";
 import { GraphicalLyricEntry } from "../GraphicalLyricEntry";
@@ -1147,8 +1148,18 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
           }
         }
       };
+      const crossStaffChords: { moved: VexFlowVoiceEntry[], alone: VexFlowVoiceEntry[] }[] = this.crossStaffChordsOf(measures);
+      // The parts of a chord on several staves share a stem: a part moved aside from another voice in its staff takes the parts
+      //   alone in theirs along (Elgar, Salut d'amour, piano m68: the stem from D3 missed the D4's by 4px). As osmd-dart.
+      const alignCrossStaffChords: () => void = () => {
+        for (const { moved, alone } of crossStaffChords) {
+          const shift: number = Math.max(...moved.map(part => (part.vfStaveNote as any).getXShift()));
+          alone.forEach(part => (part.vfStaveNote as any).setXShift(shift));
+        }
+      };
       const formatVoicesDefault: (w: number, p: VexFlowMeasure) => void = (w, p) => {
         formatter.formatToStave(allVoices, p.getVFStave());
+        alignCrossStaffChords();
         placeCues();
       };
       const formatVoicesAlignRests: (w: number,  p: VexFlowMeasure) => void = (w, p) => {
@@ -1156,6 +1167,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
           align_rests: true,
           context: undefined
         });
+        alignCrossStaffChords();
         placeCues();
       };
 
@@ -2721,7 +2733,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       }
       // A single-note crescendo coinciding with fz can belong to the
       // preceding grace group (Lehár, Vilia). Keep playback at the written time.
-      const graceCrescendo = continuousDynamic?.GraceNotesBeforeStart === undefined &&
+      const graceCrescendo: boolean = !continuousDynamic?.GraceNotesBeforeStart &&
           continuousDynamic?.GraceNotesBeforeStop > 0 && mark.DynamicExpression === "f";
       if (useStaffEntryBorderLeft && (mark.DynamicExpression === "fz" || graceCrescendo) &&
           continuousDynamic.DynamicType === ContDynamicEnum.crescendo && continuousDynamic.Placement === mark.Placement &&
@@ -2825,13 +2837,37 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     }
   }
 
+  /** The parts of the chords on several staves (CrossStaffChord) in a measure column that have other voices at their time in their
+   *  staff and those that are alone there; only chords with both. */
+  private crossStaffChordsOf(measures: GraphicalMeasure[]): { moved: VexFlowVoiceEntry[], alone: VexFlowVoiceEntry[] }[] {
+    const chords: Map<VoiceEntry, { moved: VexFlowVoiceEntry[], alone: VexFlowVoiceEntry[] }> = new Map();
+    for (const measure of measures) {
+      for (const entry of measure.staffEntries) {
+        const voices: GraphicalVoiceEntry[] = entry.graphicalVoiceEntries.filter(gve => !gve.parentVoiceEntry.IsGrace);
+        for (const gve of voices as VexFlowVoiceEntry[]) {
+          const parts: VoiceEntry[] = CrossStaffChord.partsOf(gve.parentVoiceEntry);
+          if (parts.length === 0 || !(gve.vfStaveNote as any)?.getXShift) {
+            continue;
+          }
+          const chord: { moved: VexFlowVoiceEntry[], alone: VexFlowVoiceEntry[] } = chords.get(parts[0]) ?? { moved: [], alone: [] };
+          (voices.length > 1 ? chord.moved : chord.alone).push(gve);
+          chords.set(parts[0], chord);
+        }
+      }
+    }
+    return [...chords.values()].filter(chord => chord.moved.length > 0 && chord.alone.length > 0);
+  }
+
   /** The left (right) edge of the head of the grace note with the given index at the time of start, relative to the staff line, for a
    *  wedge from (to) it (ContinuousDynamicExpression.GraceNotesBeforeStart); undefined without it. Same as osmd-dart. */
   private graceNoteX(measure: GraphicalMeasure, start: MultiExpression, index: number, right: boolean): number {
     const entry: GraphicalStaffEntry = index >= 0 ? measure.staffEntries.find(se => se.relInMeasureTimestamp.Equals(start.Timestamp)) : undefined;
-    const grace: GraphicalVoiceEntry = entry?.graphicalVoiceEntries.filter(gve => gve.parentVoiceEntry.IsGrace)[index];
+    const graces: GraphicalVoiceEntry[] = entry?.graphicalVoiceEntries.filter(gve => gve.parentVoiceEntry.IsGrace) ?? [];
+    const grace: GraphicalVoiceEntry = graces[index];
     if (!grace) {
-      return undefined;
+      // (written after the grace notes: from the main note)
+      const main: boolean = !right && graces.length > 0 && !graces.some(gve => gve.parentVoiceEntry.GraceAfterMainNote);
+      return main ? measure.PositionAndShape.RelativePosition.x + entry.PositionAndShape.RelativePosition.x - 0.5 : undefined;
     }
     return measure.PositionAndShape.RelativePosition.x + entry.PositionAndShape.RelativePosition.x +
       grace.PositionAndShape.RelativePosition.x + (right ? 0.5 : -0.5);
@@ -3306,6 +3342,14 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       if (measure.IsSystemStartMeasure) {
         xOffset += this.rules.RehearsalMarkXOffsetSystemStartMeasure;
       }
+      // a mark written after the measure's start: above the note or rest at its time, centered on it
+      const entryAtMark: GraphicalStaffEntry = rehearsalExpression.timestamp &&
+        gMeasure.findGraphicalStaffEntryFromTimestamp(rehearsalExpression.timestamp);
+      if (entryAtMark) {
+        const width: number = Math.max(18, this.rules.TextMeasurer.computeTextWidthToHeightRatio(rehearsalExpression.label,
+          Fonts.TimesNewRoman, FontStyles.Bold) * this.rules.RehearsalMarkFontSize * 4 / 3 + 6);
+        xOffset = entryAtMark.PositionAndShape.RelativePosition.x * unitInPixels - width / 2 - vfStave.getModifierXShift(0);
+      }
       // const section: VF.StaveSection = new VF.StaveSection(rehearsalExpression.label, vfStave.getX(), yOffset);
       // (vfStave as any).modifiers.push(section);
       const fontSize: number = this.rules.RehearsalMarkFontSize;
@@ -3327,7 +3371,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         let end: number = start + Math.max(18, rehearsalExpression.label.length * fontSize * 0.6 + fontSize) / unitInPixels;
         // also clear an Above chord symbol in the measure: it is placed (calculateChordSymbols, earlier)
         //   against the skyline and can sit right where the mark goes, possibly beyond the mark's footprint.
-        const chord: GraphicalChordSymbolContainer = this.rules.RehearsalMarkAboveChordSymbol
+        const chord: GraphicalChordSymbolContainer = this.rules.RehearsalMarkAboveChordSymbol && !entryAtMark
           ? this.getFirstChordSymbolAbove(gMeasure) : undefined;
         if (chord) {
           const containerPsh: BoundingBox = chord.PositionAndShape;
@@ -3786,6 +3830,15 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       //   PedalReleaseSignMarginToPedSign left of that Ped., as drawText() draws them at a note (getChangeReleaseXShift()); at
       //   the time itself the two were drawn over each other (Enesco, Concertstück piano m68·69·185).
       releaseX += (vfPedal.getPedalMarking() as any).getChangeReleaseXShift();
+    } else if (vfPedal.pedalSymbol === MusicSymbol.PEDAL_SYMBOL && !anchor.after) {
+      // released after the measure's last note: the * ends before the barline, as one at the end of the measure (Strauss,
+      //   Allerseelen, piano m43: a stop a sixteenth before the end was drawn across the final barline)
+      const style: SystemLinesEnum = MusicSheetCalculator.endingBarline(endMeasure.parentSourceMeasure);
+      const barlineInk: number = MusicSheetCalculator.isStrongBarline(style) ?
+        (MusicSheetCalculator.wordsBarlineMargin(style) - 0.9) * unitInPixels : 0;
+      // (the * glyph is drawn 2px left of its x)
+      releaseX = Math.min(releaseX, (endMeasure as VexFlowMeasure).getVFStave().getNoteEndX() - barlineInk + 1 -
+        VexFlowMusicSheetCalculator.pedalReleaseGlyphWidth(vfPedal.getPedalMarking()));
     }
     return releaseX - x0;
   }

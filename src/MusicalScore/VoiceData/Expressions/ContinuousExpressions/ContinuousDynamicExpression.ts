@@ -45,9 +45,10 @@ export class ContinuousDynamicExpression extends AbstractExpression {
      *  Concertstück, Viola m19-20; Intrada, Honegger m35-38; user decision 2026-10-24 B1-SOURCE-DEFAULT), else to the barline.
      *  Same as osmd-dart. */
     public StopWrittenAtNextMeasureStart: boolean = false;
-    /** The number of grace notes read before the wedge's start (stop) at its time, for a start between two grace notes: the wedge
-     *  is drawn from the next one (to the last one before the stop), not from the first one of the group (Vieuxtemps, Elegie
-     *  Op.30 viola m49: a crescendo under the last eight of 28 small notes). Playback has no time between them. Same as osmd-dart. */
+    /** The number of grace notes read before the wedge's start (stop) at its time, for a start after a grace note: the wedge
+     *  is drawn from the next one (to the last one before the stop), or from the main note after the last one, not from the first
+     *  one of the group (Vieuxtemps, Elegie Op.30 viola m49: a crescendo under the last eight of 28 small notes).
+     *  Playback has no time between them. Same as osmd-dart. */
     public GraceNotesBeforeStart: number;
     public wedgeBracket: number = 0;
     /** Horizontal offset of an explicitly left-aligned word in MusicXML tenths. */

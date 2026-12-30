@@ -1577,7 +1577,7 @@ export class VexFlowConverter {
         // the first bowing on each side: further ones stand beside it (VexFlowPatch articulation.js, drawRow())
         const firstBowings: Map<number, { vfArt: VF.Articulation, placed: boolean }> =
             new Map<number, { vfArt: VF.Articulation, placed: boolean }>();
-        for (const articulation of gNote.sourceNote.ParentVoiceEntry.Articulations) {
+        for (const articulation of VexFlowConverter.harmonicsInsideFermata(gNote.sourceNote.ParentVoiceEntry.Articulations)) {
             if (articulation.printObject === false) {
                 continue; // of a <notations print-object="no">: played only
             }
@@ -2010,6 +2010,21 @@ export class VexFlowConverter {
         }
         const margin: number = space / 2;
         return above ? Math.min(0, extreme - margin - natural) : Math.max(0, extreme + margin - natural);
+    }
+
+    /** The articulations with the rings (harmonics, open strings) before the fermatas: a ring is the note's, inside the
+     *  fermata, whatever the order they are read in (Mendelssohn, Lied ohne Worte Op.109 m67: the ring stood over the fermata).
+     *  Same as osmd-dart. */
+    private static harmonicsInsideFermata(articulations: Articulation[]): Articulation[] {
+        const isRing: (articulation: Articulation) => boolean =
+            (articulation: Articulation): boolean => articulation.articulationEnum === ArticulationEnum.naturalharmonic;
+        const firstFermata: number = articulations.findIndex((articulation: Articulation) =>
+            articulation.articulationEnum === ArticulationEnum.fermata || articulation.articulationEnum === ArticulationEnum.invertedfermata);
+        if (firstFermata < 0 || !articulations.slice(firstFermata).some(isRing)) {
+            return articulations;
+        }
+        const after: Articulation[] = articulations.slice(firstFermata);
+        return [...articulations.slice(0, firstFermata), ...after.filter(isRing), ...after.filter((a: Articulation) => !isRing(a))];
     }
 
     /** The articulations drawn at the voice entry's note: its own, but the inverted fermatas of its staff entry go to the

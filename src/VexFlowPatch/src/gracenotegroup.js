@@ -449,6 +449,12 @@ GraceNoteGroup.PULLED_END_AT = 0.3;
 /** vexflowpatch: space (px) between a grace note's stem end and the second slur's arc starting there
  * (GraceNoteGroup.drawSecondSlur). As in osmd-dart. */
 GraceNoteGroup.STEM_END_GAP = 2;
+/** vexflowpatch: how much further (staff spaces) from the arc's side than the grace note the main note's head lies for the
+ * arc to end before the main note's stem (GraceArc.beforeStem). As in osmd-dart. */
+GraceNoteGroup.LEAP_BEFORE_STEM = 3;
+/** vexflowpatch: space (staff spaces) between the main note's stem and an arc ending before it (GraceArc.beforeStem).
+ * As in osmd-dart. */
+GraceNoteGroup.BEFORE_STEM_GAP = 0.3;
 
 /**
  * vexflowpatch: a grace note group's arc to its main note, arching out past the main note's accidentals' `inks`
@@ -465,6 +471,22 @@ class GraceArc extends StaveTie {
     this.stem_inks = stem_inks; // the ends of the grace notes' stems (stemEndInks())
     this.grace_end = undefined; // where the arc ends at the grace note, instead of at its notehead ({x, y})
     this.end_on_head = false; // whether it always ends on the main note's notehead, not after it
+  }
+
+  /**
+   * vexflowpatch: the x where a single grace note's arc ends before the main note's stem, undefined where it runs to the
+   * head. When the main note's stem stands on the arc's side and its head lies a leap away on the other side, an arc to the
+   * head climbs across the stem; it is printed as a short arc at the grace note that stops at the stem (Bach, Flute Sonata
+   * BWV 1035 I m7, D5 to D6 over the grace note, stem down). Same as osmd-dart _GraceArc._beforeStemX.
+   */
+  beforeStem(params, spacing) {
+    const main = this.first_note;
+    const single = this.group.grace_notes && this.group.grace_notes.length === 1;
+    if (!single || this.grace_end || !main.hasStem() || main.getStemDirection() !== -params.direction) return undefined;
+    const leap = (params.last_ys[this.last_indices[0]] - params.first_ys[this.first_indices[0]]) * params.direction;
+    const x = main.getStemX() - GraceNoteGroup.BEFORE_STEM_GAP * spacing;
+    const start = params.last_x_px + this.render_options.last_x_shift;
+    return leap > GraceNoteGroup.LEAP_BEFORE_STEM * spacing && x - start >= spacing ? x : undefined;
   }
 
   /**
@@ -488,6 +510,18 @@ class GraceArc extends StaveTie {
     const stave = main.getStave();
     const spacing = stave ? stave.getSpacingBetweenLines() : 10;
     const y_shift = this.render_options.y_shift * params.direction;
+    const before_stem = this.beforeStem(params, spacing);
+    if (before_stem !== undefined) {
+      const y = params.last_ys[this.last_indices[0]];
+      const shift = this.render_options.first_x_shift;
+      this.render_options.first_x_shift = 0;
+      try {
+        super.renderTie({ ...params, first_x_px: before_stem, first_ys: params.first_ys.map(() => y) });
+      } finally {
+        this.render_options.first_x_shift = shift;
+      }
+      return;
+    }
     const [cp1] = StaveTie.curveControlPoints(Math.abs(params.last_x_px - params.first_x_px));
     const lift = this.curveLift(params, cp1);
     const head_note = main.note_heads[index];
