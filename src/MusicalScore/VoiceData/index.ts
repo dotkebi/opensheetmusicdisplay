@@ -2,6 +2,7 @@
 
 export * from "./Arpeggio";
 export * from "./Beam";
+export * from "./ChordFrame";
 export * from "./ChordSymbolContainer";
 export * from "./CrossMeasureBeam";
 export * from "./Glissando";

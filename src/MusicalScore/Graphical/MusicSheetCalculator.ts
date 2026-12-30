@@ -83,6 +83,7 @@ import { AbstractGraphicalExpression } from "./AbstractGraphicalExpression";
 import { FillEmptyMeasuresWithWholeRests } from "../../OpenSheetMusicDisplay/OSMDOptions";
 import { IStafflineNoteCalculator } from "../Interfaces/IStafflineNoteCalculator";
 import { GraphicalUnknownExpression } from "./GraphicalUnknownExpression";
+import { GraphicalChordFrameLabel } from "./GraphicalChordFrameLabel";
 import { GraphicalChordSymbolContainer } from "./GraphicalChordSymbolContainer";
 import { LyricsEntry } from "../VoiceData/Lyrics/LyricsEntry";
 import { Voice } from "../VoiceData/Voice";
@@ -103,6 +104,14 @@ interface XLayoutInputs {
 /**
  * Class used to do all the calculations in a MusicSheet, which in the end populates a GraphicalMusicSheet.
  */
+/** A chord symbol with a fretboard diagram; movable if it isn't over a note. */
+interface ChordFrameSlot {
+    chord: GraphicalChordSymbolContainer;
+    staffEntry: GraphicalStaffEntry;
+    width: number;
+    movable: boolean;
+}
+
 /** The labels of the words drawn on one line with a metronome mark, see MusicSheetCalculator.placeTempoRow(). */
 interface ITempoRow {
     labels: Map<AbstractTempoExpression, GraphicalLabel>;
@@ -2419,6 +2428,7 @@ export abstract class MusicSheetCalculator {
                                               ownMeasure.PositionAndShape.RelativePosition.x + ownMeasure.PositionAndShape.BorderRight), 0) :
                 this.getRelativePositionInStaffLineFromTimestamp(absoluteTimestamp, staffIndex, staffLine,
                                                                  staffLine?.isPartOfMultiStaffInstrument());
+        relative.x = MusicSheetCalculator.chordFrameXAt(ownMeasure, multiExpression.Timestamp) ?? relative.x;
 
         if (Math.abs(relative.x - 0) < 0.0001) {
             relative.x = this.trailingExpressionX(measures[staffIndex], absoluteTimestamp) ??
@@ -4250,10 +4260,14 @@ export abstract class MusicSheetCalculator {
                             //   they are placed next to each other (VexFlowGraphicalSymbolFactory.createChordSymbols()), not stacked
                             let yShift: number = this.rules.ChordSymbolYOffset;
                             yShift += 0.1; // above is a bit closer to the notes than below ones for some reason
+                            const gLabel: GraphicalLabel = graphicalChordContainer.GraphicalLabel;
                             if (placement !== PlacementEnum.Below) {
                                 yShift *= -1;
+                                // the fretboard diagram is between the text and the staff
+                                if (gLabel instanceof GraphicalChordFrameLabel) {
+                                    yShift -= gLabel.FrameHeight;
+                                }
                             }
-                            const gLabel: GraphicalLabel = graphicalChordContainer.GraphicalLabel;
                             // the minimum distance to the staff (ChordSymbolMinimumBaselineAboveStaff/BelowStaff), e.g. over a whole rest:
                             //   place the chord symbol as if what is under it reached up (down) to where the label has its baseline at that distance.
                             //   MusicSheetDrawer.drawLabel() draws the text in a box 1.2 text heights high, the baseline 1 text height under its top.
@@ -4372,6 +4386,90 @@ export abstract class MusicSheetCalculator {
                 previousChordContainer = graphicalChordContainer;
             }
         }
+        this.spreadChordFrames(measure);
+    }
+
+    /** Fretboard diagrams are printed next to each other: a diagram that isn't over a note goes between its neighbors (or
+     *  the end of the measure), for which [[chordFrameElongation]] made room. */
+    private spreadChordFrames(measure: GraphicalMeasure): void {
+        const slots: ChordFrameSlot[] = MusicSheetCalculator.chordFrameSlots(measure.staffEntries);
+        if (!slots.some(slot => slot.movable)) {
+            return;
+        }
+        const xOf: (slot: ChordFrameSlot) => number = slot => slot.chord.PositionAndShape.RelativePosition.x +
+            (slot.chord.PositionAndShape.Parent === slot.staffEntry.PositionAndShape ? slot.staffEntry.PositionAndShape.RelativePosition.x : 0);
+        let end: number = measure.PositionAndShape.Size.width - measure.endInstructionsWidth - this.rules.ChordSymbolRelativeXOffset;
+        for (const slot of slots.slice().reverse()) {
+            if (slot.movable) {
+                slot.chord.PositionAndShape.RelativePosition.x = Math.min(xOf(slot), end - slot.width);
+            }
+            end = xOf(slot) - this.rules.ChordSymbolXSpacing;
+        }
+        let start: number = Number.NEGATIVE_INFINITY;
+        for (const slot of slots) {
+            if (slot.movable) {
+                slot.chord.PositionAndShape.RelativePosition.x = Math.max(xOf(slot), start);
+            }
+            start = xOf(slot) + slot.width + this.rules.ChordSymbolXSpacing;
+        }
+    }
+
+    /** The x in the staffline for words at the time of a fretboard diagram that isn't over a note, e.g. its "(open)"
+     *  (Romberg, Lover, Come Back to Me m16), which stood over the diagram before. */
+    private static chordFrameXAt(measure: GraphicalMeasure, timestamp: Fraction): number | undefined {
+        for (const slot of MusicSheetCalculator.chordFrameSlots(measure.staffEntries)) {
+            if (slot.movable && slot.chord.PositionAndShape.Parent !== slot.staffEntry.PositionAndShape &&
+                slot.staffEntry.relInMeasureTimestamp.Equals(timestamp)) {
+                return measure.PositionAndShape.RelativePosition.x + slot.chord.PositionAndShape.RelativePosition.x;
+            }
+        }
+        return undefined;
+    }
+
+    /** The chord symbols with a fretboard diagram of a measure, in order. */
+    private static chordFrameSlots(staffEntries: GraphicalStaffEntry[]): ChordFrameSlot[] {
+        const slots: ChordFrameSlot[] = [];
+        for (const staffEntry of staffEntries) {
+            for (const chord of staffEntry.graphicalChordContainers ?? []) {
+                if (chord.GraphicalLabel instanceof GraphicalChordFrameLabel) {
+                    slots.push({
+                        chord,
+                        movable: staffEntry.graphicalVoiceEntries.length === 0 && staffEntry.relInMeasureTimestamp.RealValue > 0,
+                        staffEntry,
+                        width: chord.PositionAndShape.Size.width,
+                    });
+                }
+            }
+        }
+        return slots;
+    }
+
+    /** How much wider than `oldWidth` a measure has to be for its fretboard diagrams to stand next to each other (1 if it
+     *  needn't), also those that aren't over a note (Romberg, Lover, Come Back to Me m16, m36). */
+    protected chordFrameElongation(staffEntries: GraphicalStaffEntry[], oldWidth: number): number {
+        const slots: ChordFrameSlot[] = MusicSheetCalculator.chordFrameSlots(staffEntries);
+        if (!slots.some(slot => slot.movable)) {
+            return 1; // (over notes: like chord symbols without a diagram)
+        }
+        let factor: number = 1;
+        let start: number = 0;
+        let needed: number = 0;
+        for (const slot of slots) {
+            if (!slot.movable) {
+                const x: number = slot.chord.PositionAndShape.Parent === slot.staffEntry.PositionAndShape ?
+                    slot.staffEntry.PositionAndShape.RelativePosition.x : 0;
+                if (x > start) {
+                    factor = Math.max(factor, needed / (x - start));
+                }
+                start = x;
+                needed = 0;
+            }
+            needed += slot.width + this.rules.ChordSymbolXSpacing;
+        }
+        if (oldWidth > start) {
+            factor = Math.max(factor, needed / (oldWidth - start));
+        }
+        return factor;
     }
 
     /**

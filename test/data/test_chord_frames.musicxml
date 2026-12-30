@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Voice</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <harmony placement="above"><function/><kind text="">none</kind><frame unplayed=""><frame-strings>4</frame-strings><frame-frets>4</frame-frets><frame-note><string>4</string><fret>2</fret><barre type="start"/></frame-note><frame-note><string>1</string><fret>2</fret><barre type="stop"/></frame-note><frame-note><string>3</string><fret>3</fret></frame-note></frame></harmony>
+      <note><pitch><step>A</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>half</type></note>
+      <backup><duration>4</duration></backup>
+      <harmony placement="above"><function/><kind text="">none</kind><frame unplayed=""><frame-strings>4</frame-strings><frame-frets>4</frame-frets><frame-note><string>4</string><fret>0</fret></frame-note><frame-note><string>3</string><fret>0</fret></frame-note><frame-note><string>2</string><fret>0</fret></frame-note><frame-note><string>1</string><fret>0</fret></frame-note></frame></harmony>
+      <direction placement="above"><direction-type><words>(open)</words></direction-type></direction>
+      <forward><duration>4</duration></forward>
+      <harmony placement="above"><function/><kind text="">none</kind><frame unplayed=""><frame-strings>4</frame-strings><frame-frets>4</frame-frets><frame-note><string>4</string><fret>1</fret></frame-note><frame-note><string>2</string><fret>3</fret></frame-note></frame></harmony>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>half</type></note>
+    </measure>
+    <measure number="2">
+      <harmony placement="above"><root><root-step>C</root-step></root><kind>major</kind><frame><frame-strings>4</frame-strings><frame-frets>4</frame-frets><first-fret>5</first-fret><frame-note><string>3</string><fret>5</fret></frame-note><frame-note><string>2</string><fret>7</fret></frame-note><frame-note><string>1</string><fret>5</fret></frame-note></frame></harmony>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>8</duration><voice>1</voice><type>half</type></note>
+      <harmony placement="above" print-frame="no"><root><root-step>D</root-step></root><kind>major</kind><frame unplayed=""><frame-strings>4</frame-strings><frame-frets>4</frame-frets><frame-note><string>4</string><fret>2</fret><barre type="start"/></frame-note><frame-note><string>1</string><fret>2</fret><barre type="stop"/></frame-note><frame-note><string>3</string><fret>3</fret></frame-note></frame></harmony>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>8</duration><voice>1</voice><type>half</type></note>
+    </measure>
+    <measure number="3">
+      <harmony placement="above"><function/><kind text="">none</kind><frame unplayed=""><frame-strings>4</frame-strings><frame-frets>4</frame-frets><frame-note><string>4</string><fret>2</fret><barre type="start"/></frame-note><frame-note><string>1</string><fret>2</fret><barre type="stop"/></frame-note><frame-note><string>3</string><fret>3</fret></frame-note></frame></harmony>
+      <note><pitch><step>A</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>half</type></note>
+      <harmony placement="above"><function/><kind text="">none</kind><frame unplayed=""><frame-strings>4</frame-strings><frame-frets>4</frame-frets><frame-note><string>4</string><fret>1</fret></frame-note><frame-note><string>2</string><fret>3</fret></frame-note></frame></harmony>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>half</type></note>
+      <backup><duration>4</duration></backup>
+      <harmony placement="above"><function/><kind text="">none</kind><frame unplayed=""><frame-strings>4</frame-strings><frame-frets>4</frame-frets><frame-note><string>4</string><fret>0</fret></frame-note><frame-note><string>3</string><fret>0</fret></frame-note><frame-note><string>2</string><fret>0</fret></frame-note><frame-note><string>1</string><fret>0</fret></frame-note></frame></harmony>
+      <forward><duration>4</duration></forward>
+    </measure>
+  </part>
+</score-partwise>
