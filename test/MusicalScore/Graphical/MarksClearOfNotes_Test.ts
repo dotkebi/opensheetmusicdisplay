@@ -61,6 +61,13 @@ describe("Marks clear of the notes", () => {
     const right: (wedge: any) => number = wedge => Math.max(...wedge.Lines.flatMap((l: any) => [l.Start.x, l.End.x]));
 
     const pedalRelease: () => number = () => Math.max(...lines().flatMap(line => line.Pedals).map((p: any) => p.ReleaseXOffset ?? 0));
+    /** How far (px) the * ends past the end of the notes of its measure. */
+    const releasePastEnd: () => number = () => {
+        const pedal: any = lines().flatMap(line => line.Pedals).slice(-1)[0];
+        const marking: any = pedal.getPedalMarking();
+        return pedal.endNote.getAbsoluteX() + (pedal.ReleaseXOffset ?? 0) - 2 +
+            marking.constructor.releaseGlyphWidth(marking.render_options.glyph_point_size) - pedal.endNote.getStave().getNoteEndX();
+    };
     const blankFigureRows: () => number = () =>
         expressions().filter(e => e instanceof GraphicalUnknownExpression && e.Label.Label.text.startsWith(" \n")).length;
     /** The width of the arc of the first grace note as drawn (px / 10). */
@@ -105,6 +112,11 @@ describe("Marks clear of the notes", () => {
     it("a pedal release stands at its own beat, not after the other staff (Strauss, Allerseelen m43)", async () => {
         await render("pedal_release_other_voice");
         expect(pedalRelease()).to.be.lessThan(85);
+    });
+
+    it("the Ped. makes room for its release before a barline (Strauss, Allerseelen m43)", async () => {
+        await render("pedal_release_other_voice", 310);
+        expect(releasePastEnd()).to.be.lessThan(-5);
     });
 
     it("a slur between the staves ends left of the sharp of its last note (Fauré, Op. 16 m10)", async () => {
