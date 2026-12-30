@@ -674,9 +674,11 @@ export class CrossStaffCurve {
                 p.x > acc.left - 0.1 && p.x < acc.right + 0.1 && p.y > acc.top && p.y < acc.bottom))) {
             return undefined;
         }
-        const p0: PointF2D = fit.segments[0][0];
         const p3: PointF2D = new PointF2D(Math.min(...accidentals.map(acc => acc.left)) - 0.25, end.headY + (below ? 0.4 : -0.4));
-        if (p3.x - p0.x < 0.4) {
+        // (from further left under its first notehead where the notes stand close)
+        const from: PointF2D = fit.segments[0][0];
+        const p0: PointF2D = new PointF2D(Math.min(from.x, p3.x - 0.4), from.y);
+        if (p0.x < from.x && (fit.startAtStem || p0.x < start.headLeft)) {
             return undefined;
         }
         const points: PointF2D[] = inner.flatMap(note => this.noteObstacles(note, below))
