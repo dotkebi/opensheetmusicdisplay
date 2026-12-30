@@ -139,7 +139,10 @@ export class ExpressionReader {
     private wedgesWithLostStop: Map<ContinuousDynamicExpression, Fraction> = new Map();
     private WedgeYPosXml: number;
     private openPedal: Pedal;
-    private openWavyLine: WavyLine;
+    /** The open wavy lines and the voice each was started in, the last one read last: one per voice. */
+    private openWavyLines: { line: WavyLine, voiceId: number }[] = [];
+    /** The voice that each wavy line was started in. */
+    private wavyLineVoices: Map<WavyLine, number> = new Map<WavyLine, number>();
     /** Open `<bracket line-type="wavy">` lines by their number. */
     private openWavyBrackets: Map<number, WavyLine> = new Map<number, WavyLine>();
     private openDashes: OpenDashes[] = [];
@@ -940,29 +943,49 @@ export class ExpressionReader {
         this.openPedal.ParentEndMultiExpression = this.getMultiExpression;
         this.openPedal = undefined;
     }
-    /** Reads a `<wavy-line>` start or stop.
+    /** Reads a `<wavy-line>` start or stop. A stop ends the open line of its voice, or the last one read (e.g. the stop of a
+     *  barline). Lines of two voices that start together know their voices (WavyLine.VoiceId).
+     *  @param voiceId the note's voice (undefined for a barline)
      *  @returns the wavy line that this stops, if it is a stop of an open wavy line
      */
-    public addWavyLine(wavyLineNode: IXmlElement, currentMeasure: SourceMeasure, currentTimestamp: Fraction, previousTimestamp: Fraction): WavyLine {
+    public addWavyLine(wavyLineNode: IXmlElement, currentMeasure: SourceMeasure, currentTimestamp: Fraction, previousTimestamp: Fraction,
+                       voiceId?: number): WavyLine {
         let stoppedWavyLine: WavyLine = undefined;
         if (wavyLineNode && wavyLineNode.hasAttributes) {
             try {
                 switch (wavyLineNode.attribute("type").value) {
                     case "start":
                         this.createNewMultiExpressionIfNeeded(currentMeasure, -1);
+                        const other: WavyLine = currentMeasure.StaffLinkedExpressions[this.globalStaffIndex].find(expression =>
+                            expression.Timestamp.Equals(this.getMultiExpression.Timestamp) &&
+                            ![undefined, voiceId].includes(this.wavyLineVoices.get(expression.WavyLineStart)))?.WavyLineStart;
+                        if (other && this.getMultiExpression.WavyLineStart) { // one wavy line per expression
+                            this.getMultiExpression = new MultiExpression(currentMeasure, this.getMultiExpression.Timestamp.clone());
+                            this.getMultiExpression.numberXml = -1;
+                            currentMeasure.StaffLinkedExpressions[this.globalStaffIndex].push(this.getMultiExpression);
+                        }
                         // (its own placement: a trill and its line under the staff, Vitali, Chaconne m59)
-                        this.openWavyLine = new WavyLine(
+                        const line: WavyLine = new WavyLine(
                             this.readPlacement(wavyLineNode) === PlacementEnum.Below ? PlacementEnum.Below : PlacementEnum.Above);
-                        this.getMultiExpression.WavyLineStart = this.openWavyLine;
-                        this.openWavyLine.ParentStartMultiExpression = this.getMultiExpression;
+                        if (other && voiceId !== undefined) {
+                            other.VoiceId = this.wavyLineVoices.get(other);
+                            line.VoiceId = voiceId;
+                        }
+                        this.getMultiExpression.WavyLineStart = line;
+                        this.wavyLineVoices.set(line, voiceId);
+                        line.ParentStartMultiExpression = this.getMultiExpression;
+                        this.openWavyLines = this.openWavyLines.filter(open => open.voiceId !== voiceId);
+                        this.openWavyLines.push({ line, voiceId });
                     break;
                     case "stop":
-                        if (this.openWavyLine) {
+                        if (this.openWavyLines.length > 0) {
+                            const open: { line: WavyLine, voiceId: number } = this.openWavyLines.find(o => o.voiceId === voiceId) ??
+                                this.openWavyLines[this.openWavyLines.length - 1];
                             this.createNewMultiExpressionIfNeeded(currentMeasure, -1, currentTimestamp);
-                            this.getMultiExpression.WavyLineEnd = this.openWavyLine;
-                            this.openWavyLine.ParentEndMultiExpression = this.getMultiExpression;
-                            stoppedWavyLine = this.openWavyLine;
-                            this.openWavyLine = undefined;
+                            this.getMultiExpression.WavyLineEnd = open.line;
+                            open.line.ParentEndMultiExpression = this.getMultiExpression;
+                            stoppedWavyLine = open.line;
+                            this.openWavyLines.splice(this.openWavyLines.indexOf(open), 1);
                         }
                     break;
                     case "continue":

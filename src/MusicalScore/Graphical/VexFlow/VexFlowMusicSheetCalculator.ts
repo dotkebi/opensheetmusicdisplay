@@ -4352,7 +4352,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
                 nextWavyLine.endVfVoiceEntry = nextWavyLine.startVfVoiceEntry;
               }
               if (endMeasure.ParentStaffLine === nextWavyLineStaffline && !endsAtBarline &&
-                  this.stopWavyLineBeforeOwnTrill(nextWavyLine, wavyLine) &&
+                  this.stopWavyLineBeforeOwnTrill(nextWavyLine, wavyLine, staffIndex) &&
                   nextWavyLine.endVfVoiceEntry === nextWavyLine.startVfVoiceEntry) {
                 continue; // the piece after the system break would begin at the note it ends in front of: nothing to draw
               }
@@ -4369,7 +4369,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
           graphicalWavyLine.endVfVoiceEntry = graphicalWavyLine.startVfVoiceEntry;
         }
         if (!endsAtBarline) {
-          this.stopWavyLineBeforeOwnTrill(graphicalWavyLine, wavyLine);
+          this.stopWavyLineBeforeOwnTrill(graphicalWavyLine, wavyLine, staffIndex);
         }
         if (wavyLine.ParentEndMultiExpression === wavyLine.ParentStartMultiExpression && !graphicalWavyLine.EndsAtGraceNote) {
           // it starts and stops at the same note, e.g. a trill line over one note from Dolet for Sibelius or MuseScore:
@@ -4424,6 +4424,9 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       return undefined;
     }
     const startEntry: GraphicalStaffEntry = previous.findGraphicalStaffEntryFromTimestamp(startTimestamp);
+    if (!trillBreaksSystem && !this.startsAtTrillMark(wavyLine, staffIndex)) {
+      return undefined; // a wavy line of its own, not a trill's: it is over the note it stops on (Bach, Cello Suite No. 5, Gigue m55-56)
+    }
     const measureLength: number = previous.parentSourceMeasure.Duration.RealValue;
     const lastNotes: Note[] = [];
     for (const entry of trillBreaksSystem ? previous.staffEntries : startEntry ? [startEntry] : []) {
@@ -4551,15 +4554,62 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     return voiceEntry?.parentVoiceEntry?.OrnamentContainer?.GetOrnament === OrnamentEnum.Trill;
   }
 
+  /** Whether the note that a wavy line starts at has the trill mark that the line goes on from. A line without one is no
+   *  trill's: a wavy line over its notes, the last one too. */
+  private startsAtTrillMark(wavyLine: WavyLine, staffIndex: number): boolean {
+    const start: MultiExpression = wavyLine.ParentStartMultiExpression;
+    return !!this.graphicalMusicSheet.getGraphicalMeasureFromSourceMeasureAndIndex(start.SourceMeasureParent, staffIndex)
+      ?.findGraphicalStaffEntryFromTimestamp(start.Timestamp)
+      ?.graphicalVoiceEntries.some(gve => VexFlowMusicSheetCalculator.startsOwnTrill(gve as VexFlowVoiceEntry));
+  }
+
+  /** The place of a wavy line of the lower of two voices that each have one (WavyLine.VoiceId): between the voices, over its
+   *  own notes (Bach, Violin Sonata No. 2 BWV 1003, Grave m22). In staff spaces under the top line; undefined for the upper
+   *  voice's line, a trill's, or where the voices leave no room: then the line goes over everything along it. */
+  private wavyLineBetweenVoices(bracket: VexFlowVibratoBracket, staffLine: StaffLine): number {
+    const line: WavyLine = bracket.getWavyLine;
+    if (line.VoiceId === undefined || line.Placement === PlacementEnum.Below ||
+        VexFlowMusicSheetCalculator.startsOwnTrill(bracket.startVfVoiceEntry)) {
+      return undefined;
+    }
+    const first: GraphicalStaffEntry = bracket.startVfVoiceEntry.parentStaffEntry;
+    const last: GraphicalStaffEntry = bracket.endVfVoiceEntry.parentStaffEntry;
+    const entries: GraphicalStaffEntry[] = staffLine.Measures.reduce((all, measure) => all.concat(measure.staffEntries), []);
+    let ownTop: number = Infinity;
+    let othersBottom: number = -Infinity;
+    for (const entry of entries.slice(entries.indexOf(first), entries.indexOf(last) + 1)) {
+      for (const gve of entry.graphicalVoiceEntries as VexFlowVoiceEntry[]) {
+        if (gve.parentVoiceEntry.IsGrace || !gve.vfStaveNote || gve.notes.every(note => note.sourceNote.isRest())) {
+          continue;
+        }
+        // (key lines count from the ledger line under the staff: 5 is the top line)
+        const lines: number[] = ((gve.vfStaveNote as any).getKeyProps() as { line: number }[]).map(key => 5 - key.line);
+        if (gve.parentVoiceEntry.ParentVoice.VoiceId === line.VoiceId) {
+          ownTop = Math.min(ownTop, ...lines.map(y => y - 0.5));
+        } else {
+          othersBottom = Math.max(othersBottom, ...lines.map(y => y + 0.5));
+        }
+      }
+    }
+    const room: number = ownTop - othersBottom;
+    return isFinite(room) && room >= bracket.PositionAndShape.Size.height / 2 + VexFlowMusicSheetCalculator.wavyLineInkClearance ?
+      (ownTop + othersBottom) / 2 : undefined;
+  }
+
   /** Lets a bracket whose stop note starts a trill of its own end in front of that note (VexFlowVibratoBracket.stopBeforeEndNote).
+   *  Not a line without a trill mark where it starts: it goes on over the stop note, under its mark (underEndTrillMark).
    *  A stop with no note at its time (at the barline) falls back to the measure's last note, which may be the trill's own:
    *  the stop has to be at the end note's time.
    *  @returns whether it does */
-  private stopWavyLineBeforeOwnTrill(bracket: VexFlowVibratoBracket, wavyLine: WavyLine): boolean {
+  private stopWavyLineBeforeOwnTrill(bracket: VexFlowVibratoBracket, wavyLine: WavyLine, staffIndex: number): boolean {
     const stopTimestamp: Fraction = wavyLine.ParentEndMultiExpression?.Timestamp;
     if (!stopTimestamp || wavyLine.ParentEndMultiExpression === wavyLine.ParentStartMultiExpression ||
         !VexFlowMusicSheetCalculator.startsOwnTrill(bracket.endVfVoiceEntry) ||
         Math.abs(bracket.endVfVoiceEntry.parentStaffEntry.relInMeasureTimestamp.RealValue - stopTimestamp.RealValue) > 1e-9) {
+      return false;
+    }
+    if (!this.startsAtTrillMark(wavyLine, staffIndex)) {
+      bracket.underEndTrillMark = true;
       return false;
     }
     bracket.stopBeforeEndNote = true;
@@ -4642,6 +4692,10 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       endVfVoiceEntry = startVfVoiceEntry;
       // TODO maybe not best way to handle this. sample/situation where value is undefined unclear.
     }
+    vfVibratoBracket.belowLine = this.wavyLineBetweenVoices(vfVibratoBracket, parentStaffline);
+    if (vfVibratoBracket.belowLine !== undefined) {
+      return;
+    }
     // The stave's top text position (VexFlow lines over the top line, negated in our units), which VexFlow draws the
     //   bracket's line from (VibratoBracket.draw()). It is left as it is: as upstream 2.3.0 (1a95f132), a line raised over
     //   something higher goes up by its line and takes its mark up by the mark's y_shift (raiseTrillMark()). Raising the
@@ -4707,8 +4761,19 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     //   from the second sample after it
     const headroomStart: number = trillTop !== Infinity ?
       Math.min((Math.floor(startX * this.rules.SamplingUnit) + 2) / this.rules.SamplingUnit, stopX) : startX;
-    const headroom: number = this.skyLineMinIgnoringMeasureNumbers(parentStaffline, headroomStart,
+    let headroom: number = this.skyLineMinIgnoringMeasureNumbers(parentStaffline, headroomStart,
       vfVibratoBracket.stopBeforeEndNote ? Math.max(stopX - 0.5, headroomStart) : stopX);
+    // the stop note's trill mark goes over the line (Bach, Violin Sonata No. 2 BWV 1003, Grave m22): without it, that note's
+    //   head and stem are what the line has to clear there
+    const endMark: any = vfVibratoBracket.underEndTrillMark ? this.trillMarkInk(vfVibratoBracket.endNote) : undefined;
+    const endMeasureX: number = endVfVoiceEntry.parentStaffEntry.parentMeasure.PositionAndShape.AbsolutePosition.x;
+    if (endMark) {
+      const stemTips: { topY: number, baseY: number } = (vfVibratoBracket.endNote as any).getStemExtents();
+      const noteTop: number = (Math.min(stemTips.topY, stemTips.baseY) - vfVibratoBracket.endNote.getStave().getYForLine(0)) / unitInPixels;
+      const room: number = 1 / this.rules.SamplingUnit;
+      headroom = Math.min(noteTop,
+        this.skyLineMinIgnoringMeasureNumbers(parentStaffline, headroomStart, Math.max(endMeasureX + endMark.left - room, headroomStart)));
+    }
     if (headroom === Infinity) { // will cause Vexflow error
       return;
     }
@@ -4758,6 +4823,12 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     vfVibratoBracket.line = -wavyCentre - topTextPosition;
     //Update skyline to include height of the wavy line
     parentStaffline.SkyBottomLineCalculator.updateSkyLineInRange(startX, stopX, wavyCentre + 1 - height);
+    if (endMark) {
+      const bottom: number = wavyCentre - height / 2 - VexFlowMusicSheetCalculator.wavyLineInkClearance;
+      this.raiseTrillMark(vfVibratoBracket.endNote, vfVibratoBracket.endNote.getStave().getYForLine(bottom));
+      parentStaffline.SkyBottomLineCalculator.updateSkyLineInRange(endMeasureX + endMark.left, endMeasureX + endMark.right,
+                                                                   Math.min(endMark.top, bottom - (endMark.bottom - endMark.top)));
+    }
     this.raiseMeasureNumbersOverWavyLine(parentStaffline, startX, stopX, wavyCentre - height / 2);
     // The tr to the left of the wave may itself cover a measure number.
     if (Number.isFinite(trillTop)) {

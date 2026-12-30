@@ -3252,6 +3252,8 @@ export class VexFlowMeasure extends GraphicalMeasure {
      * right under the beam. Not a rest with another voice's visible note or rest at its time (stavenote.js places those), one
      * the MusicXML puts on a line (display-step), an invisible one, nor one in a beam across staves. Same as osmd-dart
      * (clearRestsOfTheirBeams()).
+     * A rest on another voice's beam, or under the same place of it by less than that, moves beyond it, away from its notes
+     * (Bach, Violin Sonata No. 2, Fuga m288: a quarter rest under E4 E4 on a beam).
      * Needs the beams post-formatted, so it runs when the measure is drawn, after postFormatBeams(); what the last call did
      * is taken back first, so drawing again doesn't add it up.
      */
@@ -3314,6 +3316,49 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 const move: number = Math.ceil(over * 2 - 1e-6) / 2 * (up ? -1 : 1);
                 rest.setKeyLine(0, start + move);
                 rest.osmdBeamRestLines = move;
+            }
+        }
+        for (const [voice, entries] of entriesOfVoice) {
+            for (const entry of entries) {
+                const rest: any = (entry as VexFlowVoiceEntry).vfStaveNote;
+                const extent: { above: number, below: number } = rest.isRest() && VexFlowConverter.restExtent(rest.getDuration());
+                if (!extent || rest.isCenterAligned() || rest.osmdExplicitRest || rest.osmdInvisible || rest.osmdBeamRestLines) {
+                    continue;
+                }
+                const beams: Set<any> = new Set();
+                for (const [other, otherEntries] of entriesOfVoice) {
+                    if (other !== voice) {
+                        // (cue notes: clearRestsOfCueNotes() places the rests at them)
+                        otherEntries.filter(gve => !gve.notes[0]?.sourceNote.IsCueNote).forEach(gve => beams.add((gve as any).vfStaveNote.beam));
+                    }
+                }
+                for (const beam of beams) {
+                    if (!beam || beam.unbeamable || !beam.postFormatted || !beam.getNotes().every((note: any) => notesOfStaff.has(note))) {
+                        continue;
+                    }
+                    const box: VF.BoundingBox = rest.getBoundingBox();
+                    const left: number = box.getX() + rest.getXShift();
+                    beam.getNotes().forEach((note: any) => note.setStave(this.stave));
+                    const inner: number = VexFlowMeasure.beamEdgeOver(beam, left, left + box.getW());
+                    if (inner === undefined) {
+                        continue;
+                    }
+                    const firstX: number = beam.getNotes()[0].getStemX();
+                    const dir: number = beam.stem_direction;
+                    const outers: number[] = [left, left + box.getW()].map(x => beam.getSlopeY(x, firstX, beam.getBeamYToDraw(), beam.slope));
+                    const lineOf: (y: number) => number = y => (this.stave.getYForNote(0) - y) / this.stave.getSpacingBetweenLines();
+                    const outer: number = lineOf(dir === VF.Stem.UP ? Math.min(...outers) : Math.max(...outers));
+                    const start: number = rest.getKeyLine(0);
+                    const over: number = (outer - start) * dir + (dir === VF.Stem.UP ? extent.below : extent.above);
+                    // (a rest on the notes' side of the beam's middle stays there)
+                    if (over <= 0 || (start - (outer + lineOf(inner)) / 2) * dir < 0) {
+                        continue;
+                    }
+                    const move: number = Math.ceil((over + margin) * 2 - 1e-6) / 2 * dir;
+                    rest.setKeyLine(0, start + move);
+                    rest.osmdBeamRestLines = move;
+                    break;
+                }
             }
         }
     }
@@ -3701,6 +3746,14 @@ export class VexFlowMeasure extends GraphicalMeasure {
                         if (psBeam.SecondaryBreakIndices?.length > 0) {
                             vfBeam.breakSecondaryAt(psBeam.SecondaryBreakIndices);
                         }
+                        (<any>vfBeam).level_breaks = psBeam.LevelBreaks;
+                        if (!isGraceBeam) { // see Beam.clearNotesOfOtherVoices()
+                            const voice: Voice = voiceEntries[0].parentVoiceEntry.ParentVoice;
+                            (<any>vfBeam).osmdOtherNotes = this.staffEntries.reduce((all, staffEntry) => all.concat(
+                                staffEntry.graphicalVoiceEntries.filter(gve => gve.parentVoiceEntry.ParentVoice !== voice &&
+                                    !gve.parentVoiceEntry.IsGrace && gve.notes.some(note => note.sourceNote.PrintObject))
+                                    .map(gve => (gve as VexFlowVoiceEntry).vfStaveNote).filter(note => note && !(note as any).isRest())), []);
+                        }
                         if (isGraceBeam) {
                             // smaller beam, as in Vexflow.GraceNoteGroup.beamNotes()
                             (<any>vfBeam).render_options.beam_width = 3;
@@ -3790,6 +3843,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
         if (sourceBeam.SecondaryBreakIndices?.length > 0) {
             beam.breakSecondaryAt(sourceBeam.SecondaryBreakIndices);
         }
+        (<any>beam).level_breaks = sourceBeam.LevelBreaks;
         if (this.rules.FlatBeams && !beam.isMixed) {
             (<any>beam).render_options.flat_beams = true;
             (<any>beam).render_options.flat_beam_offset = this.rules.FlatBeamOffset;

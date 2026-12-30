@@ -20,4 +20,7 @@ export class WavyLine extends AbstractExpression {
      *  its start to its stop time, at its placement (Sperger, Sonata for violone and basso, Adagio m11–14 and Trio I m1–24: a
      *  wavy line under the notes, which was not read). */
     public IsBracket: boolean = false;
+    /** The voice of the line's notes, where lines of more than one voice start at the same time (Bach, Violin Sonata
+     *  No. 2 BWV 1003, Grave m22); undefined otherwise: the line is at the staff entry's first voice. */
+    public VoiceId: number;
 }
