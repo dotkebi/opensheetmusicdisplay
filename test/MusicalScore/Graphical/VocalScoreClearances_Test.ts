@@ -24,11 +24,11 @@ describe("Clearances in vocal scores", () => {
         div.remove();
     });
 
-    async function render(name: string, width: number = 1200): Promise<void> {
+    async function render(score: string | Document, width: number = 1200): Promise<void> {
         div.style.width = `${width}px`;
         osmd = new OpenSheetMusicDisplay(div, { autoResize: false, backend: "svg" });
         osmd.EngravingRules.NewSystemAtXMLNewSystemAttribute = true;
-        await osmd.load(TestUtils.getScore(name));
+        await osmd.load(typeof score === "string" ? TestUtils.getScore(score) : score);
         osmd.render();
     }
     function measure(index: number, staff: number = 0): VexFlowMeasure {
@@ -99,14 +99,15 @@ describe("Clearances in vocal scores", () => {
             const from: number = measure(1).PositionAndShape.RelativePosition.x;
             const to: number = from + measure(1).PositionAndShape.Size.width;
             const spare: number = to - from - 0.2 - (exit.right - exit.left);
-            const last: boolean = measure(1).ParentStaffLine.Measures.indexOf(measure(1)) === measure(1).ParentStaffLine.Measures.length - 1;
+            const index: number = measure(1).ParentStaffLine.Measures.indexOf(measure(1));
+            const atEdge: boolean = index === 0 || index === measure(1).ParentStaffLine.Measures.length - 1;
             osmd.clear();
-            if (spare < 0.5 || spare > 3 || last) {
-                continue; // too long for the measure, or no matter, or by the rule for the end of a system
+            if (spare > 3 || atEdge) {
+                continue; // no matter, or by the rules for the ends of a system
             }
             close++;
-            expect(exit.left, `${width}`).to.be.at.least(from);
-            expect(exit.right, `${width}`).to.be.at.most(to - 0.19);
+            expect(exit.left, `${width}`).to.be.at.least(from + 0.4);
+            expect(exit.right, `${width}`).to.be.at.most(to - 0.59);
         }
         expect(close).to.be.above(0);
 
@@ -134,6 +135,53 @@ describe("Clearances in vocal scores", () => {
         for (const rest of rests) {
             expect(rest.getKeyLine(0)).to.be.below(held);
         }
+    });
+
+    it("and clear of the cue note under it (Kern, Why Do I Love You, piano m4)", async () => {
+        await render("test_rest_under_cue_note.musicxml");
+        const lineAt: (time: number, cue: boolean) => number = (time, cue) =>
+            (measure(0).staffEntries.flatMap(entry => entry.graphicalVoiceEntries as VexFlowVoiceEntry[]).find(gve =>
+                gve.parentVoiceEntry.Timestamp.RealValue === time &&
+                (cue ? gve.notes[0].sourceNote.IsCueNote : gve.notes[0].sourceNote.isRest())).vfStaveNote as any).getKeyLine(0);
+        for (const time of [0, 0.5]) {
+            expect(lineAt(time, false)).to.be.at.most(lineAt(time, true) - 1);
+        }
+    });
+
+    it("a short word does not go over a barline between the staves (Kern, All the Things You Are, piano m54)", async () => {
+        let close: number = 0;
+        for (let width: number = 400; width <= 900; width += 10) {
+            await render("test_words_past_plain_barline.musicxml", width);
+            const rall: { left: number, right: number } = words(measure(1), "rall.");
+            const sameLine: boolean = measure(1).ParentStaffLine === measure(2).ParentStaffLine;
+            const barline: number = measure(2).PositionAndShape.RelativePosition.x;
+            osmd.clear();
+            if (!sameLine || rall.right > barline + 2.5) {
+                continue; // it goes over the barline
+            }
+            if (rall.right > barline - 1) {
+                close++;
+            }
+            expect(rall.right, `${width}`).to.be.at.most(barline - 0.49);
+        }
+        expect(close).to.be.above(0);
+    });
+
+    it("but at a note it stays there, past the barline (Sullivan, The Sun Whose Rays, piano m2)", async () => {
+        const xml: Document = TestUtils.getScore("test_words_past_plain_barline.musicxml");
+        Array.from(xml.getElementsByTagName("offset")).forEach(offset => offset.remove());
+        Array.from(xml.getElementsByTagName("words")).forEach(element => element.textContent = "sostenuto");
+        let past: number = 0;
+        for (let width: number = 400; width <= 900; width += 5) {
+            await render(xml, width);
+            const text: { left: number, right: number } = words(measure(1), "sostenuto");
+            const over: number = text.right - measure(2).PositionAndShape.RelativePosition.x;
+            if (measure(1).ParentStaffLine === measure(2).ParentStaffLine && over > 2 && over < 2.5) {
+                past++;
+            }
+            osmd.clear();
+        }
+        expect(past).to.be.above(0);
     });
 
     it("but not over a held chord with ties on both sides (Saint-Saëns, Cello Concerto No. 1, piano m330)", async () => {

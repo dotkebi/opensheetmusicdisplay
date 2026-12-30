@@ -46,7 +46,8 @@ export function undoRestsAmongVoices(staffEntries: GraphicalStaffEntry[]): void 
  * 4. A voice's only rest beside another voice's note that has a slur or tie isn't on that note's far side, where the curve runs
  *    through it, but on its own voice's side, also while the note is held (Kern, Why Do I Love You, piano m4, m20, m92: the
  *    quarter rests of the lower voice under the whole notes of the melody). Not beside a chord with ties on both sides
- *    (Saint-Saëns, Cello Concerto No. 1, piano m330).
+ *    (Saint-Saëns, Cello Concerto No. 1, piano m330). There it is clear of the cue notes sounding at its time too (Kern,
+ *    piano m4: the cue-size E4 under the A4).
  * Not a rest the MusicXML puts on a line (display-step). undoRestsAmongVoices() takes back what it did, so drawing again
  * doesn't add it up. Same as osmd-dart (placeRestsAmongVoices()).
  */
@@ -56,6 +57,12 @@ export function placeRestsAmongVoices(staffEntries: GraphicalStaffEntry[], stave
         const note: any = noteOf(gve);
         return !!note?.getKeyProps && !gve.parentVoiceEntry.IsGrace && gve.notes.length > 0 && !note.osmdInvisible &&
             gve.notes.some(n => n.sourceNote.PrintObject) && !gve.notes[0].sourceNote.IsCueNote && note.getStave() === stave;
+    };
+    // a cue note drawn on the staff: rule 4 keeps the rest clear of it too
+    const visibleCue: (gve: GraphicalVoiceEntry) => boolean = gve => {
+        const note: any = noteOf(gve);
+        return !!note?.getKeyProps && !note.isRest() && !gve.parentVoiceEntry.IsGrace && gve.notes.length > 0 && !note.osmdInvisible &&
+            gve.notes[0].sourceNote.IsCueNote && gve.notes.some(n => n.sourceNote.PrintObject) && note.getStave() === stave;
     };
     const lines: (gve: GraphicalVoiceEntry) => number[] = gve => noteOf(gve).getKeyProps().map((key: any) => key.line);
     const headOf: (gve: GraphicalVoiceEntry) => Span = gve =>
@@ -231,12 +238,22 @@ export function placeRestsAmongVoices(staffEntries: GraphicalStaffEntry[], stave
             ![...notes, ...held].some(gve => gve.notes.filter(note => note.sourceNote.NoteTie).length > 1)) {
             const rest: any = noteOf(rests[0]);
             const line: number = voiceLine(rests[0]);
-            const sounding: Span[] = [...notes, ...held].map(headOf);
+            const cues: GraphicalVoiceEntry[] = staffEntries[i].graphicalVoiceEntries.filter(visibleCue);
+            const heldCues: GraphicalVoiceEntry[] = [];
+            for (const staffEntry of staffEntries.slice(0, i)) {
+                heldCues.push(...staffEntry.graphicalVoiceEntries.filter(gve => visibleCue(gve) &&
+                    gve.parentVoiceEntry.Timestamp.RealValue + gve.notes[0].sourceNote.Length.RealValue > time + 0.0001));
+            }
+            const sounding: Span[] = [...notes, ...held, ...cues, ...heldCues].map(headOf);
             const low: number = Math.min(...sounding.map(head => head.low));
             const high: number = Math.max(...sounding.map(head => head.high));
             const side: number = line < low ? -1 : line > high ? 1 : 0; // (0 also without a line)
-            if (side === -1 && rest.getKeyLine(0) > low || side === 1 && rest.getKeyLine(0) < high) {
-                moveTo(rest, outside(rest, side, notes, held));
+            const restLine: number = rest.getKeyLine(0);
+            // (the formatting keeps it clear of the other notes only)
+            const onCue: boolean = [...cues, ...heldCues].map(headOf).some(head =>
+                restLine - rest.glyph.line_below < head.high && restLine + rest.glyph.line_above > head.low);
+            if (side === -1 && (restLine > low || onCue) || side === 1 && (restLine < high || onCue)) {
+                moveTo(rest, outside(rest, side, [...notes, ...cues], [...held, ...heldCues]));
             }
         }
 

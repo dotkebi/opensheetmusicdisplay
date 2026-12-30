@@ -2217,6 +2217,10 @@ export class VexFlowMeasure extends GraphicalMeasure {
         return end;
     }
 
+    public get beginGlyphsWidth(): number {
+        return (this.beginGlyphsEnd() - this.stave.getX()) / unitInPixels;
+    }
+
     /** The two staves of its instrument between which the stem of a note of a tremolo between the staves in one measure
      * crosses the room between them to the strokes (VexFlowMusicSheetDrawer.crossStaffTremoloBlock()): the lower staff's
      * note's stem up, or the upper staff's note's stem down when the lower staff's is down too (the strokes stand on its

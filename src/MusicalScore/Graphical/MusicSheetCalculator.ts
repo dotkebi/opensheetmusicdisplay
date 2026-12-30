@@ -2099,23 +2099,26 @@ export abstract class MusicSheetCalculator {
         const [left, right] = this.wordsLabelExtent(text, fontStyle, placement, fontHeight);
         const style: SystemLinesEnum = MusicSheetCalculator.endingBarline(measure.parentSourceMeasure);
         const strongBarline: boolean = MusicSheetCalculator.isStrongBarline(style);
+        const withNotes: GraphicalStaffEntry[] = measure.staffEntries.filter(
+            entry => entry.graphicalVoiceEntries.some(gve => gve.notes.length > 0));
+        const lastNote: GraphicalStaffEntry = withNotes[withNotes.length - 1];
+        const afterLastNote: boolean = lastNote && timestamp.gt(lastNote.relInMeasureTimestamp);
         if (!strongBarline && staffLine.Measures[staffLine.Measures.length - 1] !== measure) {
             // between the staves of an instrument, whose barline goes through there, words that end at the barline or a little past
-            //   it end before it (Kern, Why Do I Love You, piano m183 "Magnolia exit."); longer ones go over it
+            //   it end before it (Kern, Why Do I Love You, piano m183 "Magnolia exit."); longer ones go over it.
+            //   Words after the last note have no note to stay at (Kern, All the Things You Are, piano m54 "rall.").
             const staves: Staff[] = measure.ParentStaff.ParentInstrument.Staves;
             const barlineX: number = measureX + measure.PositionAndShape.Size.width;
             const outerStaff: Staff = placement === PlacementEnum.Below ? staves[staves.length - 1] : staves[0];
             if (outerStaff !== measure.ParentStaff && x + right > barlineX - MusicSheetCalculator.wordsPlainBarlineGap &&
-                x + right < barlineX + MusicSheetCalculator.wordsPlainBarlineReach) {
+                x + right < barlineX + (afterLastNote ?
+                    MusicSheetCalculator.wordsAfterLastNoteBarlineReach : MusicSheetCalculator.wordsPlainBarlineReach)) {
                 x = barlineX - MusicSheetCalculator.wordsPlainBarlineGap - right;
             }
             return Math.max(x, start - left);
         }
         if (strongBarline) {
-            const withNotes: GraphicalStaffEntry[] = measure.staffEntries.filter(
-                entry => entry.graphicalVoiceEntries.some(gve => gve.notes.length > 0));
-            const lastNote: GraphicalStaffEntry = withNotes[withNotes.length - 1];
-            if (lastNote && timestamp.gt(lastNote.relInMeasureTimestamp)) {
+            if (afterLastNote) {
                 x = Math.min(x, measureX + lastNote.PositionAndShape.RelativePosition.x);
             }
         }
@@ -2142,6 +2145,7 @@ export abstract class MusicSheetCalculator {
      *  past it they would end at most. */
     private static readonly wordsPlainBarlineGap: number = 0.5;
     private static readonly wordsPlainBarlineReach: number = 2.0;
+    private static readonly wordsAfterLastNoteBarlineReach: number = 2.5;
     /** How much less room (units) words that fill a measure between the staves of an instrument have than the measure is wide: the
      *  lines at its end. */
     private static readonly wordsBetweenBarlinesGap: number = 0.2;
@@ -9395,7 +9399,7 @@ export abstract class MusicSheetCalculator {
                 //   clef and signatures (Sullivan, The Sun Whose Rays m32: "wake!" held to a 16th, "The" on the next one).
                 //   Same as osmd-dart.
                 secondStartX = Math.min(secondStartX, Math.max(secondEndX - this.rules.LyricExtendMinimumLength,
-                    endStaffLine.Measures[0].PositionAndShape.RelativePosition.x + endStaffLine.Measures[0].beginInstructionsWidth));
+                    endStaffLine.Measures[0].PositionAndShape.RelativePosition.x + endStaffLine.Measures[0].beginGlyphsWidth + 0.2));
                 if (secondEndX > secondStartX) {
                     // at the verse's row in the end staff line, which has rows of its own (Bellini, Vaga luna, voice m29:
                     //   verse 2's line continued at the first system's row, at verse 1's height on the second, into its hyphens)

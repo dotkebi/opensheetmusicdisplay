@@ -122,11 +122,17 @@ describe("Marks of vocal scores", () => {
     });
 
     it("a lyric's line to the first note of a system isn't a dot (Sullivan, The Sun Whose Rays m32)", async () => {
-        await render(TestUtils.getScore("test_lyric_extend_first_note_of_system.musicxml"));
-        const line: StaffLine = staffLines().find(of => of.Measures[0] === measure(1));
-        const extend: GraphicalLine = line.LyricLines.reduce((a, b) => a.Start.x < b.Start.x ? a : b);
-        expect(extend.End.x - extend.Start.x).to.be.at.least(1); // (from the key signature on)
-        expect(extend.Start.x).to.be.at.least(line.Measures[0].beginInstructionsWidth - 1);
+        // (at 200 its measure is too narrow for it: up to the key signature)
+        for (const width of [1200, 200]) {
+            await render(TestUtils.getScore("test_lyric_extend_first_note_of_system.musicxml"), width);
+            const line: StaffLine = staffLines().find(of => of.Measures[0] === measure(1));
+            const extend: GraphicalLine = line.LyricLines.reduce((a, b) => a.Start.x < b.Start.x ? a : b);
+            const glyphsEnd: number = line.Measures[0].beginGlyphsWidth;
+            const minimum: number = osmd.EngravingRules.LyricExtendMinimumLength;
+            osmd.clear();
+            expect(extend.End.x - extend.Start.x).to.be.at.least(Math.min(minimum - 0.05, extend.End.x - glyphsEnd - 0.21));
+            expect(extend.Start.x).to.be.at.least(glyphsEnd + 0.19);
+        }
     });
 
     it("\"cresc.\" at the end of a system has the dash that fits (Sullivan, Oh, Is There Not One Maiden Breast m58)", async () => {
