@@ -58,6 +58,12 @@ describe("First-page credits, arrangers and rights (Opusis)", (): void => {
         expect(osmd.Sheet.Subtitle.text).to.equal("I.  Allegretto moderato");
     });
 
+    it("doesn't repeat a movement title the title already gives (Romberg, Lover, Come Back to Me)", async (): Promise<void> => {
+        await osmd.load(score("", credit("I. Allegretto moderato", "title") + credit("(Marianne)", "subtitle")));
+        expect(osmd.Sheet.Title.text).to.equal("I. Allegretto moderato");
+        expect(osmd.Sheet.Subtitle.text).to.equal("(Marianne)");
+    });
+
     it("draws a subtitle credit aligned left as its own line at the left, above the composer line", async (): Promise<void> => {
         // a hymn's tune name and meter stand at the left above the staff, the hymn's number and title stay centered
         await osmd.load(score("", credit("EVENTIDE 10s.", "subtitle", "left")));
