@@ -2938,7 +2938,7 @@ export class GraphicalSlur extends GraphicalCurve {
         if (end.parentVoiceEntry.StemDirection === StemDirectionType.Up) {
             return false;
         }
-        const others: GraphicalVoiceEntry[] = end.parentStaffEntry.graphicalVoiceEntries.filter(other =>
+        const others: GraphicalVoiceEntry[] = (end.parentStaffEntry.graphicalVoiceEntries ?? []).filter(other =>
             other !== end && !other.parentVoiceEntry.IsGrace && other.notes.some(note => note.sourceNote.PrintObject));
         const top: number = end.PositionAndShape.RelativePosition.y + end.PositionAndShape.BorderTop;
         return others.length > 0 && others.every(other => other.notes[0].sourceNote.isRest() &&
