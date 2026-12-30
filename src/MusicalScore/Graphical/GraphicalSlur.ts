@@ -4231,7 +4231,7 @@ export class GraphicalSlur extends GraphicalCurve {
     }
 
     /** How far (in units) clearAccidentalsBetween() moves the control points at most, and the space it leaves. */
-    private static readonly accidentalBetweenMaxLift: number = 1.5;
+    private static readonly accidentalBetweenMaxLift: number = 2;
     private static readonly accidentalBetweenClearance: number = 0.25;
 
     /**

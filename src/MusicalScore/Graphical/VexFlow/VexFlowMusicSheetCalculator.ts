@@ -3833,24 +3833,30 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     } else if (vfPedal.pedalSymbol === MusicSymbol.PEDAL_SYMBOL && !anchor.after) {
       // released after the measure's last note: the * ends before the barline, as one at the end of the measure (Strauss,
       //   Allerseelen, piano m43: a stop a sixteenth before the end was drawn across the final barline)
-      const style: SystemLinesEnum = MusicSheetCalculator.endingBarline(endMeasure.parentSourceMeasure);
-      const barlineInk: number = MusicSheetCalculator.isStrongBarline(style) ?
-        (MusicSheetCalculator.wordsBarlineMargin(style) - 0.9) * unitInPixels : 0;
-      // (the * glyph is drawn 2px left of its x)
-      releaseX = Math.min(releaseX, (endMeasure as VexFlowMeasure).getVFStave().getNoteEndX() - barlineInk + 1 -
-        VexFlowMusicSheetCalculator.pedalReleaseGlyphWidth(vfPedal.getPedalMarking()));
+      releaseX = Math.min(releaseX, this.pedalReleaseBeforeBarlineX(vfPedal, endMeasure));
     }
     return releaseX - x0;
+  }
+
+  /** The VexFlow x of the * of a symbol pedal ending before the barline of measure. */
+  private pedalReleaseBeforeBarlineX(vfPedal: VexFlowPedal, measure: GraphicalMeasure): number {
+    const style: SystemLinesEnum = MusicSheetCalculator.endingBarline(measure.parentSourceMeasure);
+    const barlineInk: number = MusicSheetCalculator.isStrongBarline(style) ?
+      (MusicSheetCalculator.wordsBarlineMargin(style) - 0.9) * unitInPixels : 0;
+    // (the * glyph is drawn 2px left of its x)
+    return (measure as VexFlowMeasure).getVFStave().getNoteEndX() - barlineInk + 1 -
+      VexFlowMusicSheetCalculator.pedalReleaseGlyphWidth(vfPedal.getPedalMarking());
   }
 
   /** The Ped. of a symbol pedal stays a text margin right of the * of the previous pedal on the staff line (an x rule,
    *  not a skyline one): a release and the next depress close together in time would otherwise be drawn over each
    *  other. Without a drawn * (a hidden release: the next Ped. retakes it, Gluck, Tu lo sai m31), right of the previous
    *  Ped. in the same measure; after a * moved past the barline (ReleaseAfterDepress), right of its overhang. A change
-   *  already keeps its own gap; a release at the stave end or a release in the previous measure needs none. */
-  private keepPedalDepressRightOfPreviousRelease(vfPedal: VexFlowPedal, staffLine: StaffLine): void {
+   *  already keeps its own gap; a release at the stave end or a release in the previous measure needs none.
+   *  Returns the least VexFlow x of the left of the Ped. glyph; undefined without a mark before it. */
+  private keepPedalDepressRightOfPreviousRelease(vfPedal: VexFlowPedal, staffLine: StaffLine): number {
     if (vfPedal.pedalSymbol !== MusicSymbol.PEDAL_SYMBOL || vfPedal.ChangeBegin || !vfPedal.startNote || vfPedal.getPedal.ReleaseOnly) {
-      return;
+      return undefined;
     }
     // only within one measure: a * before the barline and the Ped. of the next measure's first note stay where they
     //   are, as engraved
@@ -3906,7 +3912,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       }
     }
     if (previousRight === undefined) {
-      return;
+      return undefined;
     }
     const startX: number = vfPedal.startNote.getAbsoluteX();
     // the Ped. glyph is drawn 10px left of its x
@@ -3915,13 +3921,16 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     if (depressLeft < minDepressLeft) {
       vfPedal.DepressXOffset = minDepressLeft + 10 - startX;
     }
+    return minDepressLeft;
   }
 
   /** The * of a short pedal stays a text margin right of its own Ped. (an x rule like the one above): the Ped. is drawn
    *  at the start note and the * at the end note, or right-aligned before the barline for a release at the stave end,
    *  so a release one note later or a Ped. on the last note was drawn over the Ped. (Schumann, Myrthen 24 m14). Only
-   *  within one measure, as above; a change keeps its own place. Same as osmd-dart. */
-  private keepPedalReleaseRightOfItsDepress(vfPedal: VexFlowPedal): void {
+   *  within one measure, as above; a change keeps its own place. Where the * would run into the barline, the Ped. makes
+   *  room to its left instead, up to the start of the notes or previousEndX, the mark before it (Strauss, Allerseelen
+   *  m43: a pedal under the one chord of a narrow last measure). Same as osmd-dart. */
+  private keepPedalReleaseRightOfItsDepress(vfPedal: VexFlowPedal, previousEndX: number): void {
     if (vfPedal.pedalSymbol !== MusicSymbol.PEDAL_SYMBOL || vfPedal.ChangeEnd || !vfPedal.startNote || !vfPedal.endNote ||
         vfPedal.getPedal.ReleaseOnly || // no Ped. of its own
         vfPedal.startVfVoiceEntry?.parentStaffEntry?.parentMeasure !== vfPedal.endVfVoiceEntry?.parentStaffEntry?.parentMeasure) {
@@ -3929,7 +3938,8 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     }
     const marking: any = vfPedal.getPedalMarking();
     const margin: number = marking.render_options.text_margin_right;
-    const minReleaseLeft: number = VexFlowMusicSheetCalculator.pedalDepressLeft(vfPedal) +
+    const depressLeft: number = VexFlowMusicSheetCalculator.pedalDepressLeft(vfPedal);
+    let minReleaseLeft: number = depressLeft +
       VexFlowMusicSheetCalculator.pedalDepressGlyphWidth(marking) + margin;
     const endX: number = vfPedal.endNote.getAbsoluteX();
     // the * glyph is drawn 2px left of its x
@@ -3944,6 +3954,15 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       return;
     }
     if (endX + (vfPedal.ReleaseXOffset ?? 0) - 2 < minReleaseLeft) {
+      if (!vfPedal.ChangeBegin && !vfPedal.getPedal.BeginsStave) {
+        const measure: GraphicalMeasure = vfPedal.endVfVoiceEntry.parentStaffEntry.parentMeasure;
+        const leftmost: number = Math.max((measure as VexFlowMeasure).getVFStave().getNoteStartX(), previousEndX ?? -Infinity);
+        const shift: number = Math.min(minReleaseLeft + 2 - this.pedalReleaseBeforeBarlineX(vfPedal, measure), depressLeft - leftmost);
+        if (shift > 0) {
+          vfPedal.DepressXOffset = (vfPedal.DepressXOffset ?? 0) - shift;
+          minReleaseLeft -= shift;
+        }
+      }
       vfPedal.ReleaseXOffset = minReleaseLeft + 2 - endX;
     }
   }
@@ -4142,7 +4161,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         // <pedal relative-x> of the start (tenths = VexFlow px at unitInPixels 10), as engraved
         graphicalPedal.DepressXOffset = (graphicalPedal.DepressXOffset ?? 0) + pedal.RelativeX * unitInPixels / 10;
       }
-      this.keepPedalDepressRightOfPreviousRelease(graphicalPedal, startStaffLine);
+      const previousPedalEndX: number = this.keepPedalDepressRightOfPreviousRelease(graphicalPedal, startStaffLine);
 
       if (endStaffLine !== startStaffLine) {
         if(graphicalPedal.pedalSymbol === MusicSymbol.PEDAL_SYMBOL){
@@ -4290,7 +4309,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         if (hideRelease) {
           graphicalPedal.ReleaseText = " ";
         } else {
-          this.keepPedalReleaseRightOfItsDepress(graphicalPedal);
+          this.keepPedalReleaseRightOfItsDepress(graphicalPedal, previousPedalEndX);
         }
         graphicalPedal.CalculateBoundingBox();
         this.calculatePedalSkyBottomLine(graphicalPedal, startStaffLine);
