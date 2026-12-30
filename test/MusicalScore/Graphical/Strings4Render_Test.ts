@@ -201,8 +201,17 @@ describe("Marks in excerpts of four string pieces", () => {
         const points: PointF2D[] = [...Array(65).keys()].map(i => slur.calculateCurvePointAtIndex(i / 64));
         expect(Math.min(...points.map(p => p.y)), "over the arc").to.be.lessThan(ink.top);
         expect(ink.bottom, "the bracket close to the notes").to.be.greaterThan(-3.5);
-        expect(points[64].y, "to the notehead inside the arc").to.be.greaterThan(ink.bottom);
+        expect(slur.bezierEndPt.y, "to the notehead inside the arc").to.be.greaterThan(ink.bottom);
         expect(points[0].y, "from the end of the arc").to.be.greaterThan(ink.top - 0.5);
+    });
+
+    it("a slur from a notehead under a curved tuplet bracket ends at its notehead (Goens, score m85)", async () => {
+        await render("slur_under_curved_bracket", 400);
+        const ink: any = measure(0).TupletNumberInk[0];
+        const slur: any = line().GraphicalSlurs[0];
+        const points: PointF2D[] = [...Array(65).keys()].map(i => slur.calculateCurvePointAtIndex(i / 64));
+        expect(Math.min(...points.map(p => p.y)), "under the arc").to.be.greaterThan(ink.top);
+        expect(slur.bezierEndPt.y, "to the lower notehead").to.be.greaterThan(slur.bezierStartPt.y);
     });
 
     it("a measure number over a fingering goes over the slur too (Goens, cello m137, m139)", async () => {

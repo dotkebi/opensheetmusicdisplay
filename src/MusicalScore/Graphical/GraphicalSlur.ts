@@ -3109,9 +3109,11 @@ export class GraphicalSlur extends GraphicalCurve {
             }
         }
         // (fork: beside the end of the arc of a curved bracket the slur comes over: not more than a space nearer to the note than
-        //   that end, as printed. Down at the notehead the slur fell steeply along the arc's end and through it)
+        //   that end, as printed. Down at the notehead the slur fell steeply along the arc's end and through it. Only where a mark
+        //   takes the slur past the arc at its other end: one that starts at the notehead stays under the arc, and its raised end
+        //   hung in the air (the same measures in the score, without the bow))
         const parent: VexFlowMeasure = note.parentVoiceEntry.parentStaffEntry.parentMeasure as VexFlowMeasure;
-        for (const ink of otherVfnote ? parent.TupletNumberInk ?? [] : []) {
+        for (const ink of otherVfnote && GraphicalSlur.hasMarkInsideSlur(otherVfnote, position) ? parent.TupletNumberInk ?? [] : []) {
             const notes: any[] = ink.arc && ink.above === above ? ink.tuplet.getNotes() : [];
             if (notes.includes(otherVfnote) && !notes.includes(vfnote)) {
                 const end: { x: number, y: number } = isStart ? ink.arc[0] : ink.arc[ink.arc.length - 1];
@@ -3121,6 +3123,13 @@ export class GraphicalSlur extends GraphicalCurve {
             }
         }
         return distance * outward;
+    }
+
+    /** Whether the note has an articulation at the position that its slur goes past, see getYPastArticulations(). */
+    private static hasMarkInsideSlur(vfnote: any, position: number): boolean {
+        return vfnote.getModifiers().some((modifier: any) => modifier.getCategory() === VF.Articulation.CATEGORY &&
+            modifier.type !== "abr" && modifier.getPosition() === position && !modifier.goesOutsideSlurs &&
+            !GraphicalSlur.isFermata({articulation: modifier} as ArticulationOutside));
     }
 
     /** How near (units) the end of a curved bracket's arc is to a slur's end note to raise the slur's end, see getYPastArticulations(). */
