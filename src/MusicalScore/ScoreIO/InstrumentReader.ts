@@ -2772,7 +2772,7 @@ export class InstrumentReader {
           wavyLineNode, this.instrument, this.divisions, currentFraction, previousFraction, this.currentMeasure.MeasureNumber, false
         );
         const stoppedWavyLine: WavyLine = expressionReader.addWavyLine(
-          wavyLineNode, this.currentMeasure, currentFraction, previousFraction
+          wavyLineNode, this.currentMeasure, currentFraction, previousFraction, parseInt(xmlNode.element("voice")?.value ?? "1", 10)
         );
         if (stoppedWavyLine) {
           stoppedWavyLines.push(stoppedWavyLine);

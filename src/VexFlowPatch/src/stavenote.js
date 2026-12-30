@@ -535,8 +535,10 @@ export class StaveNote extends StemmableNote {
   //   Beamed ones too where the stems go up: the lower voice stands a little to the right, its stem beside the upper one's,
   //   as the lower of three does. The upper note moved right by a whole head read as a note after the lower one (Bach, Cello
   //   Suite No. 2, Sarabande m5, m22 and m26: a quarter under the first note of a beam; Bach-Gesellschaft). Stems down, the
-  //   beam of the upper voice runs into the lower one's heads: left to formatCollisions(). So is an upper note tied on over a
-  //   beamed lower one, whose beam would begin on the tie (Joachim, Hebrew Melodies III, piano m177).
+  //   same where the voices leave room for the upper one's beam between their heads (Violin Sonata No. 2, Andante m16: B4 on a
+  //   beam over E4); else it runs into the lower one's heads: left to formatCollisions(). So is an upper note tied on over a
+  //   beamed lower one, whose beam would begin on the tie (Joachim, Hebrew Melodies III, piano m177). A rest of another voice
+  //   well over or under the beamed pair is no obstacle (Fuga m144: an eighth rest over A4 on a beam and E4 with a flag).
   //   Same as vexflow-dart (StaveNote._placeParallelPair).
   static placeParallelPair(notes) {
     const bottom = note => note.getKeyProps()[0].line;
@@ -547,12 +549,14 @@ export class StaveNote extends StemmableNote {
       if (pair.length !== 2) continue;
       const [upper, lower] = pair;
       if (!upper.explicitStemEntry || upper.explicitStemEntry !== lower.explicitStemEntry ||
-          (upper.beam || lower.beam) && (direction !== Stem.UP || upper.beam === lower.beam) || lower.beam && upper.osmdTiedOn ||
+          (upper.beam || lower.beam) && (upper.beam === lower.beam || direction !== Stem.UP && !StaveNote.roomForBeam(upper, lower)) ||
+          lower.beam && upper.osmdTiedOn ||
           StaveNote.hasTremolo(upper) || StaveNote.hasTremolo(lower) || bottom(upper) - top(lower) < 1) continue;
       const others = notes.filter(note => !pair.includes(note));
-      if (others.some(note => note.isRest() || !note.hasStem() ||
-          (direction === Stem.UP ? bottom(lower) - top(note) : bottom(note) - top(upper)) < 1)) continue;
       const beamed = !!(upper.beam || lower.beam);
+      const clearRest = note => beamed && (bottom(note) - top(upper) >= 3 || bottom(lower) - bottom(note) >= 3);
+      if (others.some(note => (note.isRest() ? !clearRest(note) : !note.hasStem() ||
+          (direction === Stem.UP ? bottom(lower) - top(note) : bottom(note) - top(upper)) < 1))) continue;
       const chord = !beamed && upper.duration === lower.duration && upper.dots === lower.dots;
       const inner = direction === Stem.UP ? lower : upper;
       if (others.length === 0 && (chord || bottom(upper) - top(lower) > inner.getStemLength() / 10)) return false;
@@ -576,6 +580,14 @@ export class StaveNote extends StemmableNote {
       return true;
     }
     return false;
+  }
+
+  // VexFlowPatch: whether the beam of a stem-down note fits between its head and the head of the lower voice under it, as
+  //   Beam.clearHeadsOfOtherVoices() places it. Same as vexflow-dart (StaveNote._roomForBeam).
+  static roomForBeam(upper, lower) {
+    if (!upper.beam) return false;
+    const gap = (upper.getKeyProps()[0].line - lower.getKeyProps().slice(-1)[0].line) * 10;
+    return gap >= 20 && gap >= 16.5 + (upper.beam.getBeamCount() - 1) * 7.5;
   }
 
   // VexFlowPatch: two notes with a key on one line in both, of another pitch: C natural 6 and C sharp 6. On one head or in
@@ -925,7 +937,7 @@ export class StaveNote extends StemmableNote {
     }
 
     if (StaveNote.placeParallelVoices(notes)) return true;
-    if (voices === 3 && StaveNote.placeParallelPair(notes)) return true;
+    if ((voices === 3 || voices === 4 && notes.filter(note => note.isRest()).length === 1) && StaveNote.placeParallelPair(notes)) return true;
 
     // Check middle voice stem intersection with lower voice
     // VexFlowPatch: not of a filled head over an open one (or the other way round) with their stems the same way: on one

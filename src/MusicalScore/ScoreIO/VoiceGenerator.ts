@@ -1006,25 +1006,37 @@ export class VoiceGenerator {
     this.lastSecondaryBreak = undefined;
   }
 
-  /** The last note read with a second beam level that is a backward hook inside a continuing beam. */
-  private lastBackwardHook: { beam: Beam, noteIndex: number };
+  /** The last note read with a beam level that is a backward hook inside a continuing beam, and the lowest such level. */
+  private lastBackwardHook: { beam: Beam, noteIndex: number, level: number };
 
   /** Two notes next to each other in a beam, the first with a backward hook and the second with a forward hook, are not
    *  joined by the second beam level: each has its own short beam, pointing away from the other (an 8th, two 16ths and an
    *  8th). VexFlow joins neighbouring notes of the same length, so the beam's secondary levels are broken between them,
-   *  as where the first of the two ends the level (see createBeam()). */
+   *  as where the first of the two ends the level (see createBeam()).
+   *  In the same way a level whose backward hook is followed by a line that the next note begins: the hook stays a hook,
+   *  and only that level and the ones above it break (Bach, Violin Sonata No. 2 BWV 1003, Grave m5: a 16th, then a 32nd
+   *  with a third-level hook and three more 32nds with a line of their own; the hook ran on into it). */
   private breakBetweenOpposingHooks(openBeam: Beam, beamNodes: IXmlElement[]): void {
     const noteIndex: number = openBeam.Notes.length - 1;
-    const last: { beam: Beam, noteIndex: number } = this.lastBackwardHook;
+    const last: { beam: Beam, noteIndex: number, level: number } = this.lastBackwardHook;
     this.lastBackwardHook = undefined;
+    const levelOf: (beamNode: IXmlElement) => number = beamNode => parseInt(beamNode.attribute("number")?.value ?? "1", 10);
+    if (last?.beam === openBeam && last.noteIndex === noteIndex - 1) {
+      const next: string = beamNodes.find(beamNode => levelOf(beamNode) === last.level)?.value;
+      if (next === "forward hook" || next === "begin") {
+        if (last.level === 2) {
+          openBeam.SecondaryBreakIndices.push(last.noteIndex);
+        } else {
+          openBeam.LevelBreaks.push({ noteIndex: last.noteIndex, level: last.level });
+        }
+      }
+    }
     if (beamNodes[0].value !== "continue") {
       return;
     }
-    const hook: string = beamNodes.find(beamNode => beamNode.attribute("number")?.value === "2")?.value;
-    if (hook === "backward hook") {
-      this.lastBackwardHook = { beam: openBeam, noteIndex };
-    } else if (hook === "forward hook" && last?.beam === openBeam && last.noteIndex === noteIndex - 1) {
-      openBeam.SecondaryBreakIndices.push(last.noteIndex);
+    const hooks: number[] = beamNodes.filter(beamNode => beamNode.value === "backward hook").map(levelOf).filter(level => level > 1);
+    if (hooks.length > 0) {
+      this.lastBackwardHook = { beam: openBeam, noteIndex, level: Math.min(...hooks) };
     }
   }
 
@@ -1075,6 +1087,9 @@ export class VoiceGenerator {
       }
       for (const index of following.SecondaryBreakIndices) {
         openBeam.SecondaryBreakIndices.push(index + offset);
+      }
+      for (const levelBreak of following.LevelBreaks) {
+        openBeam.LevelBreaks.push({ noteIndex: levelBreak.noteIndex + offset, level: levelBreak.level });
       }
       this.orphanBeams.splice(this.orphanBeams.indexOf(following), 1);
       merged = true;

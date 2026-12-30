@@ -440,6 +440,8 @@ export class Beam extends Element {
     this.notes = notes;
     this.beam_count = this.getBeamCount();
     this.break_on_indices = [];
+    // VexFlowPatch: { noteIndex, level }: only the beam levels from `level` on (3: the 32nds' line) break after that note
+    this.level_breaks = [];
     this.render_options = {
       beam_width: 5,
       max_slope: 0.25,
@@ -718,6 +720,121 @@ export class Beam extends Element {
     if (fits) this.y_shift += shift * dir;
   }
 
+  // VexFlowPatch: a beam that lies on a head, a dot or an accidental of another voice anywhere along it, where that note is
+  //   beyond the beam's own note there (in its stem's direction), moves between the two, as engraved. clearHeadsOfOtherVoices()
+  //   knows only the notes that start with one of the beam's own, and not where a rest does too; fitMixedStems() only the
+  //   beam's own heads (Bach, Violin Sonata No. 2, Bach-Gesellschaft: Fuga m38, m144, m157, m159 and m288, Andante m16, m18 and
+  //   m22; Partita No. 1, Allemanda m20: a dot). osmdOtherNotes: the notes of the staff's other voices in the measure
+  //   (VexFlowMeasure.finalizeBeams()). The nearest slope that leaves the beam free of all of them, then one that touches the
+  //   ends of an accidental, then of the heads and dots alone; where the voices leave no room for that, it stays.
+  //   Same as vexflow-dart Beam.clearNotesOfOtherVoices().
+  clearNotesOfOtherVoices() {
+    const { notes, stem_direction: dir, render_options: { beam_width, max_slope, min_slope, slope_iterations } } = this;
+    const others = (this.osmdOtherNotes || []).filter(note => !note.isRest() && note.tickContext);
+    const stave = notes[0].getStave && notes[0].getStave();
+    const own = notes.filter(note => !note.isRest());
+    if (others.length === 0 || !stave || own.some(note => note.getStave() !== stave || note.ys.length === 0)) return;
+    const half = stave.getSpacingBetweenLines() / 2;
+    const thicknessOf = levels => beam_width + (levels - 1) * beam_width * 1.5;
+    const thickness = thicknessOf(this.getBeamCount());
+    const firstX = notes[0].getStemX();
+    const lastX = notes[notes.length - 1].getStemX();
+    const firstTipY = this.getBeamYToDraw();
+    // the thickness of the beam lines there are between two x (an eighth's end of a beam with 16ths has one)
+    const levelLines = ['4', '8', '16', '32', '64'].map(duration => this.getBeamLines(duration));
+    const thicknessAt = (left, right) => thicknessOf(1 + levelLines.reduce((last, lines, level) => (lines.some(line =>
+      Math.min(line.start, line.end) <= right + 1 && Math.max(line.start, line.end) >= left - 1) ? level : last), 0));
+    const mixed = own.some(note => note.getStemDirection() !== dir);
+    // (another voice's notes can still have their y from before the stave was placed: from their lines, as own notes stand)
+    const offset = own[0].getYs()[0] - stave.getYForNote(own[0].getKeyProps()[0].line);
+    // the head of a note that is the nearest to its stem's end
+    const nearY = note => (note.getStemDirection() === Stem.UP ? Math.min(...note.getYs()) : Math.max(...note.getYs()));
+    // boxes the beam has to stay under (side 1, beyond an up stem) or over (-1)
+    const heads = [];
+    const accidentals = [];
+    // (also one right beside the beam's end)
+    const add = (boxes, side, left, right, top, bottom) => {
+      if (right < firstX - half || left > lastX + half) return;
+      const from = Math.min(Math.max(left, firstX), lastX);
+      const to = Math.max(Math.min(right, lastX), firstX);
+      boxes.push({ side, left: from, right: to, top, bottom, thickness: thicknessAt(from, to) });
+    };
+    for (const other of others) {
+      const left = other.getAbsoluteX() + other.getXShift();
+      const right = left + other.getGlyphWidth();
+      const middle = (left + right) / 2;
+      const beside = own.reduce((a, b) => (Math.abs(b.getStemX() - middle) < Math.abs(a.getStemX() - middle) ? b : a));
+      const side = beside.getStemDirection();
+      other.getKeyProps().forEach((key, index) => {
+        const y = stave.getYForNote(key.line) + offset;
+        if ((nearY(beside) - y) * side < 2 * half - 0.01) return;
+        add(heads, side, left, right, y - half, y + half);
+        for (const modifier of other.getModifiers()) {
+          if (modifier.getIndex() !== index) continue;
+          if (modifier.getCategory() === 'dots' && !modifier.osmdHidden) {
+            const x = other.getModifierStartXY(modifier.position, index, { forceFlagRight: true }).x + modifier.x_shift;
+            const dotY = y + modifier.dot_shiftY * 2 * half;
+            add(heads, side, x, x + modifier.width, dotY - half * 0.4, dotY + half * 0.4);
+          } else if (modifier.getCategory() === 'accidentals') {
+            const x = other.getModifierStartXY(1 /* LEFT */, index).x + modifier.getXShift();
+            const flat = modifier.type[0] === 'b';
+            add(accidentals, side, x - modifier.getWidth(), x, y - (flat ? 3.6 : 2.8) * half, y + (flat ? 1.4 : 2.8) * half);
+          }
+        }
+      });
+    }
+    // (an accidental without its ends)
+    const cores = accidentals.map(box => ({ ...box, top: box.top + half, bottom: box.bottom - (box.bottom - box.top < 5.1 * half ? 0 : half) }));
+    const topAt = (lineY, slope, x, thick = thickness) => lineY + slope * (x - firstX) - (dir === Stem.UP ? 0 : thick);
+    // (beyond a head by less than a quarter of a space: on it, as in clearHeadsOfOtherVoices())
+    const lies = (boxes, slope, lineY, beyond) => boxes.some(box => [box.left, box.right].some((x) => {
+      const top = topAt(lineY, slope, x, box.thickness);
+      return top < box.bottom + (box.side === Stem.UP ? -0.5 : beyond) &&
+        top + box.thickness > box.top - (box.side === Stem.UP ? beyond : -0.5);
+    }));
+    const currentY = firstTipY + this.y_shift;
+    if (!lies(heads, this.slope, currentY, half / 2) && !lies(cores, this.slope, currentY, -0.5)) return;
+    // the places of the beam line at the first stem between the boxes (a tenth of a space off them) and the beam's own heads
+    const room = (boxes, slope, toOwnHeads) => {
+      let low = -Infinity;
+      let high = Infinity;
+      const at = x => topAt(0, slope, x);
+      for (const box of boxes) {
+        for (const x of [box.left, box.right]) {
+          const top = topAt(0, slope, x, box.thickness);
+          if (box.side === Stem.UP) low = Math.max(low, box.bottom + 0.2 * half - top);
+          else high = Math.min(high, box.top - 0.2 * half - box.thickness - top);
+        }
+      }
+      for (const note of own) {
+        const y = nearY(note);
+        const x = note.getStemX();
+        // (stems of 1.4 spaces at least, as in clearHeadsOfOtherVoices(); a beam between its own notes has short ones)
+        if (note.getStemDirection() === Stem.UP) {
+          high = Math.min(high, y - half - toOwnHeads - thickness - at(x), mixed ? Infinity : y - 2.8 * half - at(x));
+        } else {
+          low = Math.max(low, y + half + toOwnHeads - at(x), mixed ? -Infinity : y + 2.8 * half - thickness - at(x));
+        }
+      }
+      return { low, high };
+    };
+    const increment = (max_slope - min_slope) / slope_iterations;
+    const slopes = [];
+    for (let slope = min_slope; slope <= max_slope + 1e-9; slope += increment) slopes.push(slope);
+    slopes.sort((a, b) => Math.abs(a - this.slope) - Math.abs(b - this.slope));
+    slopes.unshift(this.slope);
+    for (const [boxes, toOwnHeads] of [[[...heads, ...accidentals], 0.2 * half], [[...heads, ...cores], 0.2 * half], [heads, 0.2 * half],
+      [heads, 0]]) {
+      for (const slope of slopes) {
+        const { low, high } = room(boxes, slope, toOwnHeads);
+        if (low > high) continue;
+        this.slope = slope;
+        this.y_shift = Math.min(high, Math.max(low, currentY)) - firstTipY;
+        return;
+      }
+    }
+  }
+
   // Calculate a slope and y-shift for flat beams
   calculateFlatSlope() {
     const {
@@ -898,6 +1015,9 @@ export class Beam extends Element {
       if (parseInt(duration, 10) >= 8) {
         // First, check to see if any indices were set up through breakSecondaryAt()
         should_break = this.break_on_indices.indexOf(i) !== -1;
+        // VexFlowPatch: ... or for this level and the ones above it (duration '8' is the second level)
+        const level = Math.log2(parseInt(duration, 10) / 2);
+        if (this.level_breaks.some(b => b.noteIndex === i && level >= b.level)) should_break = true;
 
         // If the secondary breaks were auto-configured in the render options,
         //  handle that as well.
@@ -1085,6 +1205,7 @@ export class Beam extends Element {
     } else {
       this.calculateSlope();
       this.fitMixedStems();
+      this.clearNotesOfOtherVoices();
     }
     this.applyStemExtensions();
 

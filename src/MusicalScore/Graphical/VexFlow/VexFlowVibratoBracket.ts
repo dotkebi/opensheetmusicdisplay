@@ -22,6 +22,9 @@ export class VexFlowVibratoBracket extends GraphicalWavyLine {
      *  piano m57): the bracket ends in front of that note's trill mark and modifiers, not at the end of the note, which drew
      *  it through the next trill mark and raised it over everything on that note (81sabo review rows, bundle C 10-24). */
     public stopBeforeEndNote: boolean = false;
+    /** The line has no trill mark where it starts, and the note it stops on has one: the line goes on over that note, and the
+     *  mark stands over the line. */
+    public underEndTrillMark: boolean = false;
     /** The middle of a wavy bracket line under the staff (WavyLine.IsBracket, placement below), in staff spaces under the top
      *  line; undefined for a line over the staff (at line over the top text position). */
     public belowLine: number = undefined;
@@ -167,17 +170,22 @@ export class VexFlowVibratoBracket extends GraphicalWavyLine {
             return undefined;
         }
         let firstGraceVoiceEntry: VexFlowVoiceEntry;
+        let otherVoiceEntry: VexFlowVoiceEntry; // for a line of a voice (WavyLine.VoiceId) that has no note there
         for (const gve of graphicalStaffEntry.graphicalVoiceEntries) {
             const vve: VexFlowVoiceEntry = (gve as VexFlowVoiceEntry);
             if (!vve?.vfStaveNote) {
                 continue;
             }
             if (!vve.parentVoiceEntry.IsGrace) {
-                return vve;
+                if (this.getWavyLine.VoiceId === undefined || vve.parentVoiceEntry.ParentVoice.VoiceId === this.getWavyLine.VoiceId) {
+                    return vve;
+                }
+                otherVoiceEntry ??= vve;
+                continue;
             }
             firstGraceVoiceEntry ??= vve; // used if the staff entry has only grace notes
         }
-        return firstGraceVoiceEntry;
+        return otherVoiceEntry ?? firstGraceVoiceEntry;
     }
 
     public CalculateBoundingBox(): void {

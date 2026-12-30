@@ -102,6 +102,7 @@ export class VexFlowCrossMeasureBeam {
         const joined: any = new beam.constructor([start, ...beam.notes]);
         Object.assign(joined.render_options, beam.render_options);
         joined.break_on_indices = beam.break_on_indices.map((index: number) => index + 1);
+        joined.level_breaks = beam.level_breaks.map((levelBreak: any) => ({ ...levelBreak, noteIndex: levelBreak.noteIndex + 1 }));
         this.joinedBeams.add(joined);
         beams[beams.indexOf(beam)] = joined;
     }
