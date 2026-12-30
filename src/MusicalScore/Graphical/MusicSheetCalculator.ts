@@ -2169,8 +2169,13 @@ export abstract class MusicSheetCalculator {
 
     /** Words at a time where their own staff has no note, but another staff of the same instrument has one in the same
      *  measure (e.g. "Fin" on the right hand on a beat only the left hand plays), are anchored at that note instead of
-     *  being interpolated between their own staff's notes, which can put them next to the following measure's first note. */
-    private otherStaffSameTimeX(measures: GraphicalMeasure[], staffIndex: number, timestamp: Fraction): number | undefined {
+     *  being interpolated between their own staff's notes, which can put them next to the following measure's first note.
+     *  With `anyInstrument` (tempo words, which are the whole system's, also "rall.", which is not read as a tempo expression),
+     *  without one at the note or rest another instrument has at that time: the piano's "rall." under a chord held through the
+     *  measure stood under the voice's third note, not at its second one, where it is written (Sullivan, Oh, Is There Not One
+     *  Maiden Breast, full score m54). Same as osmd-dart. */
+    private otherStaffSameTimeX(measures: GraphicalMeasure[], staffIndex: number, timestamp: Fraction,
+                                anyInstrument: boolean = false): number | undefined {
         const containers: VerticalGraphicalStaffEntryContainer[] = this.graphicalMusicSheet.VerticalGraphicalStaffEntryContainers;
         const index: number = this.graphicalMusicSheet.GetInterpolatedIndexInVerticalContainers(timestamp);
         if (!(index >= 0) || index !== Math.floor(index) || index >= containers.length) {
@@ -2183,17 +2188,24 @@ export abstract class MusicSheetCalculator {
         }
         const instrument: Instrument = measure.ParentStaff.ParentInstrument;
         const system: MusicSystem = measure.ParentStaffLine?.ParentMusicSystem;
+        let otherInstrumentX: number | undefined;
         for (let i: number = 0; i < container.StaffEntries.length && i < measures.length; i++) {
             const entry: GraphicalStaffEntry = container.StaffEntries[i];
             const otherMeasure: GraphicalMeasure = measures[i];
             if (i === staffIndex || !entry || !otherMeasure || entry.parentMeasure !== otherMeasure ||
-                otherMeasure.ParentStaff.ParentInstrument !== instrument ||
                 otherMeasure.ParentStaffLine?.ParentMusicSystem !== system) {
                 continue;
             }
-            return measure.PositionAndShape.RelativePosition.x + entry.PositionAndShape.RelativePosition.x;
+            const x: number = measure.PositionAndShape.RelativePosition.x + entry.PositionAndShape.RelativePosition.x;
+            if (otherMeasure.ParentStaff.ParentInstrument === instrument) {
+                return x;
+            }
+            if (anyInstrument && entry.graphicalVoiceEntries.some(gve => !gve.parentVoiceEntry.IsGrace) &&
+                !MusicSheetCalculator.wholeMeasureRestEntry(entry, otherMeasure.parentSourceMeasure)) {
+                otherInstrumentX ??= x;
+            }
         }
-        return undefined;
+        return otherInstrumentX;
     }
 
     /** The relative-x (tenths) of an entry's words, 0 without one. */
@@ -2430,7 +2442,8 @@ export abstract class MusicSheetCalculator {
             log.debug("MusicSheetCalculator.calculateMoodAndUnknownExpression: staffLine undefined. Returning.");
             return;
         }
-        const otherStaffX: number = this.otherStaffSameTimeX(measures, staffIndex, absoluteTimestamp);
+        const otherStaffX: number = this.otherStaffSameTimeX(measures, staffIndex, absoluteTimestamp,
+                                                              ContinuousTempoExpression.isGradualTempoChange(combinedExprString));
         const ownMeasure: GraphicalMeasure = measures[staffIndex];
         relative = otherStaffX !== undefined ? new PointF2D(otherStaffX, 0) :
             this.takesTimeFromSystem(ownMeasure, multiExpression.Timestamp) ?
@@ -6061,7 +6074,7 @@ export abstract class MusicSheetCalculator {
             //   measure: Fauré, Élégie Op. 24 m30, the first 32nd of the upper staff's voice written on the lower one;
             //   in the full score at the piano's own staff, in the piano part above the system)
             const otherStaffX: number = measures[verticalIndex]?.ParentStaffLine === staffLine ?
-                this.otherStaffSameTimeX(measures, verticalIndex, absoluteTimestamp) : undefined;
+                this.otherStaffSameTimeX(measures, verticalIndex, absoluteTimestamp, true) : undefined;
             if (otherStaffX !== undefined) {
                 relative = new PointF2D(otherStaffX, relative.y);
             }
