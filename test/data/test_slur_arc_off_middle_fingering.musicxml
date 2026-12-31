@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+ <part-list>
+  <score-part id="VA">
+   <part-name>Viola</part-name>
+  </score-part>
+ </part-list>
+ <part id="VA">
+  <measure number="1">
+   <attributes>
+    <divisions>960</divisions>
+    <key>
+     <fifths>-2</fifths>
+    </key>
+    <time>
+     <beats>3</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <clef>
+     <sign>C</sign>
+     <line>3</line>
+    </clef>
+   </attributes>
+   <direction placement="below">
+    <direction-type>
+     <wedge type="crescendo" number="1" />
+    </direction-type>
+   </direction>
+   <direction placement="below">
+    <direction-type>
+     <wedge type="stop" number="1" />
+    </direction-type>
+    <offset>1440</offset>
+   </direction>
+   <direction placement="below">
+    <direction-type>
+     <wedge type="diminuendo" number="1" />
+    </direction-type>
+    <offset>1920</offset>
+   </direction>
+   <direction placement="below">
+    <direction-type>
+     <wedge type="stop" number="1" />
+    </direction-type>
+    <offset>2880</offset>
+   </direction>
+   <note>
+    <pitch><step>B</step><alter>-1</alter><octave>3</octave></pitch><duration>480</duration>
+    <tie type="stop" /><voice>1</voice><type>eighth</type><stem>down</stem><beam number="1">begin</beam>
+    <notations>
+     <tied type="stop" orientation="over" placement="above" />
+     <slur orientation="over" type="stop" number="1" placement="above" />
+    </notations>
+   </note>
+   <note>
+    <pitch><step>B</step><alter>-1</alter><octave>3</octave></pitch><duration>480</duration><voice>1</voice><type>eighth</type><stem>down</stem><beam number="1">continue</beam>
+    <notations>
+     <slur orientation="over" type="start" number="1" placement="above" />
+    </notations>
+   </note>
+   <note>
+    <pitch><step>D</step><octave>4</octave></pitch><duration>480</duration><voice>1</voice><type>eighth</type><stem>down</stem><beam number="1">continue</beam>
+    <notations>
+     <technical>
+      <fingering placement="above">2</fingering>
+     </technical>
+    </notations>
+   </note>
+   <note>
+    <pitch><step>C</step><octave>4</octave></pitch><duration>480</duration><voice>1</voice><type>eighth</type><stem>down</stem><beam number="1">continue</beam>
+    <notations>
+     <slur orientation="over" type="stop" number="1" placement="above" />
+    </notations>
+   </note>
+   <note>
+    <pitch><step>C</step><octave>4</octave></pitch><duration>720</duration><voice>1</voice><type>eighth</type>
+    <dot /><stem>down</stem><beam number="1">continue</beam>
+    <notations>
+     <slur orientation="over" type="start" number="1" placement="above" />
+     <technical>
+      <fingering placement="above">3</fingering>
+     </technical>
+    </notations>
+   </note>
+   <note>
+    <pitch><step>B</step><alter>-1</alter><octave>3</octave></pitch><duration>240</duration><voice>1</voice><type>16th</type><stem>down</stem><beam number="1">end</beam><beam number="2">backward hook</beam>
+    <notations>
+     <slur orientation="over" type="stop" number="1" placement="above" />
+    </notations>
+   </note>
+  </measure>
+ </part>
+</score-partwise>
