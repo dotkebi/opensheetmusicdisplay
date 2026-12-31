@@ -206,9 +206,10 @@ export class GraceNoteGroup extends Modifier {
   /**
    * vexflowpatch: the ink boxes (BoundingBox, px) of the note's accidentals on key `index`, where Accidental.draw() puts
    * them: each glyph's outline box at the modifier start (the right end) plus the shifts, a cautionary accidental's
-   * parentheses included. Same as osmd-dart VexFlowGraceNoteGroup.accidentalInk.
+   * parentheses included. With `split`, a flat is two boxes, its stem and its lower bowl: an arc between the ends of one box
+   * around both would pass far over the bowl. Same as osmd-dart VexFlowGraceNoteGroup.accidentalInk.
    */
-  static accidentalInk(note, index) {
+  static accidentalInk(note, index, split = false) {
     const inks = [];
     for (const accidental of note.getModifiers()) {
       if (accidental.getCategory() !== 'accidentals' || accidental.index !== index) continue;
@@ -222,6 +223,13 @@ export class GraceNoteGroup extends Modifier {
       };
       if (!accidental.cautionary) {
         add(accidental.glyph, x);
+        if (split && accidental.type === 'b') {
+          const box = inks.pop();
+          const stem_w = box.getW() * GraceNoteGroup.FLAT_STEM_WIDTH;
+          const bowl_y = y - (y - box.getY()) * GraceNoteGroup.FLAT_BOWL_HEIGHT;
+          inks.push(new BoundingBox(box.getX(), box.getY(), stem_w, box.getH()));
+          inks.push(new BoundingBox(box.getX() + stem_w, bowl_y, box.getW() - stem_w, box.getY() + box.getH() - bowl_y));
+        }
       } else {
         // as Accidental.draw()
         add(accidental.parenRight, x);
@@ -350,7 +358,8 @@ export class GraceNoteGroup extends Modifier {
       // vexflowpatch: the arc arches out past the main note's accidentals, of each key of a chord (GraceArc)
       this.slur = is_stavenote
         ? new GraceArc(tie_notes, this, note.keys.flatMap((key, index) => GraceNoteGroup.accidentalInk(note, index)),
-        this.stemEndInks(direction))
+        this.stemEndInks(direction),
+        note.keys.flatMap((key, index) => GraceNoteGroup.accidentalInk(note, index, true)))
         : new TieClass(tie_notes);
       if (is_stavenote && this.arcFromStemEnd(direction)) {
         this.slur.grace_end = {
@@ -470,11 +479,19 @@ GraceNoteGroup.PULLED_END_AT = 0.3;
  * (GraceNoteGroup.drawSecondSlur). As in osmd-dart. */
 GraceNoteGroup.STEM_END_GAP = 2;
 /**
- * vexflowpatch: how far (staff spaces) from the end of its grace note's stem an arc starts level with its end at most
- * (GraceArc.runsThroughAccidental): 2.5 in Kern's m37. Over a larger leap the arc is printed from the stem (Wieniawski,
+ * vexflowpatch: how far (staff spaces) from the end of its grace note's stem an arc starts at the main note's height at most
+ * (GraceArc.renderLevelArc): 2.5 in Kern's m37. Over a larger leap the arc is printed from the stem (Wieniawski,
  * Violin Concerto No. 2 III m342-343, two octaves: 5) and keeps its shape. As in osmd-dart.
  */
 GraceNoteGroup.MAX_LEVEL_START = 4;
+/** vexflowpatch: where such an arc ends: on the main note's notehead (from its left, in its widths), left of a dot over it,
+ * and how far (staff spaces) from the head's middle. As in osmd-dart. */
+GraceNoteGroup.LEVEL_END_AT = 0.15;
+GraceNoteGroup.LEVEL_END_HEIGHT = 1;
+/** vexflowpatch: the flat glyph's stem, in the glyph's widths, and its bowl's height above the note, in the stem's
+ * (GraceNoteGroup.accidentalInk). As in osmd-dart. */
+GraceNoteGroup.FLAT_STEM_WIDTH = 0.16;
+GraceNoteGroup.FLAT_BOWL_HEIGHT = 0.32;
 /** vexflowpatch: how much further (staff spaces) from the arc's side than the grace note the main note's head lies for the
  * arc to end before the main note's stem (GraceArc.beforeStem). As in osmd-dart. */
 GraceNoteGroup.LEAP_BEFORE_STEM = 3;
@@ -497,10 +514,11 @@ GraceNoteGroup.INNER_END_BELOW = 0.45;
  * keeps its shape. Same as osmd-dart _GraceArc.
  */
 class GraceArc extends StaveTie {
-  constructor(notes, group, inks, stem_inks = []) {
+  constructor(notes, group, inks, stem_inks = [], shape_inks = inks) {
     super(notes);
     this.group = group;
     this.inks = inks;
+    this.shape_inks = shape_inks; // the accidentals' shapes (GraceNoteGroup.accidentalInk(), split), for renderLevelArc()
     this.stem_inks = stem_inks; // the ends of the grace notes' stems (stemEndInks())
     this.grace_end = undefined; // where the arc ends at the grace note, instead of at its notehead ({x, y})
     this.end_on_head = false; // whether it always ends on the main note's notehead, not after it
@@ -630,26 +648,54 @@ class GraceArc extends StaveTie {
       params.direction * (params.first_ys[index] - params.last_ys[this.last_indices[0]]) <=
         GraceNoteGroup.MAX_LEVEL_START * spacing &&
       this.runsThroughAccidental(params, pull ? pulled_x : undefined, spacing)) {
-      const startAt = y => ({ ...params, last_ys: params.last_ys.map(() => y) });
-      params = startAt(params.first_ys[index]);
-      pull = true;
-      if (this.runsThroughAccidental(params, pulled_x, spacing)) {
-        const past = this.inks.map(ink => params.direction > 0 ? ink.getY() + ink.getH() : -ink.getY());
-        params = startAt(
-          params.direction * (Math.max(...past) + GraceNoteGroup.ACCIDENTAL_CLEARANCE * spacing) - y_shift);
-      }
-    }
-    if (!pull) {
-      super.renderTie(params);
+      this.renderLevelArc(params, head, after_stem.y, spacing);
       return;
     }
+    if (pull) {
+      this.renderEndingAt(params, pulled_x);
+    } else {
+      super.renderTie(params);
+    }
+  }
+
+  /** The arc ending at `end_x`, on the main note's notehead `head`. */
+  renderEndingAt(params, end_x) {
     this.group.arcEndPulled = true;
     const first_x_shift = this.render_options.first_x_shift;
     this.render_options.first_x_shift = 0;
     try {
-      super.renderTie({ ...params, first_x_px: pulled_x });
+      super.renderTie({ ...params, first_x_px: end_x });
     } finally {
       this.render_options.first_x_shift = first_x_shift;
+    }
+  }
+
+  /**
+   * vexflowpatch: the arc of a leap past the main note's accidental (runsThroughAccidental()): from the height of the main
+   * note's `head`, over the grace note (its stem's end at `stem_y`), over the accidental to above the head, as printed
+   * (Kern, They Didn't Believe Me m37, left hand: the grace F2 to A3 natural; Mozart, Violin Concerto No. 1 I m75, A♭4 to
+   * A♭5; Sarasate, Carmen Fantasy m80-82; Beethoven, Cello Sonata No. 3 III m196). It starts farther out only as far as the
+   * accidental needs. Same as osmd-dart _GraceArc.
+   */
+  renderLevelArc(params, head, stem_y, spacing) {
+    const direction = params.direction;
+    const y_shift = this.render_options.y_shift * direction;
+    const main_y = head.getY() + head.getH() / 2;
+    const end_x = head.getX() + head.getW() * GraceNoteGroup.LEVEL_END_AT;
+    const end_y = main_y + direction * GraceNoteGroup.LEVEL_END_HEIGHT * spacing;
+    const start_y = direction * Math.max(direction * main_y, direction * stem_y);
+    const arcFrom = y => ({
+      ...params, first_ys: params.first_ys.map(() => end_y - y_shift), last_ys: params.last_ys.map(() => y - y_shift) });
+    const inks = this.inks;
+    this.inks = this.shape_inks;
+    try {
+      let arc = arcFrom(start_y);
+      for (let out = 0.25; out <= 3 && this.runsThroughAccidental(arc, end_x, spacing); out += 0.25) {
+        arc = arcFrom(start_y + direction * out * spacing);
+      }
+      this.renderEndingAt(arc, end_x);
+    } finally {
+      this.inks = inks;
     }
   }
 
@@ -657,10 +703,7 @@ class GraceArc extends StaveTie {
    * vexflowpatch: whether the arc keeps its shape through the main note's accidental, needing more than
    * GraceNoteGroup.MAX_ACCIDENTAL_LIFT to pass it; `pulled_x` is its end where it ends on the notehead. An arc from the end of
    * a single grace note's stem (afterGraceStem()) up (down) to a main note a leap away comes to the accidental far below
-   * (above) its end. It starts level with its end instead, over the grace note, and ends on the notehead, short of a mark
-   * over it, as printed (Kern, They Didn't Believe Me m37, left hand: the grace F2 to A3 natural; Schumann, Märchenbilder
-   * II m198; Dvořák, Cello Concerto I m326-327). Where it still runs through the accidental, close to one of its ends, it
-   * starts past the accidental's end. Same as osmd-dart _GraceArc.
+   * (above) its end: renderLevelArc() draws it. Same as osmd-dart _GraceArc.
    */
   runsThroughAccidental(params, pulled_x, spacing) {
     const y_shift = this.render_options.y_shift * params.direction;
