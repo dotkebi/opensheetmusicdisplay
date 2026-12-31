@@ -1984,6 +1984,9 @@ export class VexFlowMeasure extends GraphicalMeasure {
         options.curve_lift = lift;
     }
 
+    /** The most a tie under a new treble clef at the end of its first note's measure sinks under its ends to pass the clef's foot,
+     *  see passTieOverInk() (staff spaces). */
+    private static readonly ClefFootTieMaxHeight: number = 3.5;
     /** The most a tie rises over its ends to pass the grace notes before its last note, see passTieOverInk() (staff spaces). */
     public static readonly GraceTieMaxHeight: number = 3;
 
@@ -2041,10 +2044,19 @@ export class VexFlowMeasure extends GraphicalMeasure {
 
         const firstStave: any = firstNote.getStave();
         if (firstStave !== lastNote.getStave() && firstStave.endClef) {
-            const left: number = firstStave.getNoteEndX();
-            const right: number = firstStave.getX() + firstStave.getWidth();
-            // (the treble clef's foot is below the staff)
-            const y: number = direction < 0 ? firstStave.getYForLine(0) : firstStave.getYForLine(4) + 0.5 * space;
+            let left: number = firstStave.getNoteEndX();
+            let right: number = firstStave.getX() + firstStave.getWidth();
+            let y: number = direction < 0 ? firstStave.getYForLine(0) : firstStave.getYForLine(4) + 0.5 * space;
+            const endClef: any = firstStave.getModifiers(VF.StaveModifier.Position.END).find((modifier: any) => modifier instanceof VF.Clef);
+            // (an invisible one keeps the room of another staff's clef)
+            const foot: boolean = direction > 0 && endClef?.type === "treble" && endClef.getStyle()?.fillStyle !== "#12345600";
+            if (foot) {
+                // (the treble clef's foot is below the staff, under the clef only: Brahms, Cello Sonata No. 1 III, piano left hand
+                //   m109-110)
+                left = endClef.getX() + 0.25 * endClef.getWidth();
+                right = left + 0.5 * endClef.getWidth();
+                y = firstStave.getYForLine(4) + 0.9 * space;
+            }
             if (needed(left, right, y) > 0) {
                 const stemShift: (note: any, headY: number, otherY: number) => number = (note, headY, otherY) => {
                     if (!note.hasStem() || note.getStemDirection() !== -direction || (headY - otherY) * direction > -space) {
@@ -2060,7 +2072,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 if (options.last_y_shift) {
                     options.last_x_shift = lastNote.getStemX() - 0.1 * space - lastX;
                 }
-                lift(needed(left, right, y), VexFlowMeasure.LiftedTieMaxHeight);
+                lift(needed(left, right, y), foot ? VexFlowMeasure.ClefFootTieMaxHeight : VexFlowMeasure.LiftedTieMaxHeight);
             }
         }
         // [left, right, y] of each grace note, its flag or slash at its stem's end
@@ -2253,6 +2265,17 @@ export class VexFlowMeasure extends GraphicalMeasure {
         });
     }
 
+    /** Whether a head of the note is a third from one of its heads [indices] on the side of a tie curved in [direction]: a tie to
+     * the middle of the head would run into it. */
+    private static thirdInTheWay(note: any, indices: number[], direction: number): boolean {
+        const ys: number[] = note.getYs();
+        const space: number = note.getStave().getSpacingBetweenLines();
+        return indices.some(index => ys.some(y => {
+            const off: number = (y - ys[index]) * direction;
+            return off > 0.75 * space && off < 1.25 * space;
+        }));
+    }
+
     /** Whether an augmentation dot of the first note's tick (all voices of the staff) is where a short tie from its heads
      * [indices], curved in [direction] and starting [yShift] px off them, passes: from half a space before the tie's ends to
      * half a space past its arch. See fitShortTieToNoteheads().
@@ -2285,9 +2308,10 @@ export class VexFlowMeasure extends GraphicalMeasure {
      * (Vexflow leaves 1 px, 0.1 spaces, after each accidental of a key signature, so 0.2 spaces after its box). When the
      * part is then shorter than SystemStartTieContinuationLength, it runs to the middle of the note head, as fitShortTieToNoteheads()
      * ends a short tie; the end stays at the note head's edge where the note's stem is on the tie's side (a stem-down
-     * note under a tie below), and for displaced (second-interval) note heads. In front of an accidental of the chord that
-     * it would run through it ends before that, where one staff space is left for it (Herbert, I'm Falling in Love with
-     * Someone, piano m52).
+     * note under a tie below), and for displaced (second-interval) note heads, and where the chord's next head on the tie's side is a
+     * third away (Schubert, Arpeggione Sonata I, piano m125: the tie under the D4 over the B3 ran into the B3). In front of
+     * an accidental of the chord that it would run through it ends before that, where one staff space is left for it
+     * (Herbert, I'm Falling in Love with Someone, piano m52).
      * Sets the tie's first_x_shift/last_x_shift; called before each draw. Same rule as osmd-dart's
      * fitTieContinuationToSystemStart().
      */
@@ -2331,7 +2355,9 @@ export class VexFlowMeasure extends GraphicalMeasure {
         // (SystemStartTieContinuationLength long where the measure made room for it, reserveFirstNoteRoom(): not shorter, whatever the rounding)
         if (lastX - start < VexFlowMeasure.SystemStartTieContinuationLength * space - 1e-6 &&
                         last.getExtraLeftPx() === 0 && last.getExtraRightPx() === 0) {
-            if (!(direction > 0 && last.hasStem() && last.getStemDirection() === VF.Stem.DOWN)) {
+            if (VexFlowMeasure.thirdInTheWay(last, anyTie.last_indices ?? [0], direction)) {
+                end = Math.min(lastX, last.getNoteHeadBeginX());
+            } else if (!(direction > 0 && last.hasStem() && last.getStemDirection() === VF.Stem.DOWN)) {
                 end = (last.getNoteHeadBeginX() + last.getNoteHeadEndX()) / 2;
             }
         }
@@ -3731,7 +3757,8 @@ export class VexFlowMeasure extends GraphicalMeasure {
      * rest at its time (the start of the measure) and not where it is drawn: Tchaikovsky, Violin Concerto Op.35 III m198
      * and m202 Oboes, voice 1's slur below from the grace E5 to the D5 goes around the grace notes' arc to the E5, down
      * to voice 2's whole rest hanging from the second line, and touched it. Not a rest the MusicXML puts on a line
-     * (display-step), nor an invisible one. On the web only: osmd-dart's slur doesn't go around the grace notes' arc.
+     * (display-step), nor an invisible one. Same as osmd-dart (there for Accolay, Violin Concerto No. 1, solo violin m20: the cue's
+     * slur above from the A4 started at the rest's corner).
      * Needs the slurs' curves, so it runs when the measure is drawn (the slurs aren't placed yet when the sky line is
      * calculated, and nothing moves then); what the last call did is taken back first, so drawing again doesn't add it up.
      */
