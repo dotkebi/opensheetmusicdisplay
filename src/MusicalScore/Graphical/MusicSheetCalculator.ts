@@ -4172,6 +4172,7 @@ export abstract class MusicSheetCalculator {
         // Reserve space for multi-measure repeat counts before placing measure numbers.
         this.reserveSkylineForMeasureRepeats();
         this.calculateKeyboardHandBrackets();
+        this.reserveOrnamentsOverSkylineRange();
         this.reserveTremolosBetweenNotes();
 
         // calculate MeasureNumbers
@@ -4477,6 +4478,7 @@ export abstract class MusicSheetCalculator {
 
         await step(() => this.reserveSkylineForMeasureRepeats(), 0.87);
         await step(() => this.calculateKeyboardHandBrackets());
+        await step(() => this.reserveOrnamentsOverSkylineRange());
         await step(() => this.reserveTremolosBetweenNotes());
 
         if (this.rules.RenderMeasureNumbers) {
@@ -8799,6 +8801,12 @@ export abstract class MusicSheetCalculator {
      *  doesn't draw (VexFlowMusicSheetDrawer.drawTremolosBetweenNotes() draws them), before anything is placed by them.
      *  Implemented by VexFlowMusicSheetCalculator. */
     protected reserveTremolosBetweenNotes(): void {
+        // implemented by VexFlowMusicSheetCalculator
+    }
+
+    /** Puts the ornaments that reach over the range the sky line is measured in (10 staff spaces over the staff) into it.
+     *  Implemented by VexFlowMusicSheetCalculator. */
+    protected reserveOrnamentsOverSkylineRange(): void {
         // implemented by VexFlowMusicSheetCalculator
     }
 

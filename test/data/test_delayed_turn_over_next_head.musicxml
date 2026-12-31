@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+ <part-list>
+  <score-part id="AR">
+   <part-name>Arpeggione.</part-name>
+  </score-part>
+ </part-list>
+ <part id="AR">
+  <measure number="1">
+   <attributes>
+    <divisions>24</divisions>
+    <key>
+     <cancel>-1</cancel>
+     <fifths>3</fifths>
+    </key>
+    <time>
+     <beats>2</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <clef>
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+   </attributes>
+   <direction placement="below">
+    <direction-type>
+     <wedge type="stop" number="1" />
+    </direction-type><staff>1</staff>
+   </direction>
+   <note>
+    <pitch><step>F</step><alter>1</alter><octave>5</octave></pitch><duration>24</duration><voice>1</voice><type>quarter</type><stem>down</stem><staff>1</staff>
+    <notations>
+     <ornaments>
+      <delayed-turn placement="above" />
+     </ornaments>
+    </notations>
+   </note>
+   <direction placement="below">
+    <direction-type>
+     <wedge type="diminuendo" number="1" />
+    </direction-type><staff>1</staff>
+   </direction>
+   <note>
+    <pitch><step>A</step><octave>5</octave></pitch><duration>12</duration><voice>1</voice><type>eighth</type><stem>down</stem><staff>1</staff><beam number="1">begin</beam>
+   </note>
+   <note>
+    <pitch><step>G</step><alter>1</alter><octave>5</octave></pitch><duration>12</duration><voice>1</voice><type>eighth</type><stem>down</stem><staff>1</staff><beam number="1">end</beam>
+   </note>
+  </measure>
+ </part>
+</score-partwise>
