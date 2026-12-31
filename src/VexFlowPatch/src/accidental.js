@@ -60,10 +60,12 @@ export class Accidental extends Modifier {
         }
         // VexFlowPatch: also left of another voice's head displaced to the left at the accidental: the sharp of D#4 stood on
         //   the F#4 of the whole notes F#4 G#4 (Franck, Violin Sonata IV, piano m57). As VexFlow 5.
+        //   (An accidental is drawn from its note's place without the note's own x_shift: added here too, it put the natural of
+        //   a B3 right of the whole notes G3 A3 nine spaces before it: Lalo, Cello Concerto I, piano m196.)
         for (const other of context?.getModifiers?.('stavenotes') || []) {
           if (other !== note && !other.isRest() && !other.osmdInvisible && other.getExtraLeftPx() > 0 &&
               other.getKeyProps().some(key => key.displaced && Math.abs(key.line - props.line) < 2)) {
-            shiftL = Math.max(shiftL, other.getExtraLeftPx() - other.getXShift() + note.getXShift());
+            shiftL = Math.max(shiftL, other.getExtraLeftPx() - other.getXShift());
           }
         }
         prevNote = note;

@@ -806,6 +806,13 @@ export class SourceMeasure {
             instruction.parentRepetition !== undefined && instruction.parentRepetition.FromWords;
     }
 
+    /** Whether a visible staff has a note that is printed (not a rest) in this measure. */
+    public hasPrintedNotes(): boolean {
+        return this.verticalSourceStaffEntryContainers.some(container => container?.StaffEntries.some(entry =>
+            entry?.ParentStaff.isVisible() && entry.VoiceEntries.some(voiceEntry =>
+                voiceEntry.Notes.some(note => !note.isRest() && note.PrintObject))));
+    }
+
     public canBeReducedToMultiRest(visibleStaves: Staff[] = []): boolean {
         // a multiple rest measure would hide the repetition instructions, except the start markers that aren't drawn anyway
         if (this.firstRepetitionInstructions.some(instruction => !SourceMeasure.isUndrawnStartMarker(instruction)) ||

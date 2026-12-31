@@ -1789,6 +1789,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
         VexFlowMeasure.fitShortTieToNoteheads(tie);
         VexFlowMeasure.fitTieContinuationToSystemStart(tie);
         this.liftTieOverBeams(tie);
+        VexFlowMeasure.passTieOverInk(tie);
         tie.setContext(ctx);
         const options: any = (tie as any).render_options;
         if (options.curve_by_length && !options.curve_lift && this.hasOpposingTie(tie)) {
@@ -1938,6 +1939,124 @@ export class VexFlowMeasure extends GraphicalMeasure {
             }
         }
         options.curve_lift = lift;
+    }
+
+    /** The most a tie rises over its ends to pass the grace notes before its last note, see passTieOverInk() (staff spaces). */
+    public static readonly GraceTieMaxHeight: number = 3;
+
+    /** Passes a tie over (under) the clef at the end of its first note's measure and over the grace notes before its last note.
+     * A new clef puts the two heads at different heights, and the tie between them ran through it: it ends at the stem of the note
+     * further from it then, where that points to the tie, as printed (Lalo, Cello Concerto III m92-93: from the D4 over the bass
+     * staff over the treble clef to the beam of the D4 under the treble staff). It arches higher over the grace note (III m257, the
+     * B flat tied over the slashed C5). One that would have to rise too much stays. Called before each draw, after
+     * liftTieOverBeams(). Same rule as osmd-dart's passTieOverInk().
+     */
+    public static passTieOverInk(tie: VF.StaveTie): void {
+        const anyTie: any = tie as any;
+        const options: any = anyTie.render_options;
+        options.first_y_shift = 0;
+        options.last_y_shift = 0;
+        const first: any = anyTie.first_note;
+        const last: any = anyTie.last_note;
+        if (tie instanceof VF.TabTie || !options.curve_by_length || !(first instanceof VF.StaveNote) || !(last instanceof VF.StaveNote) ||
+            anyTie.first_indices.length !== 1 || anyTie.last_indices.length !== 1) {
+            return;
+        }
+        const firstNote: any = first;
+        const lastNote: any = last;
+        const direction: number = anyTie.direction ? anyTie.direction : lastNote.getStemDirection(); // as StaveTie.draw()
+        const space: number = lastNote.getStave().getSpacingBetweenLines();
+        const yShift: number = options.y_shift * direction;
+        const firstX: number = firstNote.getTieRightX() + options.tie_spacing;
+        const lastX: number = lastNote.getTieLeftX() + options.tie_spacing;
+        const headY0: number = firstNote.getYs()[anyTie.first_indices[0]];
+        const headY1: number = lastNote.getYs()[anyTie.last_indices[0]];
+        const [cp1, cp2] = (VF.StaveTie as any).curveControlPoints(Math.abs(lastX - firstX));
+
+        // how much further out the control points have to be for the tie to pass y from left to right (not next to its ends, which
+        //   hardly move)
+        const needed: (left: number, right: number, y: number) => number = (left, right, y) => {
+            const x0: number = firstX + options.first_x_shift;
+            const x1: number = lastX + options.last_x_shift;
+            const y0: number = headY0 + options.first_y_shift + yShift;
+            const y1: number = headY1 + options.last_y_shift + yShift;
+            let result: number = 0;
+            for (let step: number = 0; step <= 8; step++) {
+                const t: number = (left + (right - left) * step / 8 - x0) / (x1 - x0);
+                if (t >= 0.08 && t <= 0.92) {
+                    const beyond: number = direction * (y - y0 - (y1 - y0) * t);
+                    result = Math.max(result, (beyond + VexFlowMeasure.TieBeamClearance * space) / (2 * t * (1 - t)) - cp1);
+                }
+            }
+            return result;
+        };
+        const lift: (by: number, maxHeight: number) => void = (by, maxHeight) => {
+            if (by > options.curve_lift && (cp2 + by) / 2 <= maxHeight * space) {
+                options.curve_lift = by;
+            }
+        };
+
+        const firstStave: any = firstNote.getStave();
+        if (firstStave !== lastNote.getStave() && firstStave.endClef) {
+            const left: number = firstStave.getNoteEndX();
+            const right: number = firstStave.getX() + firstStave.getWidth();
+            // (the treble clef's foot is below the staff)
+            const y: number = direction < 0 ? firstStave.getYForLine(0) : firstStave.getYForLine(4) + 0.5 * space;
+            if (needed(left, right, y) > 0) {
+                const stemShift: (note: any, headY: number, otherY: number) => number = (note, headY, otherY) => {
+                    if (!note.hasStem() || note.getStemDirection() !== -direction || (headY - otherY) * direction > -space) {
+                        return 0;
+                    }
+                    return note.getStemExtents().topY + direction * 0.5 * space - (headY + yShift);
+                };
+                options.first_y_shift = stemShift(firstNote, headY0, headY1);
+                options.last_y_shift = stemShift(lastNote, headY1, headY0);
+                if (options.first_y_shift) {
+                    options.first_x_shift = firstNote.getStemX() - firstX;
+                }
+                if (options.last_y_shift) {
+                    options.last_x_shift = lastNote.getStemX() - 0.1 * space - lastX;
+                }
+                lift(needed(left, right, y), VexFlowMeasure.LiftedTieMaxHeight);
+            }
+        }
+        // [left, right, y] of each grace note, its flag or slash at its stem's end
+        const graces: number[][] = [];
+        for (const group of lastNote.getModifiers().filter((modifier: any) => modifier instanceof VF.GraceNoteGroup)) {
+            for (const grace of (group as any).grace_notes ?? []) {
+                if (!(grace instanceof VF.StaveNote)) {
+                    continue;
+                }
+                const graceNote: any = grace;
+                let y: number = direction < 0 ? Math.min(...graceNote.getYs()) : Math.max(...graceNote.getYs());
+                y += direction * 0.35 * space;
+                if (graceNote.hasStem() && graceNote.getStemDirection() === -direction) {
+                    y = direction < 0 ? Math.min(y, graceNote.getStemExtents().topY) : Math.max(y, graceNote.getStemExtents().topY);
+                }
+                graces.push([graceNote.getNoteHeadBeginX(), graceNote.getNoteHeadEndX() + 0.8 * space, y]);
+            }
+        }
+        if (graces.length === 0 || options.first_y_shift || options.last_y_shift) {
+            return;
+        }
+        // the last end moves out too, so close to the grace note: an arch from the heads alone would be as high as it is wide
+        let best: number = Infinity;
+        let bestShift: number = 0;
+        let bestLift: number = options.curve_lift;
+        for (let step: number = 0; step <= 10; step++) {
+            options.last_y_shift = direction * step * 0.25 * space;
+            const by: number = Math.max(options.curve_lift, ...graces.map(([left, right, y]) => needed(left, right, y)));
+            const height: number = (cp2 + by) / 2;
+            const cost: number = height + 0.7 * step * 0.25 * space;
+            if (height > VexFlowMeasure.GraceTieMaxHeight * space || cost >= best - 1e-6) {
+                continue;
+            }
+            best = cost;
+            bestShift = options.last_y_shift;
+            bestLift = by;
+        }
+        options.last_y_shift = bestShift;
+        options.curve_lift = bestLift;
     }
 
     /** Lets a tie between two close notes run over their note heads.

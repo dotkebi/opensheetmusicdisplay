@@ -341,16 +341,17 @@ export class CrossStaffCurve {
         return this.calculateClearOfAccidentals(rules, geometry);
     }
 
-    /** The ends of the lines of each wedge of the end note's staff on the slur's inner side: under the upper staff for a slur below
-     *  that ends there, over the lower one for a slur above. */
+    /** The ends of the lines of each wedge on the slur's inner side: under the upper staff for a slur below, over the lower one
+     *  for a slur above. */
     private wedgesInside(geometry: CrossStaffCurveGeometry): PointF2D[][] {
-        const line: StaffLine = this.endLine;
         const below: boolean = this.placement === PlacementEnum.Below;
-        const origin: PointF2D = geometry.origin(line);
         const startY: number = geometry.origin(this.startLine).y;
-        if (below ? startY <= origin.y : startY >= origin.y) {
+        const endY: number = geometry.origin(this.endLine).y;
+        if (startY === endY) {
             return [];
         }
+        const line: StaffLine = (startY < endY) === below ? this.startLine : this.endLine;
+        const origin: PointF2D = geometry.origin(line);
         const result: PointF2D[][] = [];
         for (const expression of line.AbstractExpressions) {
             if (!(expression instanceof GraphicalContinuousDynamicExpression) || expression.IsVerbal || expression.Lines.length < 2 ||
@@ -524,6 +525,12 @@ export class CrossStaffCurve {
         const fit: (below: boolean, steep: boolean) => SlurFit = (side: boolean, steep: boolean) =>
             this.fitSlur(rules, geometry, upper, lower, upperOrigin, lowerOrigin, start, end, innerStart, side, steep,
                          facing, betweenStaves, sameStaff);
+        if (!sameStaff) {
+            const facingSides: SlurFit = this.betweenFacingSides(rules, geometry, startLine, otherLine, start, end, startIsUpper);
+            if (facingSides) {
+                return this.place(facingSides, startIsUpper);
+            }
+        }
         let best: SlurFit = fit(below, false);
         // between the staves over notes standing higher than the line from end to end, no curve bowed to its side passes them: it
         //   ran straight through them. The print leaves the start note on its side and arches over them (Franck, Violin Sonata IV,
@@ -640,9 +647,7 @@ export class CrossStaffCurve {
             return false;
         }
         best = this.besideEndAccidentals(rules, geometry, startLine, otherLine, start, end, inner, below, best) ?? best;
-        this.placement = below ? PlacementEnum.Below : PlacementEnum.Above;
-        gSlur.placement = this.placement;
-        this.segments = best.segments;
+        this.place(best, below);
         this.besideGraceHead(start, end, best, below);
         if (gSlur.toSystemEnd) {
             this.extendTo(geometry.origin(this.endLine).x + this.endLine.PositionAndShape.Size.width);
@@ -651,13 +656,86 @@ export class CrossStaffCurve {
             const measure: GraphicalMeasure = this.startNote.parentVoiceEntry.parentStaffEntry.parentMeasure;
             this.extendFrom(geometry.origin(startLine).x + measure.PositionAndShape.RelativePosition.x + measure.beginInstructionsWidth);
         }
-        this.followsHull = best.hull;
-        this.unclearedObstacles = best.uncleared;
         gSlur.bezierStartPt = this.segments[0][0];
         gSlur.bezierStartControlPt = this.segments[0][1];
         gSlur.bezierEndControlPt = this.segments[this.segments.length - 1][2];
         gSlur.bezierEndPt = this.segments[this.segments.length - 1][3];
         return true;
+    }
+
+    /** Takes the fit for the slur's curve. True. */
+    private place(fit: SlurFit, below: boolean): boolean {
+        const gSlur: GraphicalSlur = this.graphicalSlur;
+        this.placement = below ? PlacementEnum.Below : PlacementEnum.Above;
+        gSlur.placement = this.placement;
+        this.segments = fit.segments;
+        this.followsHull = fit.hull;
+        this.unclearedObstacles = fit.uncleared;
+        gSlur.bezierStartPt = this.segments[0][0];
+        gSlur.bezierStartControlPt = this.segments[0][1];
+        gSlur.bezierEndControlPt = this.segments[this.segments.length - 1][2];
+        gSlur.bezierEndPt = this.segments[this.segments.length - 1][3];
+        return true;
+    }
+
+    /** betweenFacingSides(): how far to the other end's height the control points go (a third: a straight line). */
+    private static readonly FacingSidesHeights: number[] = [0.5, 0.6, 0.7, 0.8, 0.9];
+
+    /** A slur that the XML places on its two notes' sides facing the other staff (its start over a note of the lower staff, its stop
+     *  under one of the upper, or the other way round): an S between the staves, as printed (Lalo, Cello Concerto I, piano m211:
+     *  from over the left hand's first beam to under the right hand's last eighth, the right hand's rests over it; arched to the
+     *  start's side it went through them). The flattest one clear of the notes, stems and beams of both staves and, but for its ends,
+     *  out of the staves; undefined without one, or where the XML says otherwise. Not for two notes of one beam. As in osmd-dart. */
+    private betweenFacingSides(rules: EngravingRules, geometry: CrossStaffCurveGeometry, startLine: StaffLine, endLine: StaffLine,
+                               start: CrossStaffCurveNote, end: CrossStaffCurveNote, startIsUpper: boolean): SlurFit {
+        const gSlur: GraphicalSlur = this.graphicalSlur;
+        const beam: Beam = this.startNote.sourceNote.NoteBeam;
+        if (!rules.SlurPlacementFromXML || gSlur.toSystemEnd || gSlur.fromSystemStart ||
+            gSlur.slur.PlacementXml !== (startIsUpper ? PlacementEnum.Below : PlacementEnum.Above) ||
+            gSlur.slur.EndPlacementXml !== (startIsUpper ? PlacementEnum.Above : PlacementEnum.Below) ||
+            beam && beam === this.endNote.sourceNote.NoteBeam) {
+            return undefined;
+        }
+        const gap: number = rules.SlurNoteHeadYOffset;
+        const startAtStem: boolean = start.stem === (startIsUpper ? -1 : 1);
+        const endAtStem: boolean = end.stem === (startIsUpper ? 1 : -1);
+        const p0: PointF2D = CrossStaffCurve.endPointOf(start, startIsUpper, gap, true, startAtStem);
+        const p3: PointF2D = CrossStaffCurve.endPointOf(end, !startIsUpper, gap, false, endAtStem);
+        const width: number = p3.x - p0.x;
+        const height: number = p3.y - p0.y;
+        // (its ends past each other, or too close for an S)
+        if (width < 3 || (startIsUpper ? height < 1 : height > -1)) {
+            return undefined;
+        }
+        const tops: number[] = [geometry.origin(startLine).y, geometry.origin(endLine).y];
+        const cost: (curve: Segment[]) => number = curve => {
+            const inner: PointF2D[] = CrossStaffCurve.sampleOf(curve, 32)
+                .filter(p => p.x > p0.x + 0.15 * width && p.x < p3.x - 0.15 * width);
+            const inside: PointF2D[] = inner.filter(p => tops.some(top => p.y > top - 0.3 && p.y < top + rules.StaffHeight + 0.3));
+            return 10 * inside.length / Math.max(1, inner.length);
+        };
+        const heights: number[] = CrossStaffCurve.FacingSidesHeights;
+        let best: SlurFit = undefined;
+        let least: number = Infinity;
+        for (const h1 of heights) {
+            for (const h2 of heights) {
+                for (const reach of [0.3, 0.2, 0.4]) {
+                    const shape: number = h1 - heights[0] + h2 - heights[0] + Math.abs(reach - 0.3);
+                    if (shape >= least) {
+                        continue;
+                    }
+                    const curve: Segment[] = [[p0, new PointF2D(p0.x + reach * width, p0.y + h1 * height),
+                                               new PointF2D(p3.x - reach * width, p3.y - h2 * height), p3]];
+                    const total: number = shape + cost(curve);
+                    if (total >= least || !this.passesClear(geometry, curve, [startLine, endLine])) {
+                        continue;
+                    }
+                    least = total;
+                    best = { segments: curve, hull: false, uncleared: 0, startAtStem, endAtStem };
+                }
+            }
+        }
+        return best;
     }
 
     /** A slur to the far side of its end note's notehead (down to a note of the lower staff, under it) through the accidental before
@@ -1937,7 +2015,8 @@ export class CrossStaffCurve {
                 continue;
             }
             const anchored: PointF2D = other === curve[0] ? curve[curve.length - 1] : curve[0];
-            if (other === curve[0] && left > other.x && right < anchored.x && CrossStaffCurve.bowsDown(curve) === below) {
+            if (left > Math.min(other.x, anchored.x) && right < Math.max(other.x, anchored.x) &&
+                CrossStaffCurve.bowsDown(curve) === below) {
                 continue;
             }
             if (CrossStaffCurve.follow(anchored, other, left) > CrossStaffCurve.wedgeFollowMax ||
