@@ -1,0 +1,294 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+ <part-list>
+  <score-part id="P">
+   <part-name>Piano</part-name>
+   <part-abbreviation>Pno.</part-abbreviation>
+  </score-part>
+ </part-list>
+ <part id="P">
+  <measure number="40">
+   <attributes>
+    <divisions>48</divisions>
+    <key>
+     <fifths>-3</fifths>
+    </key>
+    <time>
+     <beats>12</beats>
+     <beat-type>8</beat-type>
+    </time>
+    <staves>2</staves>
+    <clef number="1">
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+    <clef number="2">
+     <sign>F</sign>
+     <line>4</line>
+    </clef>
+   </attributes>
+   <note id="n-P-40-v1-s1-e1-1">
+    <pitch>
+     <step>G</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>72</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <dot />
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <articulations>
+      <accent placement="above" />
+     </articulations>
+    </notations>
+   </note>
+   <note id="n-P-40-v1-s1-e1-2">
+    <chord />
+    <pitch>
+     <step>B</step>
+     <alter>-1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>72</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <dot />
+    <stem>down</stem>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-40-v1-s1-e1-3">
+    <chord />
+    <pitch>
+     <step>D</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>72</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <dot />
+    <stem>down</stem>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-40-v1-s1-e2-1">
+    <pitch>
+     <step>F</step>
+     <alter>1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>72</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <dot />
+    <accidental>sharp</accidental>
+    <stem>up</stem>
+    <staff>1</staff>
+    <notations>
+     <articulations>
+      <accent placement="below" />
+     </articulations>
+    </notations>
+   </note>
+   <note id="n-P-40-v1-s1-e2-2">
+    <chord />
+    <pitch>
+     <step>C</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>72</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <dot />
+    <stem>up</stem>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-40-v1-s1-e2-3">
+    <chord />
+    <pitch>
+     <step>D</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>72</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <dot />
+    <stem>up</stem>
+    <staff>1</staff>
+   </note>
+   <direction placement="below">
+    <direction-type>
+     <wedge type="diminuendo" number="1" />
+    </direction-type>
+    <offset sound="yes">72</offset>
+    <staff>1</staff>
+   </direction>
+   <note id="n-P-40-v1-s1-e3-1">
+    <pitch>
+     <step>D</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>144</duration>
+    <voice>1</voice>
+    <type>half</type>
+    <dot />
+    <stem>up</stem>
+    <staff>1</staff>
+    <notations>
+     <slur number="1" type="stop" placement="above" orientation="over" />
+     <articulations>
+      <accent placement="above" />
+     </articulations>
+    </notations>
+   </note>
+   <direction placement="below">
+    <direction-type>
+     <wedge type="stop" number="1" />
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <backup>
+    <duration>288</duration>
+   </backup>
+   <forward>
+    <duration>144</duration>
+    <voice>2</voice>
+    <staff>1</staff>
+   </forward>
+   <note id="n-P-40-v2-s1-e1-1">
+    <pitch>
+     <step>G</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>72</duration>
+    <voice>2</voice>
+    <type>quarter</type>
+    <dot />
+    <stem>down</stem>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-40-v2-s1-e1-2">
+    <chord />
+    <pitch>
+     <step>B</step>
+     <alter>-1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>72</duration>
+    <voice>2</voice>
+    <type>quarter</type>
+    <dot />
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <slur number="1" type="start" placement="above" orientation="over" />
+    </notations>
+   </note>
+   <note id="n-P-40-v2-s1-e2-1">
+    <pitch>
+     <step>F</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>72</duration>
+    <voice>2</voice>
+    <type>quarter</type>
+    <dot />
+    <accidental>natural</accidental>
+    <stem>down</stem>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-40-v2-s1-e2-2">
+    <chord />
+    <pitch>
+     <step>A</step>
+     <alter>-1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>72</duration>
+    <voice>2</voice>
+    <type>quarter</type>
+    <dot />
+    <accidental>flat</accidental>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <slur number="1" type="stop" placement="above" orientation="over" />
+    </notations>
+   </note>
+   <backup>
+    <duration>288</duration>
+   </backup>
+   <note id="n-P-40-v1-s2-e1-1">
+    <pitch>
+     <step>D</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>72</duration>
+    <voice>4</voice>
+    <type>quarter</type>
+    <dot />
+    <stem>down</stem>
+    <staff>2</staff>
+    <notations>
+     <slur number="2" type="stop" placement="above" orientation="over" />
+     <articulations>
+      <accent placement="above" />
+     </articulations>
+    </notations>
+   </note>
+   <note id="n-P-40-v1-s2-e2-1">
+    <pitch>
+     <step>D</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>72</duration>
+    <voice>4</voice>
+    <type>quarter</type>
+    <dot />
+    <stem>down</stem>
+    <staff>2</staff>
+    <notations>
+     <slur number="2" type="start" placement="above" orientation="over" />
+     <articulations>
+      <accent placement="above" />
+     </articulations>
+    </notations>
+   </note>
+   <note id="n-P-40-v1-s2-e3-1">
+    <pitch>
+     <step>G</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>72</duration>
+    <voice>4</voice>
+    <type>quarter</type>
+    <dot />
+    <stem>down</stem>
+    <staff>2</staff>
+    <notations>
+     <slur number="3" type="start" placement="above" orientation="over" />
+     <articulations>
+      <accent placement="above" />
+     </articulations>
+    </notations>
+   </note>
+   <note id="n-P-40-v1-s2-e4-1">
+    <pitch>
+     <step>B</step>
+     <alter>-1</alter>
+     <octave>3</octave>
+    </pitch>
+    <duration>72</duration>
+    <voice>4</voice>
+    <type>quarter</type>
+    <dot />
+    <stem>down</stem>
+    <staff>2</staff>
+    <notations>
+     <slur number="3" type="stop" placement="above" orientation="over" />
+     <slur number="2" type="stop" placement="above" orientation="over" />
+    </notations>
+   </note>
+  </measure>
+ </part>
+</score-partwise>

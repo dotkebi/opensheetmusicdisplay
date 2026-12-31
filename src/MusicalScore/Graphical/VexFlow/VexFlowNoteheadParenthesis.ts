@@ -19,8 +19,13 @@ export class VexFlowNoteheadParenthesis extends (VF.Modifier as any) {
     /** Same as VF.Accidental.render_options.font_scale, so the parentheses match cautionary accidentals. */
     private static readonly FontScale: number = 38;
 
+    /** One of a pair around two neighbouring heads of a chord (a second) that has other notes: the left one stands at the lower,
+     *  left head, inside the chord's accidentals, the right one at the displaced head, half way between the two in height. A pair
+     *  each lay on the displaced head (Romberg, Stouthearted Men m41: D flat 4 and E flat 4 under G4). As osmd-dart. */
+    public aroundSecond: boolean = false;
+
     /** Called by the patched ModifierContext.preFormat() with all parentheses of one note. */
-    public static format(parentheses: VexFlowNoteheadParenthesis[], state: any): boolean {
+    public static format(parentheses: VexFlowNoteheadParenthesis[], state: any, context?: any): boolean {
         if (!parentheses || parentheses.length === 0) {
             return false;
         }
@@ -28,6 +33,23 @@ export class VexFlowNoteheadParenthesis extends (VF.Modifier as any) {
         let rightWidth: number = 0;
         for (const parenthesis of parentheses) {
             const width: number = parenthesis.getWidth() + VexFlowNoteheadParenthesis.Padding;
+            if (parenthesis.aroundSecond) {
+                if (parenthesis.getPosition() === VF.Modifier.Position.LEFT) {
+                    parenthesis.setXShift(parenthesis.note.getExtraLeftPx() + VexFlowNoteheadParenthesis.Padding);
+                    // (already formatted: they make room for it)
+                    for (const accidental of context?.getModifiers("accidentals") ?? []) {
+                        if (accidental.note === parenthesis.note) {
+                            accidental.x_shift -= width;
+                        }
+                    }
+                    leftWidth = Math.max(leftWidth, width);
+                } else {
+                    const head: number = parenthesis.note.getExtraRightPx();
+                    parenthesis.setXShift(head + VexFlowNoteheadParenthesis.Padding);
+                    rightWidth = Math.max(rightWidth, head + width - state.right_shift);
+                }
+                continue;
+            }
             if (parenthesis.getPosition() === VF.Modifier.Position.LEFT) {
                 parenthesis.setXShift(state.left_shift + VexFlowNoteheadParenthesis.Padding); // setXShift shifts left for LEFT
                 leftWidth = Math.max(leftWidth, width);

@@ -39,4 +39,25 @@ describe("Credit labels and a segno above the first system", () => {
         const bottom: number = lyricist.RelativePosition.y + lyricist.BorderBottom;
         expect(bottom, `lyricist bottom ${bottom}, segno top ${top}`).to.be.at.most(top);
     });
+
+    // Mack and Johnson, Charleston, voice: the label of three lines reached down onto the clef and the tempo.
+    it("keeps a lyricist label of three lines over the clef and the words of the first system", async () => {
+        const div: HTMLElement = TestUtils.getDivElement(document);
+        div.style.width = "800px";
+        const osmd: OpenSheetMusicDisplay = new OpenSheetMusicDisplay(div, { autoResize: false, backend: "svg" });
+        await osmd.load(xml.replace(/<movement-title>.*?<\/movement-title>/, "").replace(/(<creator type="lyricist">)[^<]*/,
+            "$1Words and Music by\nCECIL MACK\n&amp; JIMMY JOHNSON").replace(/<direction .*?<\/direction>/, "").replace("<note>",
+            "<direction placement=\"above\"><direction-type><words font-weight=\"bold\">Animato</words></direction-type></direction><note>"));
+        osmd.render();
+        const graphic: any = osmd.GraphicSheet;
+        const page: any = graphic.MusicPages[0];
+        const lyricist: any = graphic.Lyricist.PositionAndShape;
+        const system: any = page.MusicSystems[0];
+        const staff: any = system.StaffLines[0].PositionAndShape.RelativePosition;
+        const right: number = lyricist.RelativePosition.x + lyricist.BorderRight - system.PositionAndShape.RelativePosition.x - staff.x;
+        const top: number = system.PositionAndShape.RelativePosition.y + staff.y +
+            system.StaffLines[0].SkyBottomLineCalculator.getSkyLineMinInRange(0, right);
+        expect(lyricist.BorderBottom - lyricist.BorderTop, "three lines").to.be.greaterThan(4);
+        expect(lyricist.RelativePosition.y + lyricist.BorderBottom).to.be.at.most(top);
+    });
 });

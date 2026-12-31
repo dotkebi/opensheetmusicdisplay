@@ -9,7 +9,8 @@ import { ArticulationEnum } from "../../../src/MusicalScore/VoiceData/VoiceEntry
  * A caesura (MusicXML <articulations><caesura/>) was read (ArticulationEnum.caesura) and drawn nowhere. It is drawn as two
  * strokes across the staff's top line, whatever its note's height, between its note and the next one of its staff (or
  * the barline), most of the way as a breath mark, clear of the stem and of the head of a note at its height after it.
- * It takes no room in the spacing and isn't one of the articulations stacked at the note head. Its value (e.g. curved)
+ * It takes no room in the spacing, but after a quarter or a shorter note or rest (EngravingRules.CaesuraNotePaddingRight), and isn't
+ * one of the articulations stacked at the note head. Its value (e.g. curved)
  * and placement aren't read: the plain caesura at the same place.
  * Same as osmd-dart's test/caesura_test.dart, with the same fixture.
  */
@@ -25,9 +26,10 @@ describe("Caesura", () => {
         container?.remove();
     });
 
-    async function render(xml: string | Document): Promise<void> {
+    async function render(xml: string | Document, room?: number): Promise<void> {
         container = TestUtils.getDivElement(document);
         osmd = TestUtils.createOpenSheetMusicDisplay(container);
+        osmd.EngravingRules.CaesuraNotePaddingRight = room ?? osmd.EngravingRules.CaesuraNotePaddingRight;
         await osmd.load(xml);
         osmd.render();
     }
@@ -107,12 +109,14 @@ describe("Caesura", () => {
             await render(withFermata(n, true));
             const caesura: Drawn = caesuras()[n - 1];
             const beside: Ink = fermataAt(caesura);
+            const besideX: number = caesura.note.getAbsoluteX();
             const top: number = beside.bottom - caesura.stave.getYForLine(0);
             expect(caesuras().length).to.equal(7);
             await render(withFermata(n, true).replace(/(<fermata[^>]*>)<articulations>.*?<\/articulations>/, "$1"));
             const note: any = notesByMeasure()[n - 1].find(it => it.getModifiers().some((m: any) => m.type === "a@a"));
+            const x: number = note.getAbsoluteX();
             const alone: Ink = note.getModifiers().find((m: any) => m.type === "a@a").drawnInk;
-            expect(beside.left).to.be.closeTo(alone.left, 0.01);
+            expect(beside.left - besideX).to.be.closeTo(alone.left - x, 0.01);
             expect(top).to.be.closeTo(alone.bottom - note.getStave().getYForLine(0), 0.01);
         });
     }
@@ -235,7 +239,13 @@ describe("Caesura", () => {
         expect(m7.ink.right, "before the barline").to.be.lessThan(m7.stave.getX() + m7.stave.getWidth());
     });
 
-    it("takes no room: the notes are where they are without the caesuras", async () => {
+    it("has room after a quarter or a shorter note or rest", async () => {
+        await render(TestUtils.getScore("test_caesura.musicxml"));
+        // (m6 a half note, m7 a measure rest)
+        expect(caesuras().map(caesura => caesura.note.paddingRight ?? 0)).to.deep.equal([10, 10, 10, 10, 10, 0, 0]);
+    });
+
+    it("takes no room itself: the notes are where they are without the caesuras", async () => {
         const xml: string = new XMLSerializer().serializeToString(TestUtils.getScore("test_caesura.musicxml"));
         const positions: () => string[] = (): string[] => [0, 1].flatMap(staff => notesByMeasure(staff).map((notes, measure) => {
             const stave: any = (osmd.GraphicSheet.MeasureList[measure][staff] as VexFlowMeasure).getVFStave();
@@ -243,7 +253,7 @@ describe("Caesura", () => {
                 notes.map(note => `${note.getAbsoluteX().toFixed(3)}/${note.getModifiers().filter(
                     (modifier: any) => modifier.getCategory() === "articulations").length}`).join(" ");
         }));
-        await render(xml);
+        await render(xml, 0);
         const withCaesuras: string[] = positions();
         expect(caesuras().length).to.equal(7);
         osmd.clear();

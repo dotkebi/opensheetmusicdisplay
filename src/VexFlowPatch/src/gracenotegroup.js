@@ -101,6 +101,9 @@ export class GraceNoteGroup extends Modifier {
     //   always started at the first one, over a long run too of which only the last note is slurred to the main note
     //   (Vieuxtemps, Élégie Op.30, viola part m49: the 27th grace note, F5, to G5). As osmd-dart slurNote.
     this.slur_grace_index = 0;
+    // vexflowpatch: the index of the main note's key the slur ends on, set externally from the XML where it is another note
+    //   of a chord than the first one; undefined otherwise. See innerEndKey(). As osmd-dart slurEndKey.
+    this.slur_end_key = undefined;
     // vexflowpatch: a second slur to the main note on the other side, set externally from the XML: the index of its grace
     //   note and its direction (as slur_direction), e.g. { grace_index: 0, direction: VF.StaveNote.STEM_DOWN }.
     //   Drawn as second_slur, see drawSecondSlur().
@@ -182,6 +185,22 @@ export class GraceNoteGroup extends Modifier {
       if (direction * (ys[i] - ys[index]) > 0) index = i;
     }
     return index;
+  }
+
+  /**
+   * vexflowpatch: the main note's key the arc on `direction`'s side (1 below, -1 above) runs to where the XML names an
+   * inner one, undefined where the arc runs to the outer head. An arc below from a grace note over a chord to the chord's
+   * top note is printed as a short arc to that head's left; to the bottom head it ran down along the whole chord (Carroll,
+   * I'm Always Chasing Rainbows, chorus: E5 to the D5 of G4 B4 D5). Only where the grace note lies on the other side of
+   * that head, or level with it: from elsewhere the arc would cross the chord. As osmd-dart
+   * VexFlowGraceNoteGroup._innerEndKey.
+   */
+  innerEndKey(note, slur_note, direction) {
+    const key = this.slur_end_key;
+    const ys = note.getYs();
+    if (key === undefined || ys[key] === undefined || key === GraceNoteGroup.outerKeyIndex(note, direction)) return undefined;
+    const grace_y = slur_note.getYs()[GraceNoteGroup.outerKeyIndex(slur_note, direction)];
+    return direction * (grace_y - ys[key]) <= 0 ? key : undefined;
   }
 
   /**
@@ -343,6 +362,7 @@ export class GraceNoteGroup extends Modifier {
       } else if (is_stavenote && GraceNoteGroup.dotsBeyondStem(note, direction)) {
         this.slur.end_on_head = true;
       }
+      if (is_stavenote) this.slur.inner_end_key = this.innerEndKey(note, slur_note, direction);
 
       if (this.slur_direction) {
         this.slur.setDirection(this.slur_direction); // vexflowpatch
@@ -455,6 +475,13 @@ GraceNoteGroup.LEAP_BEFORE_STEM = 3;
 /** vexflowpatch: space (staff spaces) between the main note's stem and an arc ending before it (GraceArc.beforeStem).
  * As in osmd-dart. */
 GraceNoteGroup.BEFORE_STEM_GAP = 0.3;
+/** vexflowpatch: space (staff spaces) between a single grace note's stem and the arc starting right of it
+ * (GraceArc.afterGraceStem). As in osmd-dart. */
+GraceNoteGroup.AFTER_STEM_GAP = 0.15;
+/** vexflowpatch: space (staff spaces) left of a chord's inner head an arc ends at, and how far it ends on the arc's side of
+ * the head's middle (GraceArc.innerEnd). As in osmd-dart. */
+GraceNoteGroup.INNER_END_GAP = 0.2;
+GraceNoteGroup.INNER_END_BELOW = 0.45;
 
 /**
  * vexflowpatch: a grace note group's arc to its main note, arching out past the main note's accidentals' `inks`
@@ -471,6 +498,43 @@ class GraceArc extends StaveTie {
     this.stem_inks = stem_inks; // the ends of the grace notes' stems (stemEndInks())
     this.grace_end = undefined; // where the arc ends at the grace note, instead of at its notehead ({x, y})
     this.end_on_head = false; // whether it always ends on the main note's notehead, not after it
+    this.inner_end_key = undefined; // the chord's inner key the arc ends left of (GraceNoteGroup.innerEndKey())
+  }
+
+  /**
+   * vexflowpatch: where a single grace note's arc starts when the grace note's stem stands on the arc's side ({x, y}, y
+   * undefined for its height at the notehead): right of the stem, as printed (Carroll, I'm Always Chasing Rainbows m38: F#5,
+   * stem up, slurred above to E5). From over the notehead it started left of the stem and ran through it. Where the main
+   * note's head (at `main_y`) lies past the stem's end, it starts at the stem's end: it ran through the flag (Herbert,
+   * Thine Alone, piano m40, G♭1 G♭2 to D♭3 G♭3). Undefined for other arcs, and where no space is left before
+   * `end_x`. Same as osmd-dart _GraceArc._afterGraceStem.
+   */
+  afterGraceStem(direction, end_x, main_y, spacing) {
+    const grace = this.last_note;
+    const single = this.group.grace_notes && this.group.grace_notes.length === 1;
+    if (!single || this.grace_end || !grace.hasStem() || grace.getStemDirection() !== -direction) return undefined;
+    const x = grace.getStemX() + GraceNoteGroup.AFTER_STEM_GAP * spacing;
+    if (end_x - x < spacing) return undefined;
+    const tip = grace.getStemExtents().topY;
+    return direction * (main_y - tip) >= 0 ?
+      { x: grace.getStemX(), y: tip + direction * GraceNoteGroup.STEM_END_GAP } : { x, y: undefined };
+  }
+
+  /**
+   * vexflowpatch: where the arc ends left of the main chord's inner key (inner_end_key): before the heads, the stem and the
+   * key's accidental, at the head's edge on the arc's side ({x, y}). Undefined for other arcs, and where no space is left
+   * after `start_x`. Same as osmd-dart _GraceArc._innerEnd.
+   */
+  innerEnd(params, start_x, spacing) {
+    const key = this.inner_end_key;
+    if (key === undefined) return undefined;
+    const main = this.first_note;
+    const lefts = main.note_heads.map(head => head.getAbsoluteX());
+    if (main.hasStem()) lefts.push(main.getStemX());
+    GraceNoteGroup.accidentalInk(main, key).forEach(ink => lefts.push(ink.getX()));
+    const x = Math.min(...lefts) - GraceNoteGroup.INNER_END_GAP * spacing;
+    return x - start_x >= spacing ?
+      { x, y: params.first_ys[key] + params.direction * GraceNoteGroup.INNER_END_BELOW * spacing } : undefined;
   }
 
   /**
@@ -510,6 +574,24 @@ class GraceArc extends StaveTie {
     const stave = main.getStave();
     const spacing = stave ? stave.getSpacingBetweenLines() : 10;
     const y_shift = this.render_options.y_shift * params.direction;
+    const after_stem = this.afterGraceStem(
+      params.direction, main.note_heads[index].getAbsoluteX() + main.note_heads[index].getWidth() / 2,
+      params.first_ys[index], spacing);
+    if (after_stem) {
+      params = { ...params, last_x_px: after_stem.x - this.render_options.last_x_shift };
+      if (after_stem.y !== undefined) params.last_ys = params.last_ys.map(() => after_stem.y - y_shift);
+    }
+    const inner_end = this.innerEnd(params, params.last_x_px + this.render_options.last_x_shift, spacing);
+    if (inner_end) {
+      const shift = this.render_options.first_x_shift;
+      this.render_options.first_x_shift = 0;
+      try {
+        super.renderTie({ ...params, first_x_px: inner_end.x, first_ys: params.first_ys.map(() => inner_end.y - y_shift) });
+      } finally {
+        this.render_options.first_x_shift = shift;
+      }
+      return;
+    }
     const before_stem = this.beforeStem(params, spacing);
     if (before_stem !== undefined) {
       const y = params.last_ys[this.last_indices[0]];

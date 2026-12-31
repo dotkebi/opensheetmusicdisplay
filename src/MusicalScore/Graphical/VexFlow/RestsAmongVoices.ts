@@ -3,6 +3,7 @@ import VF = Vex.Flow;
 import { GraphicalStaffEntry } from "../GraphicalStaffEntry";
 import { GraphicalVoiceEntry } from "../GraphicalVoiceEntry";
 import { VexFlowVoiceEntry } from "./VexFlowVoiceEntry";
+import { PlacementEnum } from "../../VoiceData/Expressions/AbstractExpression";
 
 /** The lines (from the staff's lowest line, 1) a note takes. */
 interface Span { low: number, high: number }
@@ -47,7 +48,8 @@ export function undoRestsAmongVoices(staffEntries: GraphicalStaffEntry[]): void 
  * 4. A voice's only rest beside another voice's note that has a slur or tie isn't on that note's far side, where the curve runs
  *    through it, but on its own voice's side, also while the note is held (Kern, Why Do I Love You, piano m4, m20, m92: the
  *    quarter rests of the lower voice under the whole notes of the melody). Not beside a chord with ties on both sides
- *    (Saint-Saëns, Cello Concerto No. 1, piano m330). There it is clear of the cue notes sounding at its time too (Kern,
+ *    (Saint-Saëns, Cello Concerto No. 1, piano m330), but beside one the score gives all its ties on one side (Kern, Look for
+ *    the Silver Lining, piano m18: over a whole G4+B flat 4). There it is clear of the cue notes sounding at its time too (Kern,
  *    piano m4: the cue-size E4 under the A4).
  * 5. Of two voices' rests with nothing else sounding, the shorter one, of a voice without notes on the staff in the measure, goes
  *    to the side of the note that follows it while the longer one lasts: over it before a note with its stem up, under it before
@@ -61,13 +63,13 @@ export function placeRestsAmongVoices(staffEntries: GraphicalStaffEntry[], stave
     const visible: (gve: GraphicalVoiceEntry) => boolean = gve => {
         const note: any = noteOf(gve);
         return !!note?.getKeyProps && !gve.parentVoiceEntry.IsGrace && gve.notes.length > 0 && !note.osmdInvisible &&
-            gve.notes.some(n => n.sourceNote.PrintObject) && !gve.notes[0].sourceNote.IsCueNote && note.getStave() === stave;
+            gve.notes.some(n => n.sourceNote.PrintObject) && !gve.isCue && note.getStave() === stave;
     };
     // a cue note drawn on the staff: rule 4 keeps the rest clear of it too
     const visibleCue: (gve: GraphicalVoiceEntry) => boolean = gve => {
         const note: any = noteOf(gve);
         return !!note?.getKeyProps && !note.isRest() && !gve.parentVoiceEntry.IsGrace && gve.notes.length > 0 && !note.osmdInvisible &&
-            gve.notes[0].sourceNote.IsCueNote && gve.notes.some(n => n.sourceNote.PrintObject) && note.getStave() === stave;
+            gve.isCue && gve.notes.some(n => n.sourceNote.PrintObject) && note.getStave() === stave;
     };
     const lines: (gve: GraphicalVoiceEntry) => number[] = gve => noteOf(gve).getKeyProps().map((key: any) => key.line);
     const headOf: (gve: GraphicalVoiceEntry) => Span = gve =>
@@ -106,6 +108,12 @@ export function placeRestsAmongVoices(staffEntries: GraphicalStaffEntry[], stave
     const boxOf: (rest: any) => { left: number, right: number } = rest => {
         // (its bounding box also has the room left for the accidentals of the other voices' notes)
         return { left: rest.getNoteHeadBeginX(), right: rest.getNoteHeadEndX() };
+    };
+    // a chord with several ties has them on both sides, unless the score gives them all the same
+    const tiesOnBothSides: (gve: GraphicalVoiceEntry) => boolean = gve => {
+        const sides: PlacementEnum[] = gve.notes.map(note => note.sourceNote).filter(note => note.NoteTie)
+            .map(note => note.NoteTie.getTieDirectionFromXml(note));
+        return sides.length > 1 && (sides[0] === PlacementEnum.NotYetDefined || new Set(sides).size > 1);
     };
     const collides: (rest: any, line: number, spans: Span[]) => boolean = (rest, line, spans) => spans.some(span =>
         line - rest.glyph.line_below < span.high + Margin && line + rest.glyph.line_above > span.low - Margin);
@@ -264,7 +272,7 @@ export function placeRestsAmongVoices(staffEntries: GraphicalStaffEntry[], stave
 
         if (rests.length === 1 && notes.length < 2 && [...notes, ...held].some(gve => gve.notes.some(note =>
             note.sourceNote.NoteSlurs.length > 0 || !!note.sourceNote.NoteTie)) &&
-            ![...notes, ...held].some(gve => gve.notes.filter(note => note.sourceNote.NoteTie).length > 1)) {
+            ![...notes, ...held].some(tiesOnBothSides)) {
             const rest: any = noteOf(rests[0]);
             const line: number = voiceLine(rests[0]);
             const cues: GraphicalVoiceEntry[] = staffEntries[i].graphicalVoiceEntries.filter(visibleCue);

@@ -137,8 +137,19 @@ export class Stroke extends Modifier {
   //   or two. Undefined with other left modifiers (a fingering) before one of them. From its own chord's room, it ran
   //   through the accidentals of the other staff's chord, or stood a head's width too far left of a chord with a second
   //   (Glazunov, Elegie Op. 44, m26-28, m76). Same as osmd-dart (VexFlowChordStroke._leftOfChords).
+  //   A fermata of a chord inside the stroke's range (the left hand's, under the right hand's chord) is wider than the head
+  //   it stands over: the stroke goes left of it too (Romberg, Wanting You, piano m65).
   static leftOfChords(notes) {
     let left = Infinity;
+    const ys = notes.flatMap(note => note.getYs());
+    for (const note of notes) {
+      for (const mark of note.getModifiers()) {
+        if (mark.type !== 'a@a' && mark.type !== 'a@u') continue;
+        const inside = mark.getPosition() === Modifier.Position.ABOVE
+          ? Math.min(...ys) < Math.min(...note.getYs()) : Math.max(...ys) > Math.max(...note.getYs());
+        if (inside) left = Math.min(left, note.getModifierStartXY(mark.getPosition(), mark.index).x - mark.getWidth() / 2 + 2);
+      }
+    }
     for (const note of notes) {
       left = Math.min(left, Stroke.headLeftX(note));
       const context = note.modifierContext;

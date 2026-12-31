@@ -345,6 +345,12 @@ export class GraphicalSlur extends GraphicalCurve {
                 }
             }
         }
+        const inner: GraphicalSlur = headToHead || between ? undefined : this.innerSlurOfOtherVoice(slurStartNote, staffLine);
+        if (inner) {
+            const outward: number = this.placement === PlacementEnum.Above ? -1 : 1;
+            startX = inner.bezierStartPt.x;
+            startY = inner.bezierStartPt.y + outward * (GraphicalSlur.outsideInnerSlur - rules.SlurNoteHeadYOffset);
+        }
         const pastAccidentals: EndPastAccidentals = this.endPastAccidentals;
         if (pastAccidentals) { // further out, see retryPastEndAccidentals()
             const outward: number = this.placement === PlacementEnum.Above ? -1 : 1;
@@ -567,6 +573,7 @@ export class GraphicalSlur extends GraphicalCurve {
             this.bezierEndControlPt = new PointF2D(endControlPoint.x, endControlPoint.y - endYOffset);
             this.bezierEndPt = new PointF2D(endX, endY - endYOffset);
             this.keepTangentsInside();
+            this.keepOutsideInnerSlur(inner);
             if (underRests && !this.fitUnderRests(underRests)) {
                 // no room under the rests: around them as before
                 this.underRestsFallback = true;
@@ -809,6 +816,7 @@ export class GraphicalSlur extends GraphicalCurve {
             this.bezierEndControlPt = new PointF2D(endControlPoint.x, endControlPoint.y + endYOffset);
             this.bezierEndPt = new PointF2D(endX, endY + endYOffset);
             this.keepTangentsInside();
+            this.keepOutsideInnerSlur(inner);
             if (underRests && !this.fitUnderRests(underRests)) {
                 // no room over the rests: around them as before
                 this.underRestsFallback = true;
@@ -2474,6 +2482,60 @@ export class GraphicalSlur extends GraphicalCurve {
      *  usual SlurNoteHeadYOffset. */
     private static readonly headToHeadYOffset: number = 0.25;
 
+    /** The space (in units) between the starts of a slur and of the shorter one in it, see [[innerSlurOfOtherVoice]]. */
+    private static readonly outsideInnerSlur: number = 0.6;
+
+    /** Moves the control points out until the curve keeps [[outsideInnerSlur]] from the end of the shorter slur in it (see
+     *  [[innerSlurOfOtherVoice]]), which it touched at its lowest point. */
+    private keepOutsideInnerSlur(inner: GraphicalSlur): void {
+        if (!inner) {
+            return;
+        }
+        const outward: number = this.placement === PlacementEnum.Above ? -1 : 1;
+        for (let pass: number = 0; pass < 6; pass++) {
+            let missing: number = 0;
+            for (let i: number = 1; i < 40; i++) {
+                const point: PointF2D = this.calculateCurvePointAtIndex(i / 40);
+                for (const t of [0.5, 0.75, 1]) {
+                    const other: PointF2D = t === 1 ? inner.bezierEndPt : inner.calculateCurvePointAtIndex(t);
+                    if (Math.abs(point.x - other.x) < 0.3) {
+                        missing = Math.max(missing, GraphicalSlur.outsideInnerSlur - outward * (point.y - other.y));
+                    }
+                }
+            }
+            if (missing < 0.02) {
+                return;
+            }
+            // (both control points by d move the middle of the curve by 3/4 d)
+            this.bezierStartControlPt.y += outward * missing * 4 / 3;
+            this.bezierEndControlPt.y += outward * missing * 4 / 3;
+        }
+    }
+
+    /**
+     * A shorter slur on this slur's side from the other voice's note at its start, whose stem points to that side while this
+     * slur's own note has its stem on the other one. This slur starts outside that one, at the stem's end: from its own notehead
+     * it ran down along the other voice's stem, on the shorter slur or through the stem of that one's end note (Gershwin,
+     * Somebody Loves Me, piano m19-20: D3 of both voices, the lower one slurred to D2, the upper one to E2 in the next measure;
+     * the Harms print has the long slur under the short one). The shorter slurs are placed first (Compare). Same as osmd-dart.
+     */
+    private innerSlurOfOtherVoice(slurStartNote: GraphicalNote, staffLine: StaffLine): GraphicalSlur {
+        if (!slurStartNote || this.graceStart || this.slur.isCrossed() || this.isCrossStaffPiece || this.stemTowardSlur(slurStartNote)) {
+            return undefined;
+        }
+        const first: GraphicalStaffEntry = this.staffEntries[0];
+        const last: GraphicalStaffEntry = this.staffEntries[this.staffEntries.length - 1];
+        return staffLine.GraphicalSlurs.find(slur => {
+            if (slur === this || slur.placement !== this.placement || !slur.bezierStartPt || slur.graceStart || slur.isCrossStaffPiece ||
+                slur.staffEntries[0] !== first || slur.staffEntries.length >= this.staffEntries.length ||
+                slur.staffEntries[slur.staffEntries.length - 1] === last) {
+                return false;
+            }
+            const start: GraphicalNote = first.findGraphicalNoteFromNote(slur.slur.StartNote);
+            return start && start.parentVoiceEntry !== slurStartNote.parentVoiceEntry && this.stemTowardSlur(start);
+        });
+    }
+
     /** Whether the note's stem points to the slur's side. */
     private stemTowardSlur(note: GraphicalNote): boolean {
         return note.parentVoiceEntry.parentVoiceEntry.StemDirection ===
@@ -2609,7 +2671,7 @@ export class GraphicalSlur extends GraphicalCurve {
                 startY = slurStartVE.PositionAndShape.RelativePosition.y + slurStartVE.PositionAndShape.BorderTop;
                 // A slur from a grace note under a beam starts above that beam.
                 if (slurStartVE.parentVoiceEntry.IsGrace && slurStartVE.parentStaffEntry.graphicalVoiceEntries.some(v =>
-                    v.notes[0]?.sourceNote.IsCueNote)) {
+                    v.isCue)) {
                     startY = Math.min(startY, slurStartVE.parentStaffEntry.getSkylineMin());
                 }
                 if (this.rules.SlurPlacementUseSkyBottomLine) {

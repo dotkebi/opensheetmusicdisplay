@@ -237,6 +237,7 @@ export class MusicSheetReader /*implements IMusicSheetReader*/ {
                 this.repetitionCalculator.calculateRepetitions(this.musicSheet, this.repetitionInstructionReader.repetitionInstructions);
             }
         }
+        instrumentReaders.forEach(instrumentReader => instrumentReader.resolveLaterEndingCurves());
         this.musicSheet.checkForInstrumentWithNoVoice();
         this.musicSheet.fillStaffList();
         if (this.rules.RelinkLyricWordsAcrossVoices) {

@@ -657,6 +657,32 @@ export class VexFlowConverter {
         "natural-flat": [1.75, 1.35],
     };
 
+    /** Whether a slur inside the chord (a head of it on the slur's side) runs from this voice entry to the next one, onto a note with an
+     * accidental: it stays between the heads and ends before the accidental, so that it needs room there. In a narrow measure it was a dot
+     * (Herbert, Thine Alone, piano m4 and m12, E♭4 to E♭♭4 over the tied C♭4). Same as osmd-dart. */
+    public static startsInnerSlurToAccidental(gve: GraphicalVoiceEntry): boolean {
+        const lines: (note: Note) => number[] = note => note.ParentVoiceEntry.Notes.filter(other =>
+            !other.isRest() && other.PrintObject && other.Pitch).map(other => other.Pitch.getHalfTone());
+        return gve.notes.some(gn => {
+            const start: Note = gn.sourceNote;
+            return start.PrintObject && !start.isRest() && start.NoteSlurs.some(slur => {
+                const end: Note = slur.EndNote;
+                const placement: PlacementEnum = slur.PlacementXml;
+                if (slur.StartNote !== start || !end?.PrintObject || end.isRest() || end.SourceMeasure !== start.SourceMeasure ||
+                    end.ParentStaff !== start.ParentStaff || !end.Pitch.AccidentalXml ||
+                    placement !== PlacementEnum.Above && placement !== PlacementEnum.Below) {
+                    return false;
+                }
+                const next: number = start.ParentVoiceEntry.Timestamp.RealValue + start.Length.RealValue;
+                if (Math.abs(end.ParentVoiceEntry.Timestamp.RealValue - next) > 1e-6) {
+                    return false;
+                }
+                const inner: (note: Note) => boolean = note => lines(note).some(tone => placement === PlacementEnum.Below ?
+                    tone < note.Pitch.getHalfTone() : tone > note.Pitch.getHalfTone());
+                return inner(start) && inner(end);
+            });
+        });
+    }
     /** Whether the strokes of a tremolo between two notes come at the height of an accidental printed at any note of its second
      *  chord, as far as the notes tell before they are laid out: the strokes lie in the middle of the stems
      *  (VexFlowMusicSheetDrawer.tremoloStrokeHeights(), by which they are drawn too), taken at VexFlow's length.
@@ -686,7 +712,10 @@ export class VexFlowConverter {
             (pair.strokes - 1) * rules.TremoloBetweenNotesStrokeGap;
         const long: boolean = pair.startNote.TypeLength.RealValue >= 0.25 && stop.TypeLength.RealValue >= 0.25;
         const part: number = Math.min(rules.TremoloBetweenNotesMaxLengthFactor, long ? rules.TremoloBetweenNotesLongNoteStrokeFactor : 1);
-        const stemLength: number = (VF.Stem as any).HEIGHT / unitInPixels;
+        const beamHeight: number = VexFlowMusicSheetDrawer.tremoloBeamHeight(stop);
+        // (up to the beam, if any; as the stems are lengthened for the strokes in StaveNote())
+        const stemLength: number = Math.max((VF.Stem as any).HEIGHT / unitInPixels - beamHeight,
+                                            beamHeight > 0 ? height + 2 * rules.TremoloBetweenNotesYPadding + 0.5 : 0);
         // (the stems' direction not given: either)
         return (side === undefined ? [1, -1] : [side]).some(up => {
             const inner: (notes: Note[]) => number = notes => Math.max(...notes.map(note => up * line(note)));
@@ -1155,15 +1184,16 @@ export class VexFlowConverter {
         };
 
         const firstNote: Note = gve.notes[0].sourceNote;
-        if (firstNote.IsCueNote) {
+        if (gve.isCue) {
             vfnoteStruct.glyph_font_scale = VF.DEFAULT_NOTATION_FONT_SCALE * VF.GraceNote.SCALE;
             vfnoteStruct.stroke_px = VF.GraceNote.LEDGER_LINE_OFFSET;
         }
 
-        if (gve.parentVoiceEntry.IsGrace || gve.notes[0].sourceNote.IsCueNote) {
+        if (gve.parentVoiceEntry.IsGrace || gve.isCue) {
             vfnote = new VF.GraceNote(vfnoteStruct);
             (vfnote as any).editorialBracket = gve.parentVoiceEntry.graceBracket;
         } else {
+            vfnoteStruct.cue_keys = gve.notes.map((note, index) => note.sourceNote.IsCueNote ? index : -1).filter(index => index >= 0);
             vfnote = new VF.StaveNote(vfnoteStruct);
             (vfnote as any).stagger_same_whole_notes = rules.StaggerSameWholeNotes;
             //   it would be nice to only save this once, not for every note, but has to be accessible in stavenote.js
@@ -1310,6 +1340,15 @@ export class VexFlowConverter {
         if (startsGlissando && rules.GlissandoStartNotePaddingRight > 0) {
             (vfnote as any).paddingRight = Math.max((vfnote as any).paddingRight ?? 0, 10 * rules.GlissandoStartNotePaddingRight);
         }
+        // A caesura takes no room itself: after a quarter or a shorter note (or rest) at the end of a narrow measure it stood on the
+        //   note's flag, its slur's end or the rest (Romberg, Stouthearted Men m49, One Kiss m25). Same as osmd-dart.
+        if (gve.notes[0].sourceNote.Length.RealValue <= 0.25 && gve.parentVoiceEntry.Articulations.some(articulation =>
+            articulation.articulationEnum === ArticulationEnum.caesura && articulation.printObject !== false)) {
+            (vfnote as any).paddingRight = Math.max((vfnote as any).paddingRight ?? 0, 10 * rules.CaesuraNotePaddingRight);
+        }
+        if (VexFlowConverter.startsInnerSlurToAccidental(gve)) {
+            (vfnote as any).paddingRight = Math.max((vfnote as any).paddingRight ?? 0, 10 * rules.InnerSlurNotePaddingRight);
+        }
         const lineShift: number = gve.notes[0].lineShift;
         if (lineShift !== 0) {
             vfnote.getKeyProps()[0].line += lineShift;
@@ -1446,6 +1485,17 @@ export class VexFlowConverter {
         for (let i: number = 0; i < notes.length && !chordInParentheses; i++) {
             if (!isRest && notes[i].sourceNote.NoteheadParentheses) {
                 // <notehead parentheses="yes">: VexFlow 1.2.93 has no Parenthesis modifier, see VexFlowNoteheadParenthesis
+                const keyProps: any[] = vfnote.getKeyProps();
+                if (keyProps[i + 1]?.line - keyProps[i].line === 0.5 && notes[i + 1].sourceNote.NoteheadParentheses) {
+                    for (const [position, y] of [[VF.Modifier.Position.LEFT, -1], [VF.Modifier.Position.RIGHT, 1]]) {
+                        const parenthesis: VexFlowNoteheadParenthesis = new VexFlowNoteheadParenthesis(position);
+                        parenthesis.aroundSecond = true;
+                        (parenthesis as any).setYShift(y * unitInPixels / 4);
+                        vfnote.addModifier(y < 0 ? i : i + 1, parenthesis);
+                    }
+                    i++;
+                    continue;
+                }
                 vfnote.addModifier(i, new VexFlowNoteheadParenthesis(VF.Modifier.Position.LEFT));
                 vfnote.addModifier(i, new VexFlowNoteheadParenthesis(VF.Modifier.Position.RIGHT));
             }
@@ -1464,8 +1514,10 @@ export class VexFlowConverter {
             (vfnote as any).osmdTremoloBetweenNotes = true; // see VexFlowPatch/src/stavenote.js joinParallelStems()
             const strokesHeight: number = tremoloBetweenNotes.strokes * rules.TremoloBetweenNotesStrokeThickness +
                 (tremoloBetweenNotes.strokes - 1) * rules.TremoloBetweenNotesStrokeGap;
-            // strokes + padding towards notehead and stem tip + half notehead height (the strokes region starts at the notehead's edge):
-            const wantedStemLengthPx: number = (strokesHeight + 2 * rules.TremoloBetweenNotesYPadding + 0.5) * unitInPixels;
+            // strokes + padding towards notehead and stem tip (or beam) + half notehead height (the strokes region starts at the
+            //   notehead's edge):
+            const wantedStemLengthPx: number = (strokesHeight + 2 * rules.TremoloBetweenNotesYPadding + 0.5 +
+                VexFlowMusicSheetDrawer.tremoloBeamHeight(firstNote)) * unitInPixels;
             if (wantedStemLengthPx > (VF.Stem as any).HEIGHT) { // default stem length (35px = 3.5 units)
                 (vfnote as any).setStemLength(wantedStemLengthPx); // sets vfnote.stemExtensionOverride
                 vfnote.getStem()?.setExtension(vfnote.getStemExtension()); // apply to the already built stem

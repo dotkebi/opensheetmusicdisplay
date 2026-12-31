@@ -1545,6 +1545,14 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
      *  staff spaces (tremoloStrokesBetweenNotes(), VexFlowConverter.tremoloStrokesMeetAccidental()). */
     public static readonly TremoloAccidentalGapY: number = 0.1;
 
+    /** The height (staff spaces) at the stem tips that the beams of `note`, a note of a tremolo between two notes, take, where the
+     *  strokes can't go: a beam 0.5, each further one 0.75; 0 without a beam. The first of three strokes lay on the beam of two
+     *  eighth notes (Sullivan, Princess Ida No. 10, piano m35). Same as osmd-dart. */
+    public static tremoloBeamHeight(note: Note): number {
+        const beams: number = note.NoteBeam ? Math.round(Math.log2(0.25 / note.TypeLength.RealValue)) : 0;
+        return beams > 0 ? 0.75 * beams - 0.25 : 0;
+    }
+
     /**
      * The centers of the strokes of a tremolo between two notes at its two notes, for notes with stems in the same direction: in
      * staff spaces towards the stem tips, as startTip and stopTip (the tips) and startEdge and stopEdge (the outer edges of the
@@ -1652,7 +1660,9 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
             // (from here in units towards the stem tips)
             heights = (part: number): [number, number] => {
                 const [start, stop]: [number, number] = VexFlowMusicSheetDrawer.tremoloStrokeHeights(
-                    -direction * startTipY, -direction * stopTipY, -direction * startNoteheadEdgeY, -direction * stopNoteheadEdgeY,
+                    -direction * startTipY - VexFlowMusicSheetDrawer.tremoloBeamHeight(tremolo.startNote),
+                    -direction * stopTipY - VexFlowMusicSheetDrawer.tremoloBeamHeight(tremolo.stopNote),
+                    -direction * startNoteheadEdgeY, -direction * stopNoteheadEdgeY,
                     totalStrokesHeight, part, rules);
                 return [-direction * start, -direction * stop];
             };

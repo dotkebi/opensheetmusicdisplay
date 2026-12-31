@@ -1,0 +1,248 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+ <part-list>
+  <score-part id="P">
+   <part-name>Piano</part-name>
+   <part-abbreviation>Pno.</part-abbreviation>
+  </score-part>
+ </part-list>
+ <part id="P">
+  <measure number="65">
+   <attributes>
+    <divisions>48</divisions>
+    <key>
+     <fifths>-3</fifths>
+    </key>
+    <time>
+     <beats>3</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <staves>2</staves>
+    <clef number="1">
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+    <clef number="2">
+     <sign>F</sign>
+     <line>4</line>
+    </clef>
+   </attributes>
+   <direction placement="below">
+    <direction-type>
+     <wedge type="stop" number="1" />
+    </direction-type>
+    <offset sound="yes">48</offset>
+    <staff>1</staff>
+   </direction>
+   <note id="n-P-65-v1-s1-e1-1">
+    <pitch>
+     <step>B</step>
+     <alter>-1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>96</duration>
+    <voice>1</voice>
+    <type>half</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <notations>
+     <articulations>
+      <accent placement="above" />
+     </articulations>
+    </notations>
+   </note>
+   <note id="n-P-65-v1-s1-e2-1">
+    <pitch>
+     <step>G</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>48</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <articulations>
+      <accent placement="above" />
+     </articulations>
+     <fermata type="upright" />
+     <arpeggiate number="1" />
+    </notations>
+   </note>
+   <note id="n-P-65-v1-s1-e2-2">
+    <chord />
+    <pitch>
+     <step>B</step>
+     <alter>-1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>48</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <arpeggiate number="1" />
+    </notations>
+   </note>
+   <note id="n-P-65-v1-s1-e2-3">
+    <chord />
+    <pitch>
+     <step>D</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>48</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <arpeggiate number="1" />
+    </notations>
+   </note>
+   <note id="n-P-65-v1-s1-e2-4">
+    <chord />
+    <pitch>
+     <step>G</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>48</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <arpeggiate number="1" />
+    </notations>
+   </note>
+   <backup>
+    <duration>144</duration>
+   </backup>
+   <note id="n-P-65-v2-s1-e1-1">
+    <rest />
+    <duration>48</duration>
+    <voice>2</voice>
+    <type>quarter</type>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-65-v2-s1-e2-1">
+    <pitch>
+     <step>D</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>48</duration>
+    <voice>2</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-65-v2-s1-e2-2">
+    <chord />
+    <pitch>
+     <step>A</step>
+     <alter>-1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>48</duration>
+    <voice>2</voice>
+    <type>quarter</type>
+    <accidental parentheses="yes">flat</accidental>
+    <stem>down</stem>
+    <staff>1</staff>
+   </note>
+   <backup>
+    <duration>96</duration>
+   </backup>
+   <note id="n-P-65-v1-s2-e1-1">
+    <rest />
+    <duration>48</duration>
+    <voice>4</voice>
+    <type>quarter</type>
+    <staff>2</staff>
+   </note>
+   <note id="n-P-65-v1-s2-e2-1">
+    <pitch>
+     <step>B</step>
+     <alter>-1</alter>
+     <octave>3</octave>
+    </pitch>
+    <duration>48</duration>
+    <voice>4</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>2</staff>
+   </note>
+   <note id="n-P-65-v1-s2-e3-1">
+    <pitch>
+     <step>B</step>
+     <alter>-1</alter>
+     <octave>2</octave>
+    </pitch>
+    <duration>48</duration>
+    <voice>4</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>2</staff>
+    <notations>
+     <slur number="2" type="start" placement="below" orientation="under" />
+     <articulations>
+      <accent placement="below" />
+     </articulations>
+     <fermata type="upright" />
+     <arpeggiate number="1" />
+    </notations>
+   </note>
+   <note id="n-P-65-v1-s2-e3-2">
+    <chord />
+    <pitch>
+     <step>A</step>
+     <alter>-1</alter>
+     <octave>3</octave>
+    </pitch>
+    <duration>48</duration>
+    <voice>4</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>2</staff>
+    <notations>
+     <arpeggiate number="1" />
+    </notations>
+   </note>
+   <note id="n-P-65-v1-s2-e3-3">
+    <chord />
+    <pitch>
+     <step>D</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>48</duration>
+    <voice>4</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>2</staff>
+    <notations>
+     <arpeggiate number="1" />
+    </notations>
+   </note>
+   <backup>
+    <duration>144</duration>
+   </backup>
+   <note id="n-P-65-v2-s2-e1-1">
+    <pitch>
+     <step>B</step>
+     <alter>-1</alter>
+     <octave>2</octave>
+    </pitch>
+    <duration>96</duration>
+    <voice>5</voice>
+    <type>half</type>
+    <stem>down</stem>
+    <staff>2</staff>
+   </note>
+   <forward>
+    <duration>48</duration>
+    <voice>5</voice>
+    <staff>2</staff>
+   </forward>
+  </measure>
+ </part>
+</score-partwise>

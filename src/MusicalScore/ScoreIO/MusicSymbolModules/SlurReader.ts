@@ -9,6 +9,7 @@ import { Glissando } from "../../VoiceData/Glissando";
 import { SourceStaffEntry } from "../../VoiceData/SourceStaffEntry";
 import { Staff } from "../../VoiceData/Staff";
 import { CurveLineType } from "../../VoiceData/CurveLineType";
+import { LaterEndingCurves } from "./LaterEndingCurves";
 
 export class SlurReader {
     private musicSheet: MusicSheet;
@@ -24,6 +25,10 @@ export class SlurReader {
     /** Open glissandi and slides by staff and number: separate from openSlurDicts, so they don't end a slur with the same
      * number, and per staff, because e.g. the standard and the tab staff of a guitar part both write a slide with number 1. */
     private openGlissDicts: Map<Staff, { [_: number]: Slur }> = new Map();
+    /** The ended slurs by staff and number, for the stops of later endings (see LaterEndingCurves). */
+    private endedSlurDicts: Map<Staff, { [_: number]: Slur[] }> = new Map();
+    /** Gets the stops that may end a slur into a later ending. */
+    public laterEndingCurves: LaterEndingCurves;
     constructor(musicSheet: MusicSheet) {
         this.musicSheet = musicSheet;
     }
@@ -93,6 +98,7 @@ export class SlurReader {
                                 pendingCrossStaffStop.StartNote = currentNote;
                                 pendingCrossStaffStop.PlacementXml = slurPlacementXml;
                                 pendingCrossStaffStop.LineType = CurveLineType.read(slurNode);
+                                this.laterEndingCurves?.removeSlurStop(pendingCrossStaffStop.EndNote);
                                 this.linkSlurToNotes(pendingCrossStaffStop);
                             } else {
                                 const openDict: { [_: number]: Slur } = this.openDictOfStaff(isSlur ? this.openSlurDicts : this.openGlissDicts, currentNote);
@@ -148,6 +154,7 @@ export class SlurReader {
                                     slur.HasUnattachedEnd = false;
                                     this.linkSlurToNotes(slur);
                                     delete openDict[slurNumber];
+                                    (this.openDictOfStaff(this.endedSlurDicts, currentNote)[slurNumber] ??= []).push(slur);
                                 } else if (!slur || endsOwnSlur) {
                                     // No open start with this number (or see endsOwnSlur). Either a cross-staff slur whose
                                     // start is written after the stop (completed in the start branch above), a start on this
@@ -161,6 +168,10 @@ export class SlurReader {
                                         deferredStop.EndPlacementXml = slurPlacementXml;
                                     }
                                     this.openStopBeforeStartDict[slurNumber] = deferredStop;
+                                    const ended: Slur[] = this.openDictOfStaff(this.endedSlurDicts, currentNote)[slurNumber];
+                                    if (ended) {
+                                        this.laterEndingCurves?.addSlurStop(currentNote, ended);
+                                    }
                                 } else {
                                     // The only open slur with this number started on this very note (its stop, if
                                     // any, comes later): this stop can't close it - a slur can't start and stop on
@@ -194,9 +205,9 @@ export class SlurReader {
     }
 
     /** The open slurs or glissandi (see openSlurDicts, openGlissDicts) of the note's staff, by number. */
-    private openDictOfStaff(dicts: Map<Staff, { [_: number]: Slur }>, note: Note): { [_: number]: Slur } {
+    private openDictOfStaff<T>(dicts: Map<Staff, { [_: number]: T }>, note: Note): { [_: number]: T } {
         const staff: Staff = note.ParentStaffEntry?.ParentStaff;
-        let openDict: { [_: number]: Slur } = dicts.get(staff);
+        let openDict: { [_: number]: T } = dicts.get(staff);
         if (!openDict) {
             openDict = {};
             dicts.set(staff, openDict);

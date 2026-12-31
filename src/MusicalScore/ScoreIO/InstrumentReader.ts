@@ -26,6 +26,7 @@ import {ChordSymbolReader} from "./MusicSymbolModules/ChordSymbolReader";
 import {ExpressionReader} from "./MusicSymbolModules/ExpressionReader";
 import {RepetitionInstructionReader} from "./MusicSymbolModules/RepetitionInstructionReader";
 import {SlurReader} from "./MusicSymbolModules/SlurReader";
+import {LaterEndingCurves} from "./MusicSymbolModules/LaterEndingCurves";
 import {VoiceLeadingGuideReader} from "./MusicSymbolModules/VoiceLeadingGuideReader";
 import {StemDirectionType, VoiceEntry} from "../VoiceData/VoiceEntry";
 import {NoteType, NoteTypeHandler} from "../VoiceData/NoteType";
@@ -79,6 +80,8 @@ export class InstrumentReader {
       instrument.LyricsInPart = xmlMeasureList.some((measure: IXmlElement): boolean =>
         measure.elements("note").some((note: IXmlElement): boolean => note.element("lyric") !== undefined));
       this.slurReader = new SlurReader(this.musicSheet);
+      this.slurReader.laterEndingCurves = this.laterEndingCurves;
+      this.pendingTieStops.laterEndingCurves = this.laterEndingCurves;
       this.voiceLeadingGuideReader = new VoiceLeadingGuideReader(this.musicSheet);
       this.pluginManager = pluginManager;
   }
@@ -95,6 +98,12 @@ export class InstrumentReader {
   private voiceLeadingGuideReader: VoiceLeadingGuideReader;
   /** The tie stops of the measure being read that wait for another voice's tie, matched at the measure's end. */
   private pendingTieStops: PendingTieStops = new PendingTieStops();
+  private laterEndingCurves: LaterEndingCurves = new LaterEndingCurves();
+  /** Matches the slur and tie stops of second endings, once the whole sheet and its repetitions are read. */
+  public resolveLaterEndingCurves(): void {
+    this.laterEndingCurves.resolve(this.musicSheet);
+  }
+
   public pluginManager: ReaderPluginManager;
   private instrument: Instrument;
   private voiceGeneratorsDict: { [n: number]: VoiceGenerator } = {};

@@ -10,8 +10,8 @@ import { VexFlowMeasure } from "../../../src/MusicalScore/Graphical/VexFlow/VexF
  * The part starts 0.3 staff spaces after the key signature and runs to the middle of its note head, but where the note's
  * stem is on the tie's side (a stem-down note under a tie below) or the chord has a displaced (second-interval) head it
  * ends at the head's edge: in the gap Vexflow leaves at the start of a system that was 1 staff space, a small curl behind
- * the key signature. The first measure of the system makes room for 1.5 staff spaces, on all its staves; a part that
- * is 1.5 spaces long then keeps Vexflow's end. A measure that no tie continues into stays as it was. Same rule as osmd-dart (reserveFirstNoteRoom).
+ * the key signature. The first measure of the system makes room for 2 staff spaces, on all its staves; a part that
+ * is 2 spaces long then keeps Vexflow's end. A measure that no tie continues into stays as it was. Same rule as osmd-dart (reserveFirstNoteRoom).
  *
  * Fixture test_tie_system_start_room.musicxml (piano, 3 flats, a new system at m2, m4, m6; the left hand without ties):
  * m1-m2 chord C5/E-flat5 (stem down, ties below and above), m3-m4 chord F4/G4 (stem up, a second: the G4 is displaced,
@@ -83,27 +83,27 @@ describe("Room for a tie continued at the start of a system", () => {
         }
     }
 
-    it("(a) a stem-down chord: the tie below, at the stem, gets 1.5 spaces, the left hand moves along", async () => {
+    it("(a) a stem-down chord: the tie below, at the stem, gets 2 spaces, the left hand moves along", async () => {
         const start: SystemStart = await systemStart(2);
         expect(start.parts.length).to.equal(2);
         const below: Part = start.parts.find(p => p.direction === 1);
         const above: Part = start.parts.find(p => p.direction === -1);
         expect(below.stemDirection).to.equal(-1);
         expect(below.drawnEnd, "the stem is on the tie's side").to.be.closeTo(below.headBegin, 1e-6);
-        expect(below.drawnEnd - below.drawnStart, "1.5 spaces").to.be.closeTo(1.5 * below.space, 1e-6);
-        // the room makes the tie above 1.5 spaces long too: it keeps Vexflow's end, as a part that long does
+        expect(below.drawnEnd - below.drawnStart, "2 spaces").to.be.closeTo(2 * below.space, 1e-6);
+        // the room makes the tie above 2 spaces long too: it keeps Vexflow's end, as a part that long does
         expect(above.drawnEnd).to.be.closeTo(above.vexflowEnd, 1e-6);
-        expect(above.drawnEnd - above.drawnStart).to.be.closeTo(1.5 * above.space, 1e-6);
+        expect(above.drawnEnd - above.drawnStart).to.be.closeTo(2 * above.space, 1e-6);
         expectRoomOnBothStaves(start);
     });
 
-    it("(b) a chord with a displaced head: both ties end at Vexflow's end and get 1.5 spaces", async () => {
+    it("(b) a chord with a displaced head: both ties end at Vexflow's end and get 2 spaces", async () => {
         const start: SystemStart = await systemStart(4);
         expect(start.parts.map(p => p.direction).sort()).to.deep.equal([-1, 1]);
         for (const part of start.parts) {
             expect(part.stemDirection).to.equal(1);
             expect(part.drawnEnd).to.be.closeTo(part.vexflowEnd, 1e-6);
-            expect(part.drawnEnd - part.drawnStart).to.be.closeTo(1.5 * part.space, 1e-6);
+            expect(part.drawnEnd - part.drawnStart).to.be.closeTo(2 * part.space, 1e-6);
         }
         expectRoomOnBothStaves(start);
     });

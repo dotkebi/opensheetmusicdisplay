@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+ <part-list>
+  <score-part id="V">
+   <part-name>Voice</part-name>
+  </score-part>
+ </part-list>
+ <part id="V">
+  <measure number="16">
+   <attributes>
+    <divisions>4</divisions>
+    <key>
+     <fifths>-3</fifths>
+    </key>
+    <time>
+     <beats>4</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <clef>
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+   </attributes>
+   <note id="Vm16v1s1e1n1">
+    <pitch>
+     <step>E</step>
+     <alter>-1</alter>
+     <octave>5</octave>
+    </pitch>
+    <duration>8</duration>
+    <voice>1</voice>
+    <type>half</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1" placement="below">
+     <syllabic>begin</syllabic>
+     <text>greet</text>
+    </lyric>
+   </note>
+   <note id="Vm16v1s1e2n1">
+    <pitch>
+     <step>C</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>8</duration>
+    <voice>1</voice>
+    <type>half</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1" placement="below">
+     <syllabic>end</syllabic>
+     <text>ing,</text>
+    </lyric>
+   </note>
+  </measure>
+  <measure number="17">
+   <note id="Vm17v1s1e1n1">
+    <pitch>
+     <step>E</step>
+     <alter>-1</alter>
+     <octave>5</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1" placement="below">
+     <syllabic>single</syllabic>
+     <text>hear</text>
+    </lyric>
+   </note>
+   <direction placement="above">
+    <direction-type>
+     <wedge type="crescendo" number="1" />
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <direction placement="above">
+    <direction-type>
+     <words font-style="italic">rall.</words>
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <note id="Vm17v1s1e2n1">
+    <pitch>
+     <step>D</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>2</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1" placement="below">
+     <syllabic>single</syllabic>
+     <text>my</text>
+    </lyric>
+   </note>
+   <note id="Vm17v1s1e3n1">
+    <pitch>
+     <step>E</step>
+     <alter>-1</alter>
+     <octave>5</octave>
+    </pitch>
+    <duration>2</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1" placement="below">
+     <syllabic>begin</syllabic>
+     <text>e</text>
+    </lyric>
+   </note>
+   <direction placement="above">
+    <direction-type>
+     <wedge type="stop" number="1" />
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <note id="Vm17v1s1e4n1">
+    <pitch>
+     <step>D</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>6</duration>
+    <voice>1</voice>
+    <type size="cue">quarter</type>
+    <dot />
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1" placement="below">
+     <syllabic>middle</syllabic>
+     <text>ter</text>
+    </lyric>
+   </note>
+   <note id="Vm17v1s1e4n2">
+    <chord />
+    <pitch>
+     <step>F</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>6</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <dot />
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <fermata type="upright" />
+    </notations>
+   </note>
+   <note id="Vm17v1s1e5n1">
+    <pitch>
+     <step>E</step>
+     <alter>-1</alter>
+     <octave>5</octave>
+    </pitch>
+    <duration>2</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <lyric number="1" placement="below">
+     <syllabic>end</syllabic>
+     <text>nal</text>
+    </lyric>
+   </note>
+  </measure>
+ </part>
+</score-partwise>

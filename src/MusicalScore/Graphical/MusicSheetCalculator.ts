@@ -1185,6 +1185,8 @@ export abstract class MusicSheetCalculator {
     public static readonly measureNumberClearance: number = 0.2;
     /** Space between a dynamic above the staff and the ink it is placed over. */
     public static readonly dynamicOverInkClearance: number = 0.25;
+    /** More space there for the descenders of the glyphs p and f. */
+    public static readonly dynamicDescenderClearance: number = 0.15;
     /** Space between a measure number and the ink beside it: the sky line this far on both sides of the number is read. */
     public static readonly measureNumberSideClearance: number = 0.5;
     /** The width beside a measure number in which slurs, fermatas and ornaments count: measureNumberSideClearance
@@ -6268,7 +6270,10 @@ export abstract class MusicSheetCalculator {
             // At an otherwise clear top line the italic p/f descenders reach
             // the line itself. Reserve the same gap there as above other ink.
             const descends: boolean = /[pf]/.test(graphicalInstantaneousDynamic.InstantaneousDynamic.DynamicExpression);
-            const overInkClearance: number = skyLineValue < 0 || descends ? MusicSheetCalculator.dynamicOverInkClearance : 0;
+            // Over ink the descenders keep dynamicDescenderClearance more: they stood on a chord diagram's top line (Kern, Why Was I
+            //   Born m5) and on an accent.
+            const overInkClearance: number = skyLineValue < 0 || descends ? MusicSheetCalculator.dynamicOverInkClearance +
+                (skyLineValue < 0 && descends ? MusicSheetCalculator.dynamicDescenderClearance : 0) : 0;
 
             // if StaffLine part of multiStaff Instrument and not the first one, ideal yPosition middle of distance between Staves
             if (staffLine.isPartOfMultiStaffInstrument() && staffLine.ParentStaff !== staffLine.ParentStaff.ParentInstrument.Staves[0]) {
@@ -6363,11 +6368,12 @@ export abstract class MusicSheetCalculator {
     /** Moves `graphLabel`, words above the staff placed at the skyline, up until their letters that reach below the baseline
      *  (g, j, p, q, y) are clear of the slurs under them. The skyline holds a slur's middle in steps and the label's margin
      *  starts at the letters' feet: the "pp" of "Gretchen appears at the window of the mill." touched a flat long slur
-     *  (Herbert, Moonbeams m4). Same as osmd-dart. */
+     *  (Herbert, Moonbeams m4). So does the wave of a trill's line, whose top is over the skyline ("portato.", Herbert, I Want
+     *  What I Want When I Want It, piano m36). Same as osmd-dart. */
     private raiseDescendersOffSlurs(staffLine: StaffLine, graphLabel: GraphicalLabel): void {
         const line: { text: string, xOffset: number, width: number } = graphLabel.TextLines?.[graphLabel.TextLines.length - 1];
         const letters: RegExpMatchArray[] = Array.from((line?.text ?? "").matchAll(/[gjpqy]/g));
-        if (staffLine.GraphicalSlurs.length === 0 || letters.length === 0) {
+        if (staffLine.GraphicalSlurs.length + staffLine.WavyLines.length === 0 || letters.length === 0) {
             return;
         }
         const box: BoundingBox = graphLabel.PositionAndShape;
@@ -6377,6 +6383,14 @@ export abstract class MusicSheetCalculator {
         const foot: number = box.RelativePosition.y + box.BorderBottom + 0.02 * graphLabel.Label.fontHeight;
         const offset: number = TextRun.count(graphLabel.Label.text) - TextRun.count(line.text);
         let raise: number = 0;
+        const letterX: (letter: RegExpMatchArray, after: number) => number = (letter, after) =>
+            textLeft + graphLabel.lineWidth(line.text.substring(0, letter.index + after), offset);
+        for (const wave of staffLine.WavyLines) {
+            const ink: { left: number, right: number, top: number } = wave.OverStaffInk;
+            if (ink && letters.some(letter => letterX(letter, 1) >= ink.left && letterX(letter, 0) <= ink.right)) {
+                raise = Math.max(raise, foot + MusicSheetCalculator.descenderSlurGap - ink.top);
+            }
+        }
         for (const curve of staffLine.GraphicalSlurs) {
             if (curve.placement !== PlacementEnum.Above || curve.crossStaffCurve || curve.slur.isCrossed() && !curve.isCrossStaffPiece ||
                 !curve.bezierStartPt || !curve.bezierEndPt ||
@@ -6385,8 +6399,8 @@ export abstract class MusicSheetCalculator {
             }
             const top: PointF2D[] = curve.topEdge();
             for (const letter of letters) {
-                const x0: number = textLeft + graphLabel.lineWidth(line.text.substring(0, letter.index), offset);
-                const x1: number = textLeft + graphLabel.lineWidth(line.text.substring(0, letter.index + 1), offset);
+                const x0: number = letterX(letter, 0);
+                const x1: number = letterX(letter, 1);
                 for (let i: number = 1; i < top.length; i++) {
                     if (top[i].x >= x0 && top[i - 1].x <= x1) {
                         raise = Math.max(raise, foot + MusicSheetCalculator.descenderSlurGap - Math.min(top[i - 1].y, top[i].y));
@@ -7932,6 +7946,8 @@ export abstract class MusicSheetCalculator {
      * considered: the lyricist label "Aus dem Schenkenbuch ... von W. von Goethe." was drawn over the segno of m2 (Schumann,
      * Myrthen 5). A label with such a symbol under it is moved up to keep the distance it keeps from the system (1 unit) from
      * the symbol, but not above the title and subtitle (half a unit below them). The other label (composer or lyricist) stays.
+     * So is one that reaches into what the skyline holds under it: a lyricist label of three lines, centred at the height of a
+     * composer label of one, reached down onto the clef and the tempo (Mack and Johnson, Charleston, voice). Same as osmd-dart.
      */
     protected keepCreditLabelsClearOfFirstSystemSymbols(page: GraphicalMusicPage, labels: GraphicalLabel[]): number {
         if (page.MusicSystems.length === 0) {
@@ -7944,8 +7960,13 @@ export abstract class MusicSheetCalculator {
                 continue;
             }
             const box: BoundingBox = label.PositionAndShape;
-            const top: number = this.firstSystemUnreservedSymbolsTop(page, box.RelativePosition.x + box.BorderLeft,
-                                                                     box.RelativePosition.x + box.BorderRight);
+            const left: number = box.RelativePosition.x + box.BorderLeft;
+            const right: number = box.RelativePosition.x + box.BorderRight;
+            let top: number = this.firstSystemUnreservedSymbolsTop(page, left, right);
+            const skyTop: number = this.firstSystemSkyTop(page, left, right);
+            if (skyTop < box.RelativePosition.y + box.BorderBottom) {
+                top = Math.min(top ?? Infinity, skyTop);
+            }
             if (top === undefined) {
                 continue;
             }
@@ -7973,6 +7994,20 @@ export abstract class MusicSheetCalculator {
             }
         }
         return systemsShift;
+    }
+
+    /** The skyline (page y) of the first system between left and right (page x). */
+    private firstSystemSkyTop(page: GraphicalMusicPage, left: number, right: number): number {
+        const system: MusicSystem = page.MusicSystems[0];
+        const staffLine: StaffLine = system.StaffLines[0];
+        if (!staffLine) {
+            return Infinity;
+        }
+        const x: number = system.PositionAndShape.RelativePosition.x + staffLine.PositionAndShape.RelativePosition.x;
+        const y: number = system.PositionAndShape.RelativePosition.y + staffLine.PositionAndShape.RelativePosition.y;
+        const from: number = Math.max(0, left - x);
+        const to: number = Math.min(right - x, staffLine.PositionAndShape.Size.width);
+        return to > from ? y + staffLine.SkyBottomLineCalculator.getSkyLineMinInRange(from, to) : Infinity;
     }
 
     /** The top (page y) of the symbols above the first system that reserve no skyline between left and right (page x),
@@ -9972,7 +10007,8 @@ export abstract class MusicSheetCalculator {
 
     /** The notes in later endings that an extend from before the endings is held to as well: at the start of each later ending,
      *  those whose <lyric> of the verse holds only an <extend> (Strauss, Mein Herr Marquis m61-62/72: "ha" goes on to the first
-     *  note of both endings). As in osmd_dart. */
+     *  note of both endings), one piece for each staff line. The syllable can be held over several measures of the ending
+     *  (Weeks/Seger/Rose, Living in the Moonlight m53-54: "else!"). As in osmd_dart. */
     private extendInLaterEndings(lyricEntry: GraphicalLyricEntry): { first: GraphicalStaffEntry, last: GraphicalStaffEntry }[] {
         const pieces: { first: GraphicalStaffEntry, last: GraphicalStaffEntry }[] = [];
         const start: GraphicalStaffEntry = lyricEntry.StaffEntryParent;
@@ -10010,11 +10046,21 @@ export abstract class MusicSheetCalculator {
             if (!sourceMeasures[index]?.beginsRepetitionEnding()) {
                 return pieces;
             }
-            entries = entriesOf(index);
-            const end: number = entries.findIndex(entry => !holds(entry));
-            const held: GraphicalStaffEntry[] = end < 0 ? entries : entries.slice(0, end);
-            if (held.length > 0) {
-                pieces.push({ first: held[0], last: held[held.length - 1] });
+            let piece: { first: GraphicalStaffEntry, last: GraphicalStaffEntry } = undefined;
+            for (let heldIndex: number = index; heldIndex < sourceMeasures.length; heldIndex++) {
+                entries = entriesOf(heldIndex);
+                const end: number = entries.findIndex(entry => !holds(entry));
+                for (const entry of end < 0 ? entries : entries.slice(0, end)) {
+                    if (piece && piece.first.parentMeasure.ParentStaffLine === entry.parentMeasure.ParentStaffLine) {
+                        piece.last = entry;
+                    } else {
+                        piece = { first: entry, last: entry };
+                        pieces.push(piece);
+                    }
+                }
+                if (end >= 0 || entries.length === 0 || sourceMeasures[heldIndex].endsRepetitionEnding()) {
+                    break;
+                }
             }
         }
     }
@@ -10032,10 +10078,11 @@ export abstract class MusicSheetCalculator {
         const measureX: number = measure.PositionAndShape.RelativePosition.x;
         const left: number = piece.first.PositionAndShape.RelativePosition.x + piece.first.PositionAndShape.BorderMarginLeft;
         const startX: number = measureX + (staffLine.Measures[0] === measure ? left : Math.min(left, 0.5));
+        const lastMeasure: GraphicalMeasure = piece.last.parentMeasure;
         const lastX: number = piece.last.PositionAndShape.RelativePosition.x;
-        const next: GraphicalStaffEntry = measure.staffEntries.find(entry =>
+        const next: GraphicalStaffEntry = lastMeasure.staffEntries.find(entry =>
             entry.PositionAndShape.RelativePosition.x > lastX && this.hasLyricsOfVerse(entry, verseNumber));
-        const endX: number = Math.min(measureX + lastX + this.extendEndRightInStaffEntry(piece.last, undefined),
+        const endX: number = Math.min(lastMeasure.PositionAndShape.RelativePosition.x + lastX + this.extendEndRightInStaffEntry(piece.last, undefined),
                                       this.lyricLineLimitBeforeNextSyllable(next, staffLine));
         if (endX <= startX) {
             return;

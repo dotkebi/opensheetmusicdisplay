@@ -866,7 +866,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       for (const entry of measure.staffEntries) {
         for (const v of entry.graphicalVoiceEntries) {
           if (v.parentVoiceEntry.IsGrace) { graces++; }
-          if (v.notes[0]?.sourceNote.IsCueNote) { cueVoices.add(v.parentVoiceEntry.ParentVoice.VoiceId); }
+          if (v.isCue) { cueVoices.add(v.parentVoiceEntry.ParentVoice.VoiceId); }
         }
       }
       if (cueVoices.size && graces) {
@@ -880,7 +880,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
           const cue: VexFlowVoiceEntry = single.find(v => cueVoices.has(v.parentVoiceEntry.ParentVoice.VoiceId));
           const main: VexFlowVoiceEntry = single.find(v => v !== cue);
           if (single.length === 2 && cue && !main.notes[0].sourceNote.isRest() &&
-              (cue.notes[0].sourceNote.IsCueNote || cue.notes[0].sourceNote.isRest())) {
+              (cue.isCue || cue.notes[0].sourceNote.isRest())) {
             cuePairs.push([cue, main]);
           }
         }
@@ -1133,7 +1133,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
             if (small.osmdExplicitRest) { continue; }
             if (cue.parentVoiceEntry.ParentVoice.VoiceId < main.parentVoiceEntry.ParentVoice.VoiceId) { continue; }
             // A normal rest interrupting a cue beam must clear its lower edge.
-            const gap: number = cue.notes[0].sourceNote.IsCueNote ? 2.5 : 5;
+            const gap: number = cue.isCue ? 2.5 : 5;
             small.setKeyLine(0, Math.min(2, full.getKeyLine(0) - gap));
           } else if (Math.abs(small.getKeyLine(0) - full.getKeyLine(0)) === 0.5) {
             full.setXShift(small.getGlyphWidth() + 2);
@@ -4945,6 +4945,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     vfVibratoBracket.line = -wavyCentre - topTextPosition;
     //Update skyline to include height of the wavy line
     parentStaffline.SkyBottomLineCalculator.updateSkyLineInRange(startX, stopX, wavyCentre + 1 - height);
+    vfVibratoBracket.OverStaffInk = { left: startX, right: stopX, top: wavyCentre - height / 2 };
     if (endMark) {
       const bottom: number = wavyCentre - height / 2 - VexFlowMusicSheetCalculator.wavyLineInkClearance;
       this.raiseTrillMark(vfVibratoBracket.endNote, vfVibratoBracket.endNote.getStave().getYForLine(bottom));
@@ -6686,10 +6687,10 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         // stacked tuplet the number and accent are already spaced together below.
         const stacked: boolean = measure.TupletNumberInk.some(n => n.above && n.left < ink.right && n.right > ink.left);
         const arc: number = VexFlowMusicSheetCalculator.moveBeyondGraceArc(ink.accent.getNote?.(), ink, measure, 0.75);
-        const raise: number = arc + VexFlowMusicSheetCalculator.raiseOverSlursAbove(stacked ? { ...ink, top: ink.top - arc,
-          bottom: ink.bottom - arc } : {
-          left: ink.left - 0.15, top: ink.top - arc, right: ink.right + 0.15, bottom: ink.bottom + 0.25 - arc,
-        }, staffLine);
+        const raise: number = VexFlowMusicSheetCalculator.beyondEachSlur(arc, move => VexFlowMusicSheetCalculator.raiseOverSlursAbove(
+          stacked ? { ...ink, top: ink.top - move, bottom: ink.bottom - move } : {
+          left: ink.left - 0.15, top: ink.top - move, right: ink.right + 0.15, bottom: ink.bottom + 0.25 - move,
+        }, staffLine));
         if (raise > 0) {
           ink.accent.slurClearanceYShift = -raise * unitInPixels;
           // (where draw() puts it: snapped to the staff it can go up by more than the raise, articulation.js raisedInkTop())
@@ -6700,8 +6701,8 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         }
       } else {
         const arc: number = VexFlowMusicSheetCalculator.moveBeyondGraceArc(ink.accent.getNote?.(), ink, measure, 0.75);
-        const drop: number = arc +
-          VexFlowMusicSheetCalculator.dropUnderSlursBelow({ ...ink, top: ink.top + arc, bottom: ink.bottom + arc }, staffLine);
+        const drop: number = VexFlowMusicSheetCalculator.beyondEachSlur(arc, move =>
+          VexFlowMusicSheetCalculator.dropUnderSlursBelow({ ...ink, top: ink.top + move, bottom: ink.bottom + move }, staffLine));
         if (drop > 0) {
           ink.accent.slurClearanceYShift = drop * unitInPixels;
           staffLine.SkyBottomLineCalculator.updateBottomLineInRange(ink.left, ink.right, ink.bottom + drop);
@@ -6754,6 +6755,20 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         unit.forEach((ink, i) => this.moveTupletNumber(ink, moves[i], measure, staffLine));
       }
     }
+  }
+
+  /** `move`, the way (units) an accent goes, and on by what `further` adds at each place until no slur touches it: over the
+   *  slur from its note it came to lie on a second slur over that one (Romberg, Wanting You, piano m40: G3 under the slur
+   *  from D3 to B flat 3, with a slur of its own to the same note). Same as osmd-dart. */
+  private static beyondEachSlur(move: number, further: (move: number) => number): number {
+    for (let pass: number = 0; pass < 3; pass++) {
+      const more: number = further(move);
+      if (more <= 0.01) {
+        break;
+      }
+      move += more;
+    }
+    return move;
   }
 
   /** Whether a slur on the side of the numbers of a levelGroup that starts or ends inside one of their tuplets without

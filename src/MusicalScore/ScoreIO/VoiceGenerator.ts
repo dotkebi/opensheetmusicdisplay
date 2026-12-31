@@ -26,6 +26,7 @@ import { CollectionUtil } from "../../Util/CollectionUtil";
 import { ArticulationReader } from "./MusicSymbolModules/ArticulationReader";
 import { Articulation } from "../VoiceData/Articulation";
 import { SlurReader } from "./MusicSymbolModules/SlurReader";
+import { LaterEndingCurves } from "./MusicSymbolModules/LaterEndingCurves";
 import { VoiceLeadingGuideReader } from "./MusicSymbolModules/VoiceLeadingGuideReader";
 import { Notehead } from "../VoiceData/Notehead";
 import { Arpeggio, ArpeggioType } from "../VoiceData/Arpeggio";
@@ -1611,7 +1612,9 @@ export class VoiceGenerator {
             this.addTie([startNode], measureStartAbsoluteTimestamp, maxTieNoteFraction, tieType);
             started = this.currentNote.NoteTie;
           }
-          this.deferTieStop(this.currentNote, started, measureStartAbsoluteTimestamp);
+          const stopNode: IXmlElement = tieNodeList.find(tieNode => tieNode.attribute("type")?.value === "stop");
+          this.deferTieStop(this.currentNote, started, measureStartAbsoluteTimestamp,
+                            stopNode && tieType === TieTypes.SIMPLE ? this.getTieDirection(stopNode) : undefined);
         }
       }
     }
@@ -1816,6 +1819,8 @@ interface PendingTieStop {
  */
 export class PendingTieStops {
   private stops: PendingTieStop[] = [];
+  /** Gets the stops without an open tie, which may end a tie into a later ending. */
+  public laterEndingCurves: LaterEndingCurves;
 
   public add(note: Note, ownDict: { [_: number]: Tie }, started: Tie, measureStart: Fraction, withoutStartDirection?: PlacementEnum): void {
     this.stops.push({ note, ownDict, started, measureStart, withoutStartDirection, order: this.stops.length });
@@ -1833,28 +1838,31 @@ export class PendingTieStops {
       });
     this.stops = [];
     for (const stop of stops) {
-      PendingTieStops.stopTie(instrument, stop.ownDict, stop.note, stop.started, stop.measureStart, stop.withoutStartDirection);
+      if (!PendingTieStops.stopTie(instrument, stop.ownDict, stop.note, stop.started, stop.measureStart, stop.withoutStartDirection) &&
+          stop.withoutStartDirection !== undefined) {
+        this.laterEndingCurves?.addTieStop(stop.note, stop.withoutStartDirection);
+      }
     }
   }
 
   /** Ends the open tie the note stops (any voice). started is the tie the note started (a stop+start that found no
    *  tie of its voice): the tie found continues through it. withoutStartDirection is the XML direction of a simple
    *  tie's stop: without an open tie in any voice, the note is marked to get a tie drawn into it
-   *  (Note.TieStopWithoutStartDirection, upstream #713). */
+   *  (Note.TieStopWithoutStartDirection, upstream #713). Returns whether there was an open tie. */
   public static stopTie(instrument: Instrument, ownDict: { [_: number]: Tie }, note: Note, started: Tie,
-                        measureStart: Fraction, withoutStartDirection?: PlacementEnum): void {
+                        measureStart: Fraction, withoutStartDirection?: PlacementEnum): boolean {
     const openTie: OpenTie = VoiceGenerator.findOpenTie(instrument, ownDict, note, measureStart);
     if (!openTie) {
       if (!started && withoutStartDirection !== undefined) {
         note.TieStopWithoutStartDirection = withoutStartDirection;
       }
-      return;
+      return false;
     }
     const tie: Tie = openTie.tie;
     delete openTie.dict[openTie.key];
     if (!started) {
       tie.AddNote(note);
-      return;
+      return true;
     }
     const offset: number = tie.Notes.length;
     for (let i: number = 0; i < started.Notes.length; i++) {
@@ -1874,5 +1882,6 @@ export class PendingTieStops {
         }
       }
     }
+    return true;
   }
 }
