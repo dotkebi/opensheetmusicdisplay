@@ -1108,10 +1108,13 @@ export abstract class MusicSheetCalculator {
             const x: number = i / samplingUnit;
             for (const label of labels) {
                 const box: BoundingBox = label.PositionAndShape;
-                // the range the number went into the sky line with (calculateMeasureNumberSkyline), one sample wider on each side
+                // the range the number went into the sky line with (calculateMeasureNumberSkyline(); with its margins where it was
+                //   raised over a mark, raiseMeasureNumbersOverRaisedMarks(): Saint-Saëns, Introduction and Rondo
+                //   Capriccioso m104, the trill's line went over the number of m105, which stands over the fermata there), one
+                //   sample wider on each side
                 const labelStart: number = box.RelativePosition.x - staffX;
-                const left: number = labelStart - 1 / samplingUnit;
-                const right: number = labelStart - box.BorderLeft + box.BorderRight + 1 / samplingUnit;
+                const left: number = labelStart + Math.min(0, box.BorderMarginLeft) - 1 / samplingUnit;
+                const right: number = labelStart + Math.max(box.BorderRight - box.BorderLeft, box.BorderMarginRight) + 1 / samplingUnit;
                 if (x < left || x > right) {
                     continue;
                 }
