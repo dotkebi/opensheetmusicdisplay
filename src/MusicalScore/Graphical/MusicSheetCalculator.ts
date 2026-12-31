@@ -2885,7 +2885,13 @@ export abstract class MusicSheetCalculator {
             dynamic = this.dynamicEndingAtWords(staffLine, multiExpression, placement, text, ownLeft);
         }
         if (!dynamic?.Label) {
-            return this.placeWordsBeforeWedge(multiExpression, staffLine, text, graphLabel, placement) ? graphLabel : undefined;
+            if (this.placeWordsBeforeWedge(multiExpression, staffLine, text, graphLabel, placement)) {
+                return graphLabel;
+            }
+            // (not placed here: the caller makes the words' label, this one must not stay in the staff line)
+            const siblings: BoundingBox[] = staffLine.PositionAndShape.ChildElements;
+            siblings.splice(siblings.indexOf(box), 1);
+            return undefined;
         }
         const dynamicBox: BoundingBox = dynamic.PositionAndShape;
         const dynamicLeft: number = dynamicBox.RelativePosition.x + dynamicBox.BorderMarginLeft;
