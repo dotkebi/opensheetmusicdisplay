@@ -8123,6 +8123,10 @@ export abstract class MusicSheetCalculator {
                 if (!startNote.sourceNote.isVisible() || !endNote.sourceNote.isVisible()) {
                     continue;
                 }
+                if (tie.Notes[i].isCarryDot()) {
+                    startGse = endGse;
+                    continue;
+                }
                 const substitutedNote: boolean = startNote.sourceNote !== tie.Notes[i - 1] || endNote.sourceNote !== tie.Notes[i];
                 if (substitutedNote && startNote.sourceNote.NoteTies.some(otherTie =>
                     otherTie !== tie && otherTie.Type === tie.Type && endNote.sourceNote.NoteTies.includes(otherTie))) {

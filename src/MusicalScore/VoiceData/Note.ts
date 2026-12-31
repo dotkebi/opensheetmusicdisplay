@@ -321,6 +321,12 @@ export class Note {
         return (this.printObject || this.sourceMeasure?.Rules?.RenderHiddenNotes === true) &&
             !this.voiceEntry?.ParentVoice?.isHiddenInShownInstrument();
     }
+    /** Whether this note only carries the augmentation dot of the note tied to it before the barline, see
+     *  InstrumentReader.readCarryDot(): it has no head, and its dot is one of SourceMeasure.carryDots. */
+    public isCarryDot(): boolean {
+        return this.notehead?.Shape === NoteHeadShape.NONE && this.parentStaffEntry?.Timestamp?.RealValue === 0 &&
+            this.sourceMeasure?.carryDots.has(this.ParentStaff?.idInMusicSheet);
+    }
     /** Whether this note's own notehead is hidden (e.g. print-object="no" or notehead "none") but there is a
      * visible note on the same staff line in another voice at the same staff entry - i.e. a unison whose visible
      * notehead this note shares. Used to render such a note like a visible one instead of dropping it: its beam

@@ -4,6 +4,7 @@ import {PendingTieStops, VoiceGenerator} from "./VoiceGenerator";
 import {Staff} from "../VoiceData/Staff";
 import {BarlineFermata, SourceMeasure} from "../VoiceData/SourceMeasure";
 import {SourceStaffEntry} from "../VoiceData/SourceStaffEntry";
+import {VerticalSourceStaffEntryContainer} from "../VoiceData/VerticalSourceStaffEntryContainer";
 import {ClefInstruction} from "../VoiceData/Instructions/ClefInstruction";
 import {KeyInstruction} from "../VoiceData/Instructions/KeyInstruction";
 import {MeasureRepeatInstruction, MeasureRepeatType} from "../VoiceData/Instructions/MeasureRepeatInstruction";
@@ -558,9 +559,10 @@ export class InstrumentReader {
             //   BWV 1048 I m137: the hidden caesura after the fermata; Debussy, String Quartet Op. 10: hidden triplets after a
             //   tie). A hidden tuplet also counted for TupletNumberLimitConsecutiveRepetitions, so that later visible numbers
             //   weren't drawn. A hidden trill after a visible slur was drawn below its words "(tr)" (Bach, Cello Suite No. 4
-            //   BWV 1010 Courante). osmd_dart combines a copy.
+            //   BWV 1010 Courante). A hidden tie was read twice, and its second stop drawn as a tie without a start note
+            //   (Brahms, Cello Sonata No. 1 I m59). osmd_dart combines a copy.
             const notationsNode: IXmlElement = xmlNode.combinedElement("notations", (notations, child) =>
-              ["articulations", "ornaments", "tuplet"].includes(child.nodeName.toLowerCase()) && notations.getAttribute("print-object") === "no");
+              ["articulations", "ornaments", "tuplet", "tied"].includes(child.nodeName.toLowerCase()) && notations.getAttribute("print-object") === "no");
 
             const isGraceNote: boolean = xmlNode.element("grace") !== undefined || noteDivisions === 0 || isChord && lastNoteWasGrace;
             let graceNoteSlash: boolean = false;
@@ -668,6 +670,7 @@ export class InstrumentReader {
                   .some(n => n.value === "fermata-center-next-rest" && n.attribute("type")?.value === "single")) {
                 note.ParentVoiceEntry.centerRestFermata = true;
               }
+              this.readCarryDot(xmlNode, musicTimestamp);
               const velocity: string = xmlNode.attribute("dynamics")?.value?.trim();
               note.PlaybackMuted = !!velocity && Number(velocity) === 0;
               // A tie without a printed arc can end in a hidden duration carrier.
@@ -922,7 +925,10 @@ export class InstrumentReader {
               }
             }
             if (isEndingBarline || locationValue === "right") {
-              const stringValue: string = xmlNode.element("bar-style")?.value;
+              let stringValue: string = xmlNode.element("bar-style")?.value;
+              if (stringValue === "none" && !currentFraction.lt(this.measureEndFraction)) {
+                stringValue = this.closingMiddleBarStyle(xmlMeasureListArr, xmlNodeIndex) ?? stringValue;
+              }
               // TODO apparently we didn't anticipate bar-style not existing (the ? above was missing). how to handle?
               // A hidden bar belongs to this part only. Keep the shared bar for the other instruments.
               if (stringValue === "none") {
@@ -1099,13 +1105,73 @@ export class InstrumentReader {
   }
 
   /**
+   * The augmentation dot printed alone after the barline, for a note that lasts over it by half its length (Brahms, Cello
+   * Sonata No. 1 I m59: "♩ | ·"), written as a note without a head (notehead none) at the start of the measure, tied to the
+   * note before the barline, with `<other-notation type="single" smufl="augmentationDot">`. The dot is drawn
+   * (SourceMeasure.carryDots), the tie isn't (MusicSheetCalculator.handleTie()). Same as osmd-dart.
+   */
+  private readCarryDot(noteNode: IXmlElement, timestamp: Fraction): void {
+    if (timestamp.RealValue !== 0 || noteNode.element("notehead")?.value !== "none" ||
+        !noteNode.elements("tie").some((tie: IXmlElement) => tie.attribute("type")?.value === "stop") ||
+        !noteNode.elements("notations").some((notations: IXmlElement) => notations.elements("other-notation").some(
+          (other: IXmlElement) => other.attribute("type")?.value === "single" && other.attribute("smufl")?.value === "augmentationDot" &&
+            other.attribute("placement")?.value !== "below" && other.attribute("print-object")?.value !== "no"))) {
+      return;
+    }
+    const staff: number = Number(noteNode.element("staff")?.value ?? 1) - 1;
+    const clef: ClefInstruction = this.activeClefs[staff];
+    // (the diatonic step of the clef's line)
+    const reference: number = clef?.ClefType === ClefEnum.G ? 32 : clef?.ClefType === ClefEnum.F ? 24 :
+      clef?.ClefType === ClefEnum.C ? 28 : undefined;
+    const pitch: IXmlElement = noteNode.element("pitch");
+    if (reference === undefined || !pitch) {
+      return;
+    }
+    const steps: number = Number(pitch.element("octave").value) * 7 + "CDEFGAB".indexOf(pitch.element("step").value) -
+      7 * clef.OctaveOffset;
+    const line: number = Math.floor(clef.Line + (steps - reference) / 2) + 0.5;
+    const index: number = this.inSourceMeasureInstrumentIndex + staff;
+    const dots: number[] = this.currentMeasure.carryDots.get(index) ?? [];
+    if (!dots.includes(line)) {
+      this.currentMeasure.carryDots.set(index, [...dots, line]);
+    }
+  }
+
+  /**
+   * The style of the part's barline after its last note where the measure's own barline is hidden (bar-style none): a double
+   * bar before the courtesy key and time that end a piece, which has nothing after them (Schubert, Arpeggione Sonata II
+   * m71: `<barline location="middle">` light-light, then the signs of the finale, then no barline). It is the measure's
+   * barline then: drawn there, left of the signs. Undefined without one. Same as osmd-dart.
+   */
+  private closingMiddleBarStyle(measureNodes: IXmlElement[], endIndex: number): string {
+    for (let index: number = endIndex - 1; index >= 0; index--) {
+      const node: IXmlElement = measureNodes[index];
+      if (["note", "backup", "forward"].includes(node.name)) {
+        return undefined; // the measure goes on after its barlines
+      }
+      if (node.name === "barline" && node.attribute("location")?.value === "middle") {
+        const style: string = node.element("bar-style")?.value;
+        return style === "none" ? undefined : style;
+      }
+    }
+    return undefined;
+  }
+
+  /** The container's entries on this instrument's staves. */
+  private ownStaffEntries(container: VerticalSourceStaffEntryContainer): SourceStaffEntry[] {
+    return container.StaffEntries.slice(this.inSourceMeasureInstrumentIndex,
+                                        this.inSourceMeasureInstrumentIndex + this.instrument.Staves.length);
+  }
+
+  /**
    * <arpeggiate number="n"> on both staves of the instrument at one timestamp is one arpeggio, as MusicXML defines the
    * number ("arpeggiate elements with the same number are arpeggiated together"): one wavy line across both staves,
    * merged into the first staff's Arpeggio (its notes then span the staves, see VexFlowMeasure.createArpeggio()) - a
    * single note over a chord (Schumann, Myrthen, Lieder der Braut I m47: right-hand F#4 over the left-hand chord
    * D3-F#3-C4) as two chords (Bruch, Scottish Fantasy m364, Schumann, Liederkreis Op. 24 1 m45). Different numbers stay
    * one wavy line per hand (Jemand m10, m20, m21: upper 1, lower 2). Without a number nothing is linked: MusicXML leaves
-   * that open, and MuseScore, which writes no number, means one line per staff.
+   * that open, and MuseScore, which writes no number, means one line per staff. Another instrument's chord with the same
+   * number keeps its own line (Dvořák, Romantic Pieces Op. 75 II m15-17: the violin's chords over the piano's).
    */
   private linkArpeggiosAcrossStaves(measure: SourceMeasure): void {
     if (!measure || this.instrument.Staves.length < 2) {
@@ -1113,7 +1179,7 @@ export class InstrumentReader {
     }
     for (const container of measure.VerticalSourceStaffEntryContainers) {
       const byNumber: Map<string, Arpeggio[]> = new Map<string, Arpeggio[]>();
-      for (const staffEntry of container.StaffEntries) {
+      for (const staffEntry of this.ownStaffEntries(container)) {
         for (const voiceEntry of staffEntry?.VoiceEntries ?? []) {
           const arpeggio: Arpeggio = voiceEntry.Arpeggio;
           if (!arpeggio || arpeggio.XmlNumber === undefined || arpeggio.parentVoiceEntry !== voiceEntry) {
@@ -1152,7 +1218,7 @@ export class InstrumentReader {
     }
     for (const container of measure.VerticalSourceStaffEntryContainers) {
       const open: Map<string, VoiceEntry> = new Map<string, VoiceEntry>();
-      for (const staffEntry of container.StaffEntries) {
+      for (const staffEntry of this.ownStaffEntries(container)) {
         for (const voiceEntry of staffEntry?.VoiceEntries ?? []) {
           if (voiceEntry.NonArpeggiateNotes?.length !== 1) {
             continue;
