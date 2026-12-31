@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+ <part-list>
+  <score-part id="AR">
+   <part-name>Arpeggione.</part-name>
+  </score-part>
+  <score-part id="PF">
+   <part-name>Pianoforte.</part-name>
+  </score-part>
+ </part-list>
+ <part id="AR">
+  <measure number="1">
+   <attributes>
+    <divisions>24</divisions>
+    <key>
+     <cancel>-1</cancel>
+     <fifths>3</fifths>
+    </key>
+    <time>
+     <beats>2</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <clef>
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+   </attributes>
+   <note>
+    <rest /><duration>12</duration><voice>1</voice><type>eighth</type><staff>1</staff>
+   </note>
+   <note>
+    <pitch><step>A</step><octave>4</octave></pitch><duration>12</duration><voice>1</voice><type>eighth</type><stem>up</stem><staff>1</staff><beam number="1">begin</beam>
+   </note>
+   <note>
+    <pitch><step>C</step><octave>5</octave></pitch><duration>12</duration><voice>1</voice><type>eighth</type>
+    <accidental>natural</accidental><stem>up</stem><staff>1</staff><beam number="1">continue</beam>
+   </note>
+   <note>
+    <pitch><step>E</step><octave>5</octave></pitch><duration>12</duration><voice>1</voice><type>eighth</type><stem>up</stem><staff>1</staff><beam number="1">end</beam>
+   </note>
+  </measure>
+ </part>
+ <part id="PF">
+  <measure number="1">
+   <attributes>
+    <divisions>24</divisions>
+    <key>
+     <cancel>-1</cancel>
+     <fifths>3</fifths>
+    </key>
+    <time>
+     <beats>2</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <staves>2</staves>
+    <clef number="1">
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+    <clef number="2">
+     <sign>F</sign>
+     <line>4</line>
+    </clef>
+   </attributes>
+   <note>
+    <pitch><step>E</step><octave>5</octave></pitch><duration>24</duration><voice>1</voice><type>quarter</type><stem>up</stem><staff>1</staff>
+    <notations>
+     <ornaments>
+      <delayed-turn placement="above" />
+      <accidental-mark placement="above">natural</accidental-mark>
+      <accidental-mark placement="below">sharp</accidental-mark>
+     </ornaments>
+    </notations>
+   </note>
+   <note>
+    <pitch><step>A</step><octave>5</octave></pitch><duration>12</duration><voice>1</voice><type>eighth</type><stem>up</stem><staff>1</staff><beam number="1">begin</beam>
+   </note>
+   <note>
+    <pitch><step>E</step><octave>5</octave></pitch><duration>12</duration><voice>1</voice><type>eighth</type><stem>up</stem><staff>1</staff><beam number="1">end</beam>
+   </note>
+   <backup><duration>48</duration>
+   </backup>
+   <note>
+    <pitch><step>E</step><octave>3</octave></pitch><duration>24</duration><voice>2</voice><type>quarter</type><stem>down</stem><staff>2</staff>
+   </note>
+   <note>
+    <chord />
+    <pitch><step>A</step><octave>3</octave></pitch><duration>24</duration><voice>2</voice><type>quarter</type><stem>down</stem><staff>2</staff>
+   </note>
+   <note>
+    <chord />
+    <pitch><step>C</step><octave>4</octave></pitch><duration>24</duration><voice>2</voice><type>quarter</type>
+    <accidental>natural</accidental><stem>down</stem><staff>2</staff>
+   </note>
+   <note>
+    <rest /><duration>24</duration><voice>2</voice><type>quarter</type><staff>2</staff>
+   </note>
+   <backup><duration>48</duration>
+   </backup>
+   <note>
+    <pitch><step>C</step><octave>5</octave></pitch><duration>48</duration><voice>3</voice><type>half</type>
+    <accidental>natural</accidental><stem>down</stem><staff>1</staff>
+   </note>
+  </measure>
+ </part>
+</score-partwise>

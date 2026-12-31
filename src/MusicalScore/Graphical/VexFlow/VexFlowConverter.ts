@@ -1957,7 +1957,9 @@ export class VexFlowConverter {
                 continue;
             }
             const otherNote: any = (other as VexFlowVoiceEntry).vfStaveNote;
+            // (a chord set beside the other voices', VoiceEntry.besideShift, has its own fermata)
             if (!otherNote || other.parentVoiceEntry.IsGrace ||
+                other.parentVoiceEntry.besideShift !== ownEntry.parentVoiceEntry.besideShift ||
                 !other.parentVoiceEntry.Articulations.some(mark => mark.articulationEnum === fermata)) {
                 continue;
             }

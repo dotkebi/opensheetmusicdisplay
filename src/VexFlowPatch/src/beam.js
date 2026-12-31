@@ -727,6 +727,8 @@ export class Beam extends Element {
   //   m22; Partita No. 1, Allemanda m20: a dot). osmdOtherNotes: the notes of the staff's other voices in the measure
   //   (VexFlowMeasure.finalizeBeams()). The nearest slope that leaves the beam free of all of them, then one that touches the
   //   ends of an accidental, then of the heads and dots alone; where the voices leave no room for that, it stays.
+  //   Notes stemmed the other way are of a voice that crosses the beam's own, whose beam goes beyond all of their heads (Brahms,
+  //   Cello Sonata No. 1, II m109 and m110, III m54: eighths, stems up, on the lower notes of a figure with its stems down).
   //   Same as vexflow-dart Beam.clearNotesOfOtherVoices().
   clearNotesOfOtherVoices() {
     const { notes, stem_direction: dir, render_options: { beam_width, max_slope, min_slope, slope_iterations } } = this;
@@ -752,6 +754,9 @@ export class Beam extends Element {
     // boxes the beam has to stay under (side 1, beyond an up stem) or over (-1)
     const heads = [];
     const accidentals = [];
+    // the heads and accidentals along the beam of notes stemmed the other way, and whether there are heads of others
+    const crossing = [];
+    let parallel = false;
     // (also one right beside the beam's end)
     const add = (boxes, side, left, right, top, bottom) => {
       if (right < firstX - half || left > lastX + half) return;
@@ -769,6 +774,10 @@ export class Beam extends Element {
         const y = stave.getYForNote(key.line) + offset;
         if ((nearY(beside) - y) * side < 2 * half - 0.01) return;
         add(heads, side, left, right, y - half, y + half);
+        const crosses = !mixed && other.getStemDirection() !== dir;
+        const along = right > firstX && left < lastX;
+        if (crosses && along) add(crossing, side, left, right, y - half, y + half);
+        else if (along) parallel = true;
         for (const modifier of other.getModifiers()) {
           if (modifier.getIndex() !== index) continue;
           if (modifier.getCategory() === 'dots' && !modifier.osmdHidden) {
@@ -779,6 +788,9 @@ export class Beam extends Element {
             const x = other.getModifierStartXY(1 /* LEFT */, index).x + modifier.getXShift();
             const flat = modifier.type[0] === 'b';
             add(accidentals, side, x - modifier.getWidth(), x, y - (flat ? 3.6 : 2.8) * half, y + (flat ? 1.4 : 2.8) * half);
+            if (crosses && x - modifier.getWidth() < lastX && x > firstX) {
+              add(crossing, side, x - modifier.getWidth(), x, y - (flat ? 3.6 : 2.8) * half, y + (flat ? 1.4 : 2.8) * half);
+            }
           }
         }
       });
@@ -794,6 +806,19 @@ export class Beam extends Element {
     }));
     const currentY = firstTipY + this.y_shift;
     if (!lies(heads, this.slope, currentY, half / 2) && !lies(cores, this.slope, currentY, -0.5)) return;
+    if (crossing.length > 0 && !parallel) {
+      // beyond them, a quarter of a space off
+      let lineY = currentY;
+      for (const box of crossing) {
+        for (const x of [box.left, box.right]) {
+          const top = topAt(0, this.slope, x, box.thickness);
+          lineY = dir === Stem.UP ? Math.min(lineY, box.top - half / 2 - box.thickness - top) :
+            Math.max(lineY, box.bottom + half / 2 - top);
+        }
+      }
+      this.y_shift = lineY - firstTipY;
+      return;
+    }
     // the places of the beam line at the first stem between the boxes (a tenth of a space off them) and the beam's own heads
     const room = (boxes, slope, toOwnHeads) => {
       let low = -Infinity;

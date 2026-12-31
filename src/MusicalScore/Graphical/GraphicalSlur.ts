@@ -611,6 +611,7 @@ export class GraphicalSlur extends GraphicalCurve {
             this.betweenOtherVoiceHeads(slurStartNote, slurEndNote, headToHead);
             this.clearAccidentalsBetween(slurStartNote, headToHead);
             this.clearOwnHeads(slurStartNote, slurEndNote, headToHead);
+            this.moveEndsOffMiddleFingerings(headToHead);
             if (rules.SlurPlacesArticulationsOutside) {
                 this.placeArticulationsOutside(staffLine);
             }
@@ -872,6 +873,7 @@ export class GraphicalSlur extends GraphicalCurve {
             this.betweenOtherVoiceHeads(slurStartNote, slurEndNote, headToHead || between !== undefined);
             this.clearAccidentalsBetween(slurStartNote, headToHead || between !== undefined);
             this.clearOwnHeads(slurStartNote, slurEndNote, headToHead || between !== undefined);
+            this.moveEndsOffMiddleFingerings(headToHead || between !== undefined);
             if (rules.SlurPlacesArticulationsOutside) {
                 this.placeArticulationsOutside(staffLine);
             }
@@ -2797,6 +2799,12 @@ export class GraphicalSlur extends GraphicalCurve {
             const headY: number = this.isToNextGrace(slurStartVE.parentVoiceEntry, slurEndNote?.sourceNote?.ParentVoiceEntry) ?
                 this.outerHeadYOnStemSide(slurStartVE) : undefined;
             startY = headY ?? startY;
+            startY = this.beyondBesideStem(slurStartVE, startY);
+            const startBeamY: number = slurEndNote ? this.beyondBeamOfSharedHead(slurStartVE, true) : undefined;
+            if (startBeamY !== undefined) {
+                startY = this.placement === PlacementEnum.Above ? Math.min(startY, startBeamY) : Math.max(startY, startBeamY);
+                startX += this.placement === PlacementEnum.Above ? 0.5 : -0.5;
+            }
             startY = this.getYPastArticulations(slurStartNote, true, startX, startY, slurEndNote);
 
             // If the stem points towards the starting point of the slur, shift the slur by a small amount to start (approximately) at the x-position
@@ -2852,6 +2860,11 @@ export class GraphicalSlur extends GraphicalCurve {
                 if (this.rules.SlurPlacementUseSkyBottomLine && !ownVoiceOnly) {
                     endY = Math.max(endY, slurEndVE.parentStaffEntry.getBottomlineMax());
                 }
+            }
+            const endBeamY: number = slurStartNote ? this.beyondBeamOfSharedHead(slurEndVE, false) : undefined;
+            if (endBeamY !== undefined) {
+                endY = this.placement === PlacementEnum.Above ? Math.min(endY, endBeamY) : Math.max(endY, endBeamY);
+                endX += this.placement === PlacementEnum.Above ? 0.5 : -0.5;
             }
             endY = this.getYPastArticulations(slurEndNote, false, endX, endY, slurStartNote);
 
@@ -3076,6 +3089,47 @@ export class GraphicalSlur extends GraphicalCurve {
     private isToNextGrace(start: VoiceEntry, end: VoiceEntry): boolean {
         return GraphicalSlur.isToOwnAfterGrace(start, end) || start && end && this.staffEntries.length === 2 && !start.IsGrace &&
             end.IsGrace && !end.GraceAfterMainNote && start.ParentVoice === end.ParentVoice;
+    }
+
+    /**
+     * The y beyond the beam another voice has on the slur's side, if it ends (or starts, with start) at this very end of the slur,
+     * on a note of the same pitch: from its notehead, stemmed the other way, the slur ran through that beam (Brahms, Cello Sonata
+     * No. 1, III m54: the slur to A5, which the upper eighths' beam ends on too). Else undefined. Same as osmd-dart.
+     */
+    private beyondBeamOfSharedHead(entry: GraphicalVoiceEntry, start: boolean): number {
+        const above: boolean = this.placement === PlacementEnum.Above;
+        const towardSlur: StemDirectionType = above ? StemDirectionType.Up : StemDirectionType.Down;
+        if (entry.parentVoiceEntry.IsGrace || entry.parentVoiceEntry.StemDirection === towardSlur) {
+            return undefined;
+        }
+        for (const other of entry.parentStaffEntry.graphicalVoiceEntries) {
+            const beamNotes: Note[] = other.parentVoiceEntry.Notes[0]?.NoteBeam?.Notes;
+            if (other === entry || other.parentVoiceEntry.IsGrace || other.parentVoiceEntry.StemDirection !== towardSlur ||
+                !(beamNotes?.length > 1) || beamNotes[start ? 0 : beamNotes.length - 1].ParentVoiceEntry !== other.parentVoiceEntry ||
+                !other.parentVoiceEntry.Notes.some(note => note.Pitch && entry.parentVoiceEntry.Notes.some(own =>
+                    own.Pitch && own.Pitch.OperatorEquals(note.Pitch)))) {
+                continue;
+            }
+            const box: BoundingBox = other.PositionAndShape;
+            return box.RelativePosition.y + (above ? box.BorderTop : box.BorderBottom);
+        }
+        return undefined;
+    }
+
+    /** startY, but beyond the stem on the slur's side of another voice's note set beside the slur's start note
+     *  (VoiceEntry.besideShift): the slur from its own notehead ran through that stem (Sitt, Album Leaves Op. 39 VI m33). Same as
+     *  osmd-dart. */
+    private beyondBesideStem(entry: GraphicalVoiceEntry, startY: number): number {
+        const above: boolean = this.placement === PlacementEnum.Above;
+        for (const other of entry.parentStaffEntry.graphicalVoiceEntries) {
+            if (other !== entry && other.parentVoiceEntry.besideShift && !entry.parentVoiceEntry.besideShift &&
+                other.parentVoiceEntry.StemDirection === (above ? StemDirectionType.Up : StemDirectionType.Down)) {
+                const box: BoundingBox = other.PositionAndShape;
+                startY = above ? Math.min(startY, box.RelativePosition.y + box.BorderTop) :
+                    Math.max(startY, box.RelativePosition.y + box.BorderBottom);
+            }
+        }
+        return startY;
     }
 
     /** The outer edge of the entry's outermost notehead on the slur's side, if its stem points to that side (else undefined). */
@@ -4939,6 +4993,82 @@ export class GraphicalSlur extends GraphicalCurve {
             }
         }
         return top <= bottom ? {top, bottom} : undefined;
+    }
+
+    /** Closer than this (in units) to a fingering between its ends the curve touches it, see moveEndsOffMiddleFingerings(). */
+    private static readonly fingeringTouching: number = 0.15;
+    /** How far off (in units) a fingering moveEndsOffMiddleFingerings() moves the curve. */
+    private static readonly fingeringClearance: number = 0.3;
+    /** How far (in units) moveEndsOffMiddleFingerings() moves an end at most. */
+    private static readonly fingeringEndMaxShift: number = 2.2;
+
+    /**
+     * Moves the start or the end of the curve, or both, outward where the curve still runs into a fingering of a note between them:
+     * near an end that is further in, its steepest tangents (SlurTangentMaxAngle) keep clearObstacles() from bringing it out over
+     * the fingering (Saint-Saëns, Introduction et Rondo capriccioso, solo violin m172, m190: the 4 over the last note but one; a
+     * short arc through the 2 over its middle note, Sitt, Op. 39 No. 2 m57). The end next to the fingering moves, after its tangent got as steep
+     * again as that; both ends for a fingering in the middle. As little as it takes, and nothing changes if it took more than
+     * fingeringEndMaxShift. Same as osmd-dart.
+     */
+    private moveEndsOffMiddleFingerings(skip: boolean): void {
+        if (skip || this.graceStart || this.graceEnd || this.crossStaffCurve) {
+            return;
+        }
+        const outward: number = this.placement === PlacementEnum.Above ? -1 : 1;
+        const [startControl, endControl]: PointF2D[] = [this.bezierStartControlPt, this.bezierEndControlPt];
+        let startShift: number = 0;
+        let endShift: number = 0;
+        for (const corners of this.getFingeringCorners()) {
+            const xs: number[] = corners.map(corner => corner.x);
+            const ys: number[] = corners.map(corner => corner.y * outward);
+            const [left, right, near, far] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+            for (let pass: number = 0; pass < 4; pass++) {
+                let miss: number = 0;
+                let at: number = 0;
+                let touches: boolean = false; // whether it runs into it, over its near edge
+                for (let i: number = 1; i < 200; i++) {
+                    const t: number = i / 200;
+                    const point: PointF2D = this.calculateCurvePointAtIndex(t);
+                    if (point.x < left || point.x > right) {
+                        continue;
+                    }
+                    const share: number = t * t * (3 - 2 * t); // the end's in the curve there
+                    const y: number = point.y * outward + startShift * (1 - share) + endShift * share;
+                    if (y > near + GraphicalSlur.fingeringTouching && y < far + GraphicalSlur.fingeringTouching) {
+                        touches = true;
+                    }
+                    if (far + GraphicalSlur.fingeringClearance - y > miss) {
+                        miss = far + GraphicalSlur.fingeringClearance - y;
+                        at = share;
+                    }
+                }
+                if (!(touches || pass > 0) || miss < 0.01) {
+                    break;
+                }
+                // the end next to it, first by a steeper tangent, or both
+                if (at < 0.3 && pass === 0) {
+                    this.bezierStartControlPt = new PointF2D((this.bezierStartPt.x + startControl.x) / 2, startControl.y);
+                } else if (at < 0.3) {
+                    startShift += miss / (1 - at);
+                } else if (at > 0.7 && pass === 0) {
+                    this.bezierEndControlPt = new PointF2D((this.bezierEndPt.x + endControl.x) / 2, endControl.y);
+                } else if (at > 0.7) {
+                    endShift += miss / at;
+                } else {
+                    startShift += miss;
+                    endShift += miss;
+                }
+            }
+        }
+        if (Math.max(startShift, endShift) > GraphicalSlur.fingeringEndMaxShift) {
+            [this.bezierStartControlPt, this.bezierEndControlPt] = [startControl, endControl];
+            return;
+        }
+        const shifted: (point: PointF2D, shift: number) => PointF2D = (point, shift) => new PointF2D(point.x, point.y + shift * outward);
+        this.bezierStartPt = shifted(this.bezierStartPt, startShift);
+        this.bezierStartControlPt = shifted(this.bezierStartControlPt, startShift);
+        this.bezierEndControlPt = shifted(this.bezierEndControlPt, endShift);
+        this.bezierEndPt = shifted(this.bezierEndPt, endShift);
     }
 
     /** The corners of the fingerings of the notes between the start and end, relative to the staffline (see calculateFingerings()). */

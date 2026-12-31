@@ -516,6 +516,26 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
   }
 
   /**
+   * The sky line is measured up to 10 staff spaces over the staff (SkyBottomLineCalculator draws the measure 100 px down): an
+   * ornament with accidental marks on a high up stem reached over that, and its upper mark came under the staff above (Schubert,
+   * Arpeggione Sonata III m255, piano: the natural over the turn). Same as osmd-dart.
+   */
+  protected reserveOrnamentsOverSkylineRange(): void {
+    for (const musicSystem of this.musicSystems) {
+      for (const staffLine of musicSystem.StaffLines) {
+        for (const measure of staffLine.Measures as VexFlowMeasure[]) {
+          for (const ink of measure?.OrnamentInk ?? []) {
+            if (ink.top < -VexFlowMusicSheetCalculator.skylineRange) {
+              staffLine.SkyBottomLineCalculator.updateSkyLineInRange(ink.left, ink.right, ink.top);
+            }
+          }
+        }
+      }
+    }
+  }
+  private static readonly skylineRange: number = 10;
+
+  /**
    * Reserves the strokes of the tremolos between two notes in the sky and bottom lines of their staffline, with the geometry the
    * drawer draws them with (VexFlowMusicSheetDrawer.tremoloStrokesBetweenNotes()), from where the skyline calculation formatted
    * and drew the notes: the skyline calculation doesn't draw the strokes, so the texts placed by the lines went on them where they
@@ -1047,6 +1067,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
             const baseNote: GraphicalNote = gve.notes.reduce(
               (lowest: GraphicalNote, note: GraphicalNote) => note.staffLine < lowest.staffLine ? note : lowest);
             vfStaveNote.hiddenUnisonBaseHead = baseNote.sourceNote.sharesNoteheadWithVisibleUnisonNote();
+            vfStaveNote.osmdBesideShift = (gve.parentVoiceEntry.besideShift ?? 0) * unitInPixels; // VexFlowPatch: StaveNote.format()
           }
         }
       }

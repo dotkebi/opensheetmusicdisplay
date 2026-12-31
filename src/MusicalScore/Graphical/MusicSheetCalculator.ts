@@ -1108,10 +1108,13 @@ export abstract class MusicSheetCalculator {
             const x: number = i / samplingUnit;
             for (const label of labels) {
                 const box: BoundingBox = label.PositionAndShape;
-                // the range the number went into the sky line with (calculateMeasureNumberSkyline), one sample wider on each side
+                // the range the number went into the sky line with (calculateMeasureNumberSkyline(); with its margins where it was
+                //   raised over a mark, raiseMeasureNumbersOverRaisedMarks(): Saint-Saëns, Introduction and Rondo
+                //   Capriccioso m104, the trill's line went over the number of m105, which stands over the fermata there), one
+                //   sample wider on each side
                 const labelStart: number = box.RelativePosition.x - staffX;
-                const left: number = labelStart - 1 / samplingUnit;
-                const right: number = labelStart - box.BorderLeft + box.BorderRight + 1 / samplingUnit;
+                const left: number = labelStart + Math.min(0, box.BorderMarginLeft) - 1 / samplingUnit;
+                const right: number = labelStart + Math.max(box.BorderRight - box.BorderLeft, box.BorderMarginRight) + 1 / samplingUnit;
                 if (x < left || x > right) {
                     continue;
                 }
@@ -4279,6 +4282,7 @@ export abstract class MusicSheetCalculator {
         // Reserve space for multi-measure repeat counts before placing measure numbers.
         this.reserveSkylineForMeasureRepeats();
         this.calculateKeyboardHandBrackets();
+        this.reserveOrnamentsOverSkylineRange();
         this.reserveTremolosBetweenNotes();
 
         // calculate MeasureNumbers
@@ -4584,6 +4588,7 @@ export abstract class MusicSheetCalculator {
 
         await step(() => this.reserveSkylineForMeasureRepeats(), 0.87);
         await step(() => this.calculateKeyboardHandBrackets());
+        await step(() => this.reserveOrnamentsOverSkylineRange());
         await step(() => this.reserveTremolosBetweenNotes());
 
         if (this.rules.RenderMeasureNumbers) {
@@ -8276,6 +8281,10 @@ export abstract class MusicSheetCalculator {
                 if (!startNote.sourceNote.isVisible() || !endNote.sourceNote.isVisible()) {
                     continue;
                 }
+                if (tie.Notes[i].isCarryDot()) {
+                    startGse = endGse;
+                    continue;
+                }
                 const substitutedNote: boolean = startNote.sourceNote !== tie.Notes[i - 1] || endNote.sourceNote !== tie.Notes[i];
                 if (substitutedNote && startNote.sourceNote.NoteTies.some(otherTie =>
                     otherTie !== tie && otherTie.Type === tie.Type && endNote.sourceNote.NoteTies.includes(otherTie))) {
@@ -8950,6 +8959,12 @@ export abstract class MusicSheetCalculator {
      *  doesn't draw (VexFlowMusicSheetDrawer.drawTremolosBetweenNotes() draws them), before anything is placed by them.
      *  Implemented by VexFlowMusicSheetCalculator. */
     protected reserveTremolosBetweenNotes(): void {
+        // implemented by VexFlowMusicSheetCalculator
+    }
+
+    /** Puts the ornaments that reach over the range the sky line is measured in (10 staff spaces over the staff) into it.
+     *  Implemented by VexFlowMusicSheetCalculator. */
+    protected reserveOrnamentsOverSkylineRange(): void {
         // implemented by VexFlowMusicSheetCalculator
     }
 
