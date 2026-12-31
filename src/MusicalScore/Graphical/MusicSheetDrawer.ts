@@ -576,6 +576,7 @@ export abstract class MusicSheetDrawer {
         }
 
         if (!this.leadSheet) {
+            this.raiseMeasureNumbersOverDrawnCurves(musicSystem);
             for (const measureNumberLabel of musicSystem.MeasureNumberLabels) {
                 measureNumberLabel.SVGNode = this.drawLabel(measureNumberLabel, <number>GraphicalLayers.Notes);
             }
@@ -589,6 +590,11 @@ export abstract class MusicSheetDrawer {
         if (this.drawingParameters.drawComments) {
             this.drawComment(musicSystem);
         }
+    }
+
+    /** Moves the measure numbers off the slurs between two staves as drawn (see VexFlowMusicSheetDrawer). */
+    protected raiseMeasureNumbersOverDrawnCurves(musicSystem: MusicSystem): void {
+        // empty
     }
 
     protected activateSystemRendering(systemId: number, absBoundingRect: RectangleF2D,
