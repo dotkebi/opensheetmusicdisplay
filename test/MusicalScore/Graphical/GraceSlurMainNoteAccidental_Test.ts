@@ -21,9 +21,9 @@ import Vex from "vexflow";
  *   the top head, it ran over the head's corner: it ends on the head (GraceNoteGroup.arcRunsIntoHead).
  * - Kern, They Didn't Believe Me m37, left hand (12-31): the stem-up grace F2 slurred above to A3♮. The arc from the end
  *   of the grace note's stem came up through the natural and would have needed more than MAX_ACCIDENTAL_LIFT. It starts
- *   level with its end, over the grace note, and ends on the notehead, as printed; past a tall accidental (a flat), it
- *   starts beyond the accidental's end. Over a larger leap than MAX_LEVEL_START it is printed from the stem and keeps its
- *   shape (Wieniawski, Violin Concerto No. 2 III m342-343).
+ *   at the main note's height, over the grace note, and ends higher, above the notehead, as printed; so does one over a
+ *   flat (Mozart, Violin Concerto No. 1 I m75), whose stem alone reaches up to the arc. Over a larger leap than
+ *   MAX_LEVEL_START it is printed from the stem and keeps its shape (Wieniawski, Violin Concerto No. 2 III m342-343).
  */
 describe("Grace note arc over the main note's accidental", () => {
     const score: (clef: string, notes: string) => string = (clef: string, notes: string): string =>
@@ -126,8 +126,8 @@ ${slur ? "<notations><slur number=\"1\" placement=\"above\" type=\"stop\"/></not
     }
 
     /** The smallest distance (staff spaces) from the drawn accidental's box end on the arc's side to the drawn arc's
-     *  outline, over the accidental's columns; negative when the arc runs through the box. */
-    function gap(main: any, direction: number): number {
+     *  outline, over the accidental's columns, or its left `part` of them; negative when the arc runs through the box. */
+    function gap(main: any, direction: number, part: number = 1): number {
         const noteGroup: SVGGElement = document.getElementById("vf-" + main.getAttribute("id")) as any;
         const modifiers: Element = Array.from(noteGroup.querySelectorAll("g.vf-modifiers"))[0];
         // the modifiers' own paths (the grace notes, their beams and the arc have their groups): the accidental is the
@@ -144,7 +144,7 @@ ${slur ? "<notations><slur number=\"1\" placement=\"above\" type=\"stop\"/></not
         let closest: number = Infinity;
         for (let i: number = 0; i <= 2000; i++) {
             const point: DOMPoint = arc.getPointAtLength(length * i / 2000);
-            if (point.x < box.x || point.x > box.x + box.width) {
+            if (point.x < box.x || point.x > box.x + box.width * part) {
                 continue;
             }
             closest = Math.min(closest, direction * (point.y - end));
@@ -220,43 +220,45 @@ ${slur ? "<notations><slur number=\"1\" placement=\"above\" type=\"stop\"/></not
         });
     }
 
-    /** The y (px) where the arc starts, over the grace note. */
-    function arcStartY(main: any): number {
+    /** The y (px) of the arc's ends: over the grace note, and at the main note. */
+    function arcEndYs(main: any): [number, number] {
         const arc: SVGPathElement = document.getElementById("vf-" + main.getAttribute("id") + "-tie").querySelector("path");
         const length: number = arc.getTotalLength();
         let start: DOMPoint = arc.getPointAtLength(0);
+        let end: DOMPoint = start;
         for (let i: number = 1; i <= 2000; i++) {
             const point: DOMPoint = arc.getPointAtLength(length * i / 2000);
             if (point.x < start.x) {
                 start = point;
             }
+            if (point.x > end.x) {
+                end = point;
+            }
         }
-        return start.y;
+        return [start.y, end.y];
     }
 
-    for (const [name, xml, level] of [
-        ["Kern m37: F2 to A3♮", tenthUp, true],
-        ["Mozart K. 207 I m75: A♭4 to A♭5", octaveUpToFlat, false],
-    ] as [string, string, boolean][]) {
-        it(`${name} — the arc starts over the grace note, clear of the accidental`, async () => {
+    for (const [name, xml, columns] of [
+        ["Kern m37: F2 to A3♮", tenthUp, 1],
+        ["Mozart K. 207 I m75: A♭4 to A♭5", octaveUpToFlat, (Vex.Flow as any).GraceNoteGroup.FLAT_STEM_WIDTH],
+    ] as [string, string, number][]) {
+        it(`${name} — the arc runs from the main note's height over the accidental to above the notehead`, async () => {
             const { main, group } = await render(xml);
             expect(group.slur.direction).to.equal(-1);
             expect(group.arcEndPulled).to.equal(true);
-            expect(gap(main, -1)).to.be.greaterThan((Vex.Flow as any).GraceNoteGroup.ACCIDENTAL_CLEARANCE - 0.05);
-            // level with its end, over the main note's head, or (a flat) beyond the accidental's upper end
-            const above: number = main.getYs()[0] - arcStartY(main);
-            if (level) {
-                expect(above).to.be.within(4, 12);
-            } else {
-                expect(above).to.be.greaterThan(15);
-            }
+            expect(gap(main, -1, columns)).to.be.greaterThan((Vex.Flow as any).GraceNoteGroup.ACCIDENTAL_CLEARANCE - 0.05);
+            const [start, end] = arcEndYs(main);
+            const head: number = main.getYs()[0];
+            expect(head - start).to.be.within(-1, 8.5);
+            expect(head - end).to.be.closeTo(10 * (Vex.Flow as any).GraceNoteGroup.LEVEL_END_HEIGHT, 1);
+            expect(end).to.be.lessThan(start);
         });
     }
 
     it("two octaves up — the arc starts at the end of the stem", async () => {
         const { main, group } = await render(twoOctavesUp);
         const stemEnd: number = group.getGraceNotes()[0].getStemExtents().topY;
-        expect(Math.abs(arcStartY(main) - stemEnd)).to.be.lessThan(8);
+        expect(Math.abs(arcEndYs(main)[0] - stemEnd)).to.be.lessThan(8);
     });
 
     for (const [name, xml] of [
