@@ -3352,7 +3352,8 @@ export class GraphicalSlur extends GraphicalCurve {
 
     /** Whether a piece above continued from the system before ends beside its notehead, under the rest of another voice over it: the
      *  upper voice rests, and the slur is the lower one's (Kern, Make Believe, piano m55: it ended in the 8th rest over the half
-     *  note). As a slur in the line. Same as osmd-dart. */
+     *  note). As a slur in the line. Not under the rest of a voice of cue notes: that slur goes over the rest
+     *  (Beethoven, Romance Op.50, m27). Same as osmd-dart. */
     private static pieceEndsUnderRest(end: GraphicalVoiceEntry): boolean {
         if (end.parentVoiceEntry.StemDirection === StemDirectionType.Up) {
             return false;
@@ -3361,6 +3362,7 @@ export class GraphicalSlur extends GraphicalCurve {
             other !== end && !other.parentVoiceEntry.IsGrace && other.notes.some(note => note.sourceNote.PrintObject));
         const top: number = end.PositionAndShape.RelativePosition.y + end.PositionAndShape.BorderTop;
         return others.length > 0 && others.every(other => other.notes[0].sourceNote.isRest() &&
+            !other.notes[0].sourceNote.IsCueNote &&
             GraphicalSlur.restInk(other)?.bottom <= top);
     }
 

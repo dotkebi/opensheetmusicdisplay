@@ -98,6 +98,20 @@ describe("Slurs and rests of a voice of cue notes", () => {
         expect(slur.bezierEndPt.y).to.be.lessThan(-1.2);
     });
 
+    it("m27 at the start of a system: the slur ends over the cue rest there, too", async () => {
+        const div: HTMLElement = TestUtils.getDivElement(document);
+        div.style.width = "860px";
+        const osmd: OpenSheetMusicDisplay = new OpenSheetMusicDisplay(div, { autoResize: false, backend: "svg" });
+        await osmd.load(TestUtils.getScore("test_cue_voice_slurs_and_rests.musicxml"));
+        osmd.Sheet.SourceMeasures[3].printNewSystemXml = true;
+        osmd.EngravingRules.NewSystemAtXMLNewSystemAttribute = true;
+        osmd.render();
+        const line: any = osmd.GraphicSheet.MeasureList[3][0].ParentStaffLine;
+        expect(line.Measures[0].MeasureNumber).to.equal(4);
+        const slur: GraphicalSlur = line.GraphicalSlurs.find((s: GraphicalSlur) => s.slur.StartNote.SourceMeasure.MeasureNumber === 3);
+        expect(slur.bezierEndPt.y).to.be.lessThan(-1.2);
+    });
+
     it("m44: the outer slur goes over the trill of the inner one", () => {
         const trill: Ink = trills.get(5)[0];
         let over: number = 0;
