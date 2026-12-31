@@ -32,6 +32,7 @@ import { GraphicalLyricEntry } from "../GraphicalLyricEntry";
 import { VexFlowStaffLine } from "./VexFlowStaffLine";
 import { StaffLine } from "../StaffLine";
 import { GraphicalSlur } from "../GraphicalSlur";
+import { MusicSheetCalculator } from "../MusicSheetCalculator";
 import { GraphicalNote } from "../GraphicalNote";
 import { GraphicalMeasure } from "../GraphicalMeasure";
 import { SourceMeasure } from "../../VoiceData/SourceMeasure";
@@ -310,6 +311,35 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
         return `osmd-staffline${staffLine.ParentMusicSystem.Id}-${staffLine.ParentStaff.idInMusicSheet}`;
     }
 
+    /** Moves the slur off the drawn beams with notes on two staves (GraphicalSlur.clearDrawnBeams()), those of its start or end note
+     *  with all their stems to its side. */
+    private clearDrawnBeams(staffLine: VexFlowStaffLine, slur: GraphicalSlur, absolutePos: PointF2D): void {
+        if (slur.placement !== PlacementEnum.Above && slur.placement !== PlacementEnum.Below || !slur.bezierStartPt || !slur.bezierEndPt) {
+            return;
+        }
+        const direction: number = slur.placement === PlacementEnum.Above ? VF.Stem.UP : VF.Stem.DOWN;
+        const beams: { left: number, leftY: number, right: number, rightY: number }[] = [];
+        for (const measure of staffLine.Measures as VexFlowMeasure[]) {
+            for (const beam of measure.crossStaffBeams ?? []) {
+                const notes: VF.StemmableNote[] = (beam as any).notes;
+                if (beam.isMixed || notes[0].getStemDirection() !== direction ||
+                    !beam.sourceBeam.Notes.some(note => note === slur.slur.StartNote || note === slur.slur.EndNote)) {
+                    continue;
+                }
+                const last: VF.StemmableNote = notes[notes.length - 1];
+                beams.push({
+                    left: notes[0].getStemX() / unitInPixels - absolutePos.x,
+                    leftY: notes[0].getStemExtents().topY / unitInPixels - absolutePos.y,
+                    right: last.getStemX() / unitInPixels - absolutePos.x,
+                    rightY: last.getStemExtents().topY / unitInPixels - absolutePos.y,
+                });
+            }
+        }
+        if (beams.length > 0) {
+            slur.clearDrawnBeams(beams);
+        }
+    }
+
     private drawSlurs(vfstaffLine: VexFlowStaffLine, absolutePos: PointF2D): void {
         for (const graphicalSlur of vfstaffLine.GraphicalSlurs) {
             // lazy horizontal: gate by the slur's actual note x-positions (forward-stable), not its bezier
@@ -321,6 +351,7 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
             if (graphicalSlur.slur.isCrossed() && !graphicalSlur.isCrossStaffPiece || graphicalSlur.crossStaffCurve) {
                 continue; // one curve between two staves is drawn with its measures (drawCrossStaffCurves())
             }
+            this.clearDrawnBeams(vfstaffLine, graphicalSlur, absolutePos);
             this.drawSlur(graphicalSlur, absolutePos);
         }
     }
@@ -572,6 +603,66 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
         return drawable;
     }
 
+    /** How far (in units) over a measure number the sky line's ink can be that is the slur between the staves as laid out, see
+     *  raiseMeasureNumbersOverDrawnCurves(). */
+    private static readonly inkOverNumber: number = 2;
+
+    /** The layout raised the measure numbers over the slurs between the staves as calculated with the staves' preliminary distance
+     *  (VexFlowMusicSheetCalculator.raiseMeasureNumbersOverCrossStaffCurves()): one the slur as drawn runs through goes over it,
+     *  where nothing stands over the number (Sitt, Op. 39 No. 6, piano m148, the slur from the left hand's D3 over the right hand).
+     *  As in osmd-dart. */
+    protected raiseMeasureNumbersOverDrawnCurves(musicSystem: MusicSystem): void {
+        const staffLine: StaffLine = musicSystem.StaffLines.find(line => !line.hiddenInSystem);
+        if (!staffLine || !this.rules.RenderSlursAcrossStaves || this.rules.SlurGoesOverMeasureNumbers) {
+            return;
+        }
+        const origin: PointF2D = staffLine.PositionAndShape.AbsolutePosition;
+        const clearance: number = MusicSheetCalculator.measureNumberClearance;
+        const curves: Set<CrossStaffCurve> = new Set<CrossStaffCurve>();
+        for (const measure of staffLine.Measures) {
+            for (const curve of (measure as VexFlowMeasure).crossStaffCurves ?? []) {
+                if (!curve.isTie) {
+                    curves.add(curve);
+                }
+            }
+        }
+        for (const curve of curves) {
+            if (!this.calculateCrossStaffCurve(curve, undefined)) {
+                continue;
+            }
+            const samples: PointF2D[] = curve.sample(48);
+            for (const label of musicSystem.MeasureNumberLabels) {
+                const box: BoundingBox = label.PositionAndShape;
+                const position: PointF2D = box.AbsolutePosition;
+                const ys: number[] = samples.filter(p => p.x >= position.x + box.BorderLeft - clearance &&
+                    p.x <= position.x + box.BorderRight + clearance).map(p => p.y);
+                if (ys.length === 0) {
+                    continue;
+                }
+                const limit: number = Math.min(...ys) - GraphicalSlur.thickness - clearance;
+                const move: number = position.y + box.BorderMarginBottom - limit;
+                const top: number = position.y + box.BorderMarginTop;
+                if (move <= 0.01 || top >= Math.max(...ys) + clearance) {
+                    continue;
+                }
+                const sky: number = staffLine.SkyBottomLineCalculator.getSkyLineMinInRange(
+                    position.x + box.BorderLeft - origin.x, position.x + box.BorderRight - origin.x);
+                // (the curve as laid out can be the sky line's ink over the number: a text stands higher over it, or is in the way
+                //   of the raised number)
+                if (origin.y + sky < top - VexFlowMusicSheetDrawer.inkOverNumber || staffLine.AbstractExpressions.some(expression => {
+                    const other: BoundingBox = expression.PositionAndShape;
+                    const at: PointF2D = other.AbsolutePosition;
+                    return at.x + other.BorderRight > position.x + box.BorderLeft && at.x + other.BorderLeft < position.x + box.BorderRight &&
+                        at.y + other.BorderBottom > top - move && at.y + other.BorderTop < limit;
+                })) {
+                    continue;
+                }
+                box.AbsolutePosition = new PointF2D(position.x, position.y - move);
+                box.RelativePosition = new PointF2D(box.RelativePosition.x, box.RelativePosition.y - move);
+            }
+        }
+    }
+
     /** The cross-staff beams' and curves' ink of the system as this drawing draws it (the curves not drawn yet are
      *  calculated now, the beams post-formatted at the staves' final positions), for its text expressions
      *  (CrossStaffExpressionClearance). Undefined when the system has none. Same as osmd-dart. */
@@ -595,10 +686,8 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
         }
         const tremolos: { ink: PointF2D[][], stems: number[] } = VexFlowMusicSheetDrawer.crossStaffTremoloInk(measures, this.rules);
         const chordStems: { ink: PointF2D[][], stems: number[] } = VexFlowMusicSheetDrawer.crossStaffChordStemInk(measures, this.rules);
-        tremolos.ink.push(...chordStems.ink);
-        tremolos.stems.push(...chordStems.stems);
         let clearance: CrossStaffExpressionClearance | undefined;
-        if (curves.size > 0 || beams.size > 0 || tremolos.ink.length > 0) {
+        if (curves.size > 0 || beams.size > 0 || tremolos.ink.length > 0 || chordStems.ink.length > 0) {
             try {
                 const drawable: CrossStaffCurve[] = [];
                 for (const curve of curves) {
@@ -612,7 +701,7 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
                     }
                 }
                 clearance = CrossStaffExpressionClearance.build(drawable, beams, system.StaffLines, this.rules.SamplingUnit, unitInPixels,
-                                                                VexFlowMusicSheetDrawer.barlinesBetweenStavesOf(system), tremolos);
+                                                                VexFlowMusicSheetDrawer.barlinesBetweenStavesOf(system), tremolos, chordStems);
                 if (clearance.isEmpty) {
                     clearance = undefined;
                 }

@@ -24,6 +24,7 @@ import { GraphicalLabel } from "./GraphicalLabel";
 import { MusicSystem } from "./MusicSystem";
 import { unitInPixels } from "./VexFlow/VexFlowMusicSheetDrawer";
 import { Note } from "../VoiceData/Note";
+import { NoteHeadShape } from "../VoiceData/Notehead";
 import { Pitch } from "../../Common/DataObjects/Pitch";
 import { Tie } from "../VoiceData/Tie";
 import { Staff } from "../VoiceData/Staff";
@@ -345,6 +346,11 @@ export class GraphicalSlur extends GraphicalCurve {
                 }
             }
         }
+        const besideHead: PointF2D = headToHead || between ? undefined :
+            this.startBesideOtherHead(slurStartNote, startX, startY, endX, rules.SlurNoteHeadYOffset);
+        if (besideHead) {
+            [startX, startY] = [besideHead.x, besideHead.y];
+        }
         const inner: GraphicalSlur = headToHead || between ? undefined : this.innerSlurOfOtherVoice(slurStartNote, staffLine);
         if (inner) {
             const outward: number = this.placement === PlacementEnum.Above ? -1 : 1;
@@ -605,6 +611,8 @@ export class GraphicalSlur extends GraphicalCurve {
             }
             this.betweenOtherVoiceHeads(slurStartNote, slurEndNote, headToHead);
             this.clearAccidentalsBetween(slurStartNote, headToHead);
+            this.clearOwnHeads(slurStartNote, slurEndNote, headToHead);
+            this.moveEndsOffMiddleFingerings(headToHead);
             if (rules.SlurPlacesArticulationsOutside) {
                 this.placeArticulationsOutside(staffLine);
             }
@@ -865,6 +873,8 @@ export class GraphicalSlur extends GraphicalCurve {
             }
             this.betweenOtherVoiceHeads(slurStartNote, slurEndNote, headToHead || between !== undefined);
             this.clearAccidentalsBetween(slurStartNote, headToHead || between !== undefined);
+            this.clearOwnHeads(slurStartNote, slurEndNote, headToHead || between !== undefined);
+            this.moveEndsOffMiddleFingerings(headToHead || between !== undefined);
             if (rules.SlurPlacesArticulationsOutside) {
                 this.placeArticulationsOutside(staffLine);
             }
@@ -990,6 +1000,9 @@ export class GraphicalSlur extends GraphicalCurve {
     private static readonly sharedNoteGap: number = 0.25;
     /** Two slurs meeting at a note with less of a bend than this (degrees) look like one. */
     private static readonly sharedNoteMinBend: number = 45;
+    /** As sharedNoteMinBend at the end of the note's stem, where they meet in a V standing on it (Brahms, Cello Sonata No. 1 I, cello
+     *  m70: D#3-F#2 and F#2-E2 over the F#2's stem, 55 degrees; the print parts them). */
+    private static readonly sharedStemMinBend: number = 65;
 
     /**
      * Moves the end of a slur and the start of the next one on the same side at the same note apart where the one goes on into
@@ -1009,7 +1022,9 @@ export class GraphicalSlur extends GraphicalCurve {
                 const outward: number = ending.placement === PlacementEnum.Above ? 1 : -1;
                 const bend: number = (angle(ending.bezierEndControlPt, ending.bezierEndPt) -
                     angle(starting.bezierStartPt, starting.bezierStartControlPt)) * outward * 180 / Math.PI;
-                if (bend >= GraphicalSlur.sharedNoteMinBend) {
+                const atStem: boolean = ending.slur.EndNote.ParentVoiceEntry?.StemDirection ===
+                    (ending.placement === PlacementEnum.Above ? StemDirectionType.Up : StemDirectionType.Down);
+                if (bend >= (atStem ? GraphicalSlur.sharedStemMinBend : GraphicalSlur.sharedNoteMinBend)) {
                     continue;
                 }
                 const gap: (slur: GraphicalSlur) => number = slur =>
@@ -1052,28 +1067,96 @@ export class GraphicalSlur extends GraphicalCurve {
     }
 
     /** How far both control points move for the curve to clear ink from left to right: the most overlap (how far the
-     *  curve point at y reaches into the ink and its clearance) over 3·t·(1−t); 0 when the curve clears it. */
+     *  curve point at y reaches into the ink and its clearance) over 3·t·(1−t); 0 when the curve clears it. Ink narrower than the
+     *  samples of a wide slur stand apart, a stem, is taken at the curve's point between two of them. As osmd-dart. */
     private liftToClear(left: number, right: number, overlap: (y: number) => number): number {
         let lift: number = 0;
+        let inside: boolean = false;
         for (let i: number = 1; i < 64; i++) {
             const t: number = i / 64;
             const point: PointF2D = this.calculateCurvePointAtIndex(t);
             if (point.x < left || point.x > right) {
                 continue;
             }
+            inside = true;
             const over: number = overlap(point.y);
             if (over <= 0) {
                 continue;
             }
             lift = Math.max(lift, over / (3 * t * (1 - t)));
         }
+        const middle: number = (left + right) / 2;
+        for (let i: number = 1; i < 63 && !inside; i++) {
+            const a: PointF2D = this.calculateCurvePointAtIndex(i / 64);
+            const b: PointF2D = this.calculateCurvePointAtIndex((i + 1) / 64);
+            if (a.x < middle && b.x >= middle) {
+                const part: number = (middle - a.x) / (b.x - a.x);
+                const t: number = (i + part) / 64;
+                return Math.max(0, overlap(a.y + part * (b.y - a.y))) / (3 * t * (1 - t));
+            }
+        }
         return lift;
+    }
+
+    /** How far (in units) from the end of its stem a slur's end stays when it is moved off a beam (clearDrawnBeams()), how far the
+     *  curve, and how far it moves at most. */
+    private static readonly beamEndClearance: number = 0.5;
+    private static readonly beamCurveClearance: number = 0.3;
+    private static readonly beamMaxMove: number = 6;
+
+    /** Moves the slur off the beams with notes on two staves and their stems to the slur's side, as drawn: their outer edges from the
+     *  first note to the last (staff line coordinates). The layout knows such a beam only by its notes' own stem lengths
+     *  (CrossStaffBeam.reservedStemLength()), the slur ended inside it or ran through it (Dvořák, Romantic Pieces No. 4, piano m7,
+     *  m30, m32: the slur over the right hand down to the left hand's D3). Same as osmd-dart. */
+    public clearDrawnBeams(beams: { left: number, leftY: number, right: number, rightY: number }[]): void {
+        const outward: number = this.placement === PlacementEnum.Above ? -1 : 1;
+        for (const beam of beams) {
+            if (beam.right - beam.left < 0.1) {
+                continue;
+            }
+            const edge: (x: number) => number = x =>
+                (beam.leftY + (beam.rightY - beam.leftY) * (x - beam.left) / (beam.right - beam.left)) * outward;
+            // (how far the slur's end at the point moves out; its control point stays: the curve is not to rise into the staff above)
+            const endMove: (point: PointF2D) => number = point => {
+                if (point.x < beam.left - 1 || point.x > beam.right + 1) {
+                    return 0;
+                }
+                const move: number = edge(Math.min(beam.right, Math.max(beam.left, point.x))) + GraphicalSlur.beamEndClearance -
+                    point.y * outward;
+                return move > 0.1 && move <= GraphicalSlur.beamMaxMove ? move * outward : 0;
+            };
+            this.bezierStartPt = new PointF2D(this.bezierStartPt.x, this.bezierStartPt.y + endMove(this.bezierStartPt));
+            this.bezierEndPt = new PointF2D(this.bezierEndPt.x, this.bezierEndPt.y + endMove(this.bezierEndPt));
+            let startLift: number = 0;
+            let endLift: number = 0;
+            for (let i: number = 4; i <= 60; i++) {
+                const t: number = i / 64;
+                const point: PointF2D = this.calculateCurvePointAtIndex(t);
+                if (point.x < beam.left || point.x > beam.right) {
+                    continue;
+                }
+                const need: number = edge(point.x) + GraphicalSlur.beamCurveClearance - point.y * outward;
+                if (t < 0.5) { // (by the control point nearer the place)
+                    startLift = Math.max(startLift, need / (3 * t * (1 - t) * (1 - t)));
+                } else {
+                    endLift = Math.max(endLift, need / (3 * t * t * (1 - t)));
+                }
+            }
+            if (startLift > 0.1 && startLift <= GraphicalSlur.beamMaxMove) {
+                this.bezierStartControlPt = new PointF2D(this.bezierStartControlPt.x, this.bezierStartControlPt.y + startLift * outward);
+            }
+            if (endLift > 0.1 && endLift <= GraphicalSlur.beamMaxMove) {
+                this.bezierEndControlPt = new PointF2D(this.bezierEndControlPt.x, this.bezierEndControlPt.y + endLift * outward);
+            }
+        }
     }
 
     /** How far (in units) liftOverGraceGroups() moves the control points at most, and of the slur's width. (With 5, a slur over F4 to E4
      *  went through the grace G4 F4 between, close before its end: Mendelssohn, Lied ohne Worte Op.109, cello m31 on the web.) */
     private static readonly graceGroupMaxLift: number = 6;
     private static readonly graceGroupMaxLiftOfWidth: number = 0.8;
+    /** How far (in units) outside the grace notes before its end note a piece continued from the system before starts at least. */
+    private static readonly gracePieceStart: number = 1.5;
 
     /**
      * How far both control points move outward for the curve to clear the grace notes before the slur's end note, with their
@@ -1088,12 +1171,12 @@ export class GraphicalSlur extends GraphicalCurve {
             const entry: GraphicalStaffEntry = note.parentVoiceEntry.parentStaffEntry;
             return entry.parentMeasure.PositionAndShape.RelativePosition.x + entry.PositionAndShape.RelativePosition.x;
         };
-        if (startNote && endNote && !endNote.sourceNote.ParentVoiceEntry?.IsGrace) {
+        if (endNote && !endNote.sourceNote.ParentVoiceEntry?.IsGrace) {
             const end: GraphicalStaffEntry = endNote.parentVoiceEntry.parentStaffEntry;
             const xs: number[] = end.graphicalVoiceEntries.filter(gve => gve.parentVoiceEntry.IsGrace && !gve.parentVoiceEntry.GraceAfterMainNote &&
                 gve.parentVoiceEntry.ParentVoice === endNote.sourceNote.ParentVoiceEntry.ParentVoice)
                 .map(gve => entryX(endNote) + gve.PositionAndShape.RelativePosition.x);
-            if (xs.length > 1 && startNote.parentVoiceEntry.parentStaffEntry !== end) {
+            if (xs.length > 1 && startNote?.parentVoiceEntry.parentStaffEntry !== end) {
                 ranges.push([Math.min(...xs), Math.max(...xs) + 0.5]);
             }
         }
@@ -1109,6 +1192,18 @@ export class GraphicalSlur extends GraphicalCurve {
         const line: number[] = above ? staffLine.SkyLine : staffLine.BottomLine;
         const staffEdge: number = above ? 0 : staffLine.StaffHeight;
         const samplingUnit: number = staffLine.SkyBottomLineCalculator.SamplingUnit;
+        // A piece continued from the system before starts at the height of the grace notes' beam, right before them, and came down
+        //   through the beam: it starts farther out, and goes over them from there (Brahms, Cello Sonata No. 1 I, cello m123 at the
+        //   start of a system: F4 to F2 over the grace B-flat 3 D3).
+        if (!startNote) {
+            const edge: number = Math.max(...line.slice(Math.max(0, Math.floor(ranges[0][0] * samplingUnit)),
+                                                        Math.ceil(ranges[0][1] * samplingUnit)).map(y => y * outward));
+            const move: number = edge + GraphicalSlur.gracePieceStart - this.bezierStartPt.y * outward;
+            if (edge > staffEdge && move > 0 && move <= GraphicalSlur.graceGroupMaxLift) {
+                this.bezierStartPt = new PointF2D(this.bezierStartPt.x, this.bezierStartPt.y + move * outward);
+                this.bezierStartControlPt = new PointF2D(this.bezierStartControlPt.x, this.bezierStartControlPt.y + move * outward);
+            }
+        }
         let lift: number = 0;
         for (let i: number = 8; i <= 56; i++) { // (not near the ends, which hardly move: there the two may meet)
             const t: number = i / 64;
@@ -1128,17 +1223,24 @@ export class GraphicalSlur extends GraphicalCurve {
     /** graceStemRange of a slashed one: the slash's end stands out beyond the flag (Lalo, Cello Concerto I m67, III m140 and m148 in
      *  the app: the slur's end ran through it). */
     private static readonly graceSlashRange: number = 2;
+    /** The width (in units) of the last of several grace notes with its stem, at the end of their beam. */
+    private static readonly graceBeamRange: number = 1;
     /** How far (in units) moveEndOverGraceNote() moves the slur's end at most. */
     private static readonly graceNoteMaxEndMove: number = 3;
     /** A slur narrower than this (in units) has its control points moved first, by up to graceNoteShortSlurArch. */
     private static readonly graceNoteShortSlur: number = 8;
     private static readonly graceNoteShortSlurArch: number = 3;
+    /** Over several grace notes the slur arches higher as well, by up to graceBeamMaxArch, where its end would move farther than this. */
+    private static readonly graceBeamEndMove: number = 2.25;
+    private static readonly graceBeamMaxArch: number = 3;
 
     /**
      * Moves the slur's end (and the control point before it) outward for the curve to clear the single grace note before its end
      * note, with the stem on the slur's side: the slur ran through the stem and flag (Sullivan, Take a Pair of Sparkling Eyes,
      * voice m30: slurs above to D♭5 with the slashed E♭5 before it; the print has them over it). So close to the end the control
-     * points alone hardly move the curve. Not if it would take more than graceNoteMaxEndMove. As osmd-dart.
+     * points alone hardly move the curve. Nor do they over the end of the beam of several grace notes, where liftOverGraceGroups()
+     * left it on the beam (Schubert, Arpeggione Sonata II m7, m23: F#5 to B4 over three grace notes; Saint-Saëns, Introduction et
+     * Rondo capriccioso, piano m73). Not if it would take more than graceNoteMaxEndMove. As osmd-dart.
      */
     private moveEndOverGraceNote(staffLine: StaffLine, startNote: GraphicalNote, endNote: GraphicalNote): void {
         const end: GraphicalStaffEntry = endNote?.parentVoiceEntry.parentStaffEntry;
@@ -1148,36 +1250,51 @@ export class GraphicalSlur extends GraphicalCurve {
         const above: boolean = this.placement === PlacementEnum.Above;
         const graces: GraphicalVoiceEntry[] = end.graphicalVoiceEntries.filter(gve => gve.parentVoiceEntry.IsGrace &&
             !gve.parentVoiceEntry.GraceAfterMainNote && gve.parentVoiceEntry.ParentVoice === endNote.sourceNote.ParentVoiceEntry.ParentVoice);
-        if (graces.length !== 1 || graces[0].notes.length === 0 ||
-            graces[0].parentVoiceEntry.StemDirection !== (above ? StemDirectionType.Up : StemDirectionType.Down)) {
+        if (graces.length === 0 || graces.some(grace => grace.notes.length === 0 ||
+                grace.parentVoiceEntry.StemDirection !== (above ? StemDirectionType.Up : StemDirectionType.Down)) ||
+            graces.length > 1 && GraphicalSlur.graceArcOnSide(endNote, startNote, this.placement)) {
             return;
         }
-        const left: number = end.parentMeasure.PositionAndShape.RelativePosition.x + end.PositionAndShape.RelativePosition.x +
-            GraphicalSlur.graceNoteXOffset(graces[0].notes[0]) - 0.5; // (its head's centre)
+        const xs: number[] = graces.map(grace => end.parentMeasure.PositionAndShape.RelativePosition.x +
+            end.PositionAndShape.RelativePosition.x + GraphicalSlur.graceNoteXOffset(grace.notes[0]) - 0.5); // (its head's centre)
+        const left: number = Math.min(...xs);
         const outward: number = above ? -1 : 1;
         const line: number[] = above ? staffLine.SkyLine : staffLine.BottomLine;
         const staffEdge: number = above ? 0 : staffLine.StaffHeight;
         const samplingUnit: number = staffLine.SkyBottomLineCalculator.SamplingUnit;
-        const range: number = graces[0].parentVoiceEntry.GraceNoteSlash ? GraphicalSlur.graceSlashRange : GraphicalSlur.graceStemRange;
-        const needed: (gain: (t: number) => number, toIndex?: number) => number = (gain, toIndex = 127) => {
+        const range: number = graces.length > 1 ? GraphicalSlur.graceBeamRange :
+            graces[0].parentVoiceEntry.GraceNoteSlash ? GraphicalSlur.graceSlashRange : GraphicalSlur.graceStemRange;
+        const right: number = Math.min(Math.max(...xs) + range, this.bezierEndPt.x - 0.2);
+        const archGain: (t: number) => number = t => 3 * t * (1 - t);
+        const endGain: (t: number) => number = t => t * t * (3 - 2 * t);
+        const needed: (gain: (t: number) => number, toIndex?: number, arch?: number) => number = (gain, toIndex = 127, higher = 0) => {
             let need: number = 0;
             for (let i: number = 32; i <= toIndex; i++) {
                 const t: number = i / 128;
                 const point: PointF2D = this.calculateCurvePointAtIndex(t);
                 const value: number = line[Math.floor(point.x * samplingUnit)] * outward;
-                if (value > staffEdge && point.x >= left && point.x <= Math.min(left + range, this.bezierEndPt.x - 0.2)) {
-                    need = Math.max(need, (value + GraphicalSlur.ornamentClearance - point.y * outward) / gain(t));
+                if (value > staffEdge && point.x >= left && point.x <= right) {
+                    need = Math.max(need, (value + GraphicalSlur.ornamentClearance - point.y * outward - higher * archGain(t)) / gain(t));
                 }
             }
             return need;
         };
-        // a short slur arches higher first: with its end alone moved it rose like a line from its start
-        if (this.bezierEndPt.x - this.bezierStartPt.x < GraphicalSlur.graceNoteShortSlur) {
-            const arch: number = Math.min(needed(t => 3 * t * (1 - t), 112), GraphicalSlur.graceNoteShortSlurArch) * outward;
-            this.bezierStartControlPt = new PointF2D(this.bezierStartControlPt.x, this.bezierStartControlPt.y + arch);
-            this.bezierEndControlPt = new PointF2D(this.bezierEndControlPt.x, this.bezierEndControlPt.y + arch);
+        // a short slur arches higher first: with its end alone moved it rose like a line from its start (over several,
+        //   liftOverGraceGroups() arches it)
+        const width: number = this.bezierEndPt.x - this.bezierStartPt.x;
+        let arch: number = 0;
+        if (graces.length === 1 && width < GraphicalSlur.graceNoteShortSlur) {
+            arch = Math.min(needed(archGain, 112), GraphicalSlur.graceNoteShortSlurArch);
+        } else if (graces.length > 1 && needed(endGain) > GraphicalSlur.graceBeamEndMove) {
+            // a flat one over their whole beam, which took more than liftOverGraceGroups() moves it (the same measures in the full score)
+            const most: number = Math.min(GraphicalSlur.graceBeamMaxArch, 0.35 * width);
+            const arches: number[] = [0, 0.5, 1, 1.5, 2, 2.5, 3].filter(higher => higher <= most);
+            const enough: (endMove: number) => number = endMove => arches.find(higher => needed(endGain, 127, higher) <= endMove);
+            arch = enough(GraphicalSlur.graceBeamEndMove) ?? enough(GraphicalSlur.graceNoteMaxEndMove) ?? 0;
         }
-        const move: number = needed(t => t * t * (3 - 2 * t));
+        this.bezierStartControlPt = new PointF2D(this.bezierStartControlPt.x, this.bezierStartControlPt.y + arch * outward);
+        this.bezierEndControlPt = new PointF2D(this.bezierEndControlPt.x, this.bezierEndControlPt.y + arch * outward);
+        const move: number = needed(endGain);
         if (move > 0 && move <= GraphicalSlur.graceNoteMaxEndMove) {
             this.bezierEndControlPt = new PointF2D(this.bezierEndControlPt.x, this.bezierEndControlPt.y + outward * move);
             this.bezierEndPt = new PointF2D(this.bezierEndPt.x, this.bezierEndPt.y + outward * move);
@@ -1452,6 +1569,9 @@ export class GraphicalSlur extends GraphicalCurve {
     private static readonly innerSlurGap: number = 0.3;
     private static readonly innerSlurMinGap: number = 0.1;
     private static readonly innerSlurMinWidth: number = 0.4;
+    /** The width under which such a slur keeps less than innerSlurGap, and ends under the accidentals beside its end note and under
+     *  its notehead (see [[innerSlurEnd]]). */
+    private static readonly innerSlurWidth: number = 1.5;
     /** How far (in units) a slur from an inner note of a chord whose outer note on its side has a curve to the same chord goes
      *  beyond the chord's curve when there is no room between the chords (see [[calculateInnerChordCurve]]). */
     private static readonly innerSlurOutsideShift: number = 1.0;
@@ -1460,6 +1580,11 @@ export class GraphicalSlur extends GraphicalCurve {
     private innerChordCurveOutside: boolean = false;
     /** Distance (in units) of an [[calculateInnerChordCurve]] slur's end point from the centre line of its notehead. */
     private static readonly innerSlurYOffset: number = 0.3;
+    /** The most of it under an accidental, and how far and how deep under its end notehead a slur ends without room beside it (see
+     *  [[innerSlurEnd]]). */
+    private static readonly innerSlurMaxYOffset: number = 0.75;
+    private static readonly innerSlurUnderHead: number = 0.5;
+    private static readonly innerSlurUnderHeadYOffset: number = 0.6;
     /** Height (in units) of an [[calculateInnerChordCurve]] slur: 0.12 of its width, between these. */
     private static readonly innerSlurMinHeight: number = 0.4;
     private static readonly innerSlurMaxHeight: number = 0.8;
@@ -1507,12 +1632,18 @@ export class GraphicalSlur extends GraphicalCurve {
         // after the dots of the start chord, before the accidentals of the end chord; closer to them between close chords: the
         //   app's first screen has the eighth chords of Bononcini m2, m12, m19 1.1 apart, and the inner slurs (with the gap and
         //   a width of at least 1 before) lay on the outer ones (Parisotti, P04-X3b). Same as osmd-dart.
-        const inkRight: number = startHeadLeft + width + startVf.getMetrics().modRightPx / unitInPixels;
-        const inkLeft: number = endHeadLeft - endVf.getMetrics().modLeftPx / unitInPixels;
+        // (from a head displaced left of a stem-down chord's stem, after the heads right of it: Saint-Saëns, Introduction et Rondo
+        //   capriccioso, piano m24: F3 beside the G3)
+        const startHead: any = startVf.note_heads?.[(slurStartNote as VexFlowGraphicalNote).vfnoteIndex];
+        const displacedLeft: number = startHead?.isDisplaced?.() && startVf.getStemDirection() === VF.Stem.DOWN ?
+            (startVf.getNoteHeadBeginX() - startHead.getAbsoluteX()) / unitInPixels : 0;
+        const inkRight: number = startHeadLeft + Math.max(0, displacedLeft) + width + startVf.getMetrics().modRightPx / unitInPixels;
+        let inkLeft: number = endHeadLeft - endVf.getMetrics().modLeftPx / unitInPixels;
         // At a break each piece needs a gap only at its own note. Check both spans so that both pieces
         // use the same fallback. Allow the incoming arc to use the padding after the clef and key.
         let left: number = inkRight;
         let right: number = inkLeft;
+        let endOffset: number = GraphicalSlur.innerSlurYOffset;
         if (split) {
             const line: StaffLine = slurStartNote.parentVoiceEntry.parentStaffEntry.parentMeasure.ParentStaffLine;
             const measure: GraphicalMeasure = slurEndNote.parentVoiceEntry.parentStaffEntry.parentMeasure;
@@ -1524,6 +1655,7 @@ export class GraphicalSlur extends GraphicalCurve {
             // Aim for a 1.8-space arc, leaving 0.2 after the last glyph and the usual gap at the head.
             const targetX: number = inkLeft - GraphicalSlur.innerSlurGap - 1.8;
             const incomingX: number = Math.max(glyphsEnd + 0.2, Math.min(x + measure.beginInstructionsWidth, targetX));
+            ({x: inkLeft, offset: endOffset} = this.innerSlurEnd(slurEndNote, endVf, incomingX, inkLeft, endHeadLeft));
             const outgoingX: number = line.PositionAndShape.Size.width;
             const minimum: number = GraphicalSlur.innerSlurMinWidth + GraphicalSlur.innerSlurMinGap;
             if (Math.min(outgoingX - inkRight, inkLeft - incomingX) < minimum - 1e-9) {
@@ -1534,9 +1666,12 @@ export class GraphicalSlur extends GraphicalCurve {
                 right = outgoingX;
             } else {
                 left = incomingX;
+                right = inkLeft;
             }
+        } else {
+            ({x: right, offset: endOffset} = this.innerSlurEnd(slurEndNote, endVf, left, inkLeft, endHeadLeft));
         }
-        const room: number = (right - left - GraphicalSlur.innerSlurMinWidth) / (split ? 1 : 2);
+        const room: number = (right - left - GraphicalSlur.innerSlurWidth) / (split ? 1 : 2);
         const gap: number = Math.max(GraphicalSlur.innerSlurMinGap, Math.min(GraphicalSlur.innerSlurGap, room));
         const startX: number = split && !outgoing ? left : left + gap;
         const endX: number = split && outgoing ? right : right - gap;
@@ -1548,9 +1683,9 @@ export class GraphicalSlur extends GraphicalCurve {
         }
         const side: number = this.placement === PlacementEnum.Below ? 1 : -1;
         // Use only local staff coordinates for a split arc, even when the next system changes clef.
-        const offset: number = side * GraphicalSlur.innerSlurYOffset;
-        const startY: number = GraphicalSlur.noteYInStaffLine(outgoing ? slurStartNote : slurEndNote) + offset;
-        const endY: number = split ? startY : GraphicalSlur.noteYInStaffLine(slurEndNote) + offset;
+        const startY: number = GraphicalSlur.noteYInStaffLine(outgoing ? slurStartNote : slurEndNote) +
+            side * (split && !outgoing ? endOffset : GraphicalSlur.innerSlurYOffset);
+        const endY: number = split ? startY : GraphicalSlur.noteYInStaffLine(slurEndNote) + side * endOffset;
         const height: number = Math.min(GraphicalSlur.innerSlurMaxHeight, split ? 0.16 * curveWidth :
                                         Math.max(Math.min(GraphicalSlur.innerSlurMinHeight, 0.5 * curveWidth), 0.12 * curveWidth));
         // a cubic curve with both control points d beyond the chord reaches 0.75·d beyond it in the middle
@@ -1560,6 +1695,67 @@ export class GraphicalSlur extends GraphicalCurve {
         this.bezierEndControlPt = new PointF2D(endX - curveWidth / 4, endY - (endY - startY) / 4 + controlOffset);
         this.bezierEndPt = new PointF2D(endX, endY);
         return true;
+    }
+
+    /**
+     * Where an inner chord slur from left that would get narrower than innerSlurWidth before the end chord's ink (inkLeft) ends
+     * instead: its x and how far from the centre line of its notehead. Between close chords, or before a wide accidental of
+     * another note of the end chord, it was a hook of half a space, or found no room and went outside the chord, along the tie
+     * there (Schubert, Arpeggione Sonata I, piano m9: G#4 to A4; III m90: G#4 to A4 under the sharp of C#5). The print has it
+     * pass under the accidentals of the notes further from its side up to the notehead, and end under the head where no other
+     * head is close on that side. Same as osmd-dart's _innerSlurEnd().
+     */
+    private innerSlurEnd(endNote: GraphicalNote, endVf: any, left: number, inkLeft: number, headLeft: number): { x: number, offset: number } {
+        const needed: number = GraphicalSlur.innerSlurWidth + 2 * GraphicalSlur.innerSlurMinGap;
+        const beside: { x: number, offset: number } = { x: inkLeft, offset: GraphicalSlur.innerSlurYOffset };
+        const line: number = endVf.keyProps?.[(endNote as VexFlowGraphicalNote).vfnoteIndex]?.line;
+        if (inkLeft - left >= needed || line === undefined) {
+            return beside;
+        }
+        const side: number = this.placement === PlacementEnum.Below ? 1 : -1;
+        let { x, offset } = beside;
+        if (inkLeft < headLeft - 1e-6) {
+            if (endVf.getMetrics().leftDisplacedHeadPx > 0 || endVf.getModifiers().some((modifier: any) =>
+                modifier.getCategory() !== "accidentals" && modifier.getPosition?.() === VF.Modifier.Position.LEFT)) {
+                return beside;
+            }
+            for (const sign of endVf.modifierContext?.getModifiers("accidentals") ?? []) {
+                const signLine: number = sign.getNote()?.keyProps?.[sign.getIndex()]?.line;
+                if (signLine === undefined) {
+                    continue;
+                }
+                const distance: number = side * (line - signLine); // outward from the end note's head
+                const flat: boolean = sign.type === "b" || sign.type === "bb";
+                if (distance > -0.25) {
+                    if (distance - (flat ? (side > 0 ? 1.75 : 0.7) : 1.4) < 1.25) {
+                        return beside;
+                    }
+                } else {
+                    offset = Math.max(offset, distance + (flat ? (side > 0 ? 0.7 : 1.75) : 1.4) + 0.15);
+                }
+            }
+            if (offset > GraphicalSlur.innerSlurMaxYOffset) {
+                return beside;
+            }
+            x = headLeft;
+        }
+        if (x - left >= needed || side > 0 && endVf.hasStem() && endVf.getStemDirection() === VF.Stem.DOWN) {
+            return { x, offset }; // (a stem down stands at the left of the head, in the way below it)
+        }
+        const headClose: boolean = endNote.parentVoiceEntry.parentStaffEntry.graphicalVoiceEntries.some((gve: GraphicalVoiceEntry) => {
+            const note: any = (gve as VexFlowVoiceEntry).vfStaveNote;
+            return !gve.parentVoiceEntry.IsGrace && note?.keyProps && !note.isRest() && note.keyProps.some((key: any) => {
+                const distance: number = side * (line - key.line);
+                return distance > -0.75 && distance < 1.4 && distance !== 0;
+            });
+        });
+        if (headClose) {
+            return { x, offset };
+        }
+        return {
+            x: x + Math.min(GraphicalSlur.innerSlurUnderHead, needed - (x - left)),
+            offset: Math.max(offset, GraphicalSlur.innerSlurUnderHeadYOffset)
+        };
     }
 
     /** Whether the last calculateCurve() drew the slur under a tie of another voice (see [[calculateUnderTieCurve]]).
@@ -2638,6 +2834,21 @@ export class GraphicalSlur extends GraphicalCurve {
             articulation === ArticulationEnum.invertedstrongaccent;
     }
 
+    /** The other voice's entry whose notehead stands for the hidden one (notehead "none") of the note, at the same pitch, its stem to
+     *  the slur's side: the slur starts (ends) at the end of that stem, as printed (Sitt, Op. 39 No. 4, piano m35, m36: over the
+     *  figure from the upper voice's G#3; from the hidden notehead it ran through that stem). As in osmd-dart. */
+    private entryOfSharedHead(note: GraphicalNote): GraphicalVoiceEntry {
+        const source: Note = note.sourceNote;
+        if (source?.Notehead?.Shape !== NoteHeadShape.NONE || !source.Pitch) {
+            return undefined;
+        }
+        const direction: StemDirectionType = this.placement === PlacementEnum.Above ? StemDirectionType.Up : StemDirectionType.Down;
+        return note.parentVoiceEntry.parentStaffEntry.graphicalVoiceEntries.find(entry => entry !== note.parentVoiceEntry &&
+            !entry.parentVoiceEntry.IsGrace && entry.parentVoiceEntry.StemDirection === direction &&
+            entry.notes.some(({ sourceNote }) => sourceNote.PrintObject && !sourceNote.isRest() &&
+                sourceNote.Notehead?.Shape !== NoteHeadShape.NONE && sourceNote.Pitch?.getHalfTone() === source.Pitch.getHalfTone()));
+    }
+
     private calculateStartAndEnd(   slurStartNote: GraphicalNote,
                                     slurEndNote: GraphicalNote,
                                     staffLine: StaffLine,
@@ -2665,7 +2876,7 @@ export class GraphicalSlur extends GraphicalCurve {
             //const first: GraphicalNote = slurStartNote.parentVoiceEntry.notes[0];
 
             // Determine Start/End Point coordinates with the VoiceEntry of the Start/EndNote of the slur
-            const slurStartVE: GraphicalVoiceEntry = slurStartNote.parentVoiceEntry;
+            const slurStartVE: GraphicalVoiceEntry = this.entryOfSharedHead(slurStartNote) ?? slurStartNote.parentVoiceEntry;
 
             if (this.placement === PlacementEnum.Above) {
                 startY = slurStartVE.PositionAndShape.RelativePosition.y + slurStartVE.PositionAndShape.BorderTop;
@@ -2686,9 +2897,15 @@ export class GraphicalSlur extends GraphicalCurve {
             // A slur to the grace notes after its own start note (a trill's termination) on the stem's side starts at the notehead,
             //   not at the end of the stem, which the slur would leave far from the small heads it goes to (Quantz, Flute Concerto
             //   QV 5:174 II m19, m23: E5 and D5 with their stems down, the slur below). Same as osmd-dart.
-            const headY: number = GraphicalSlur.isToOwnAfterGrace(slurStartVE.parentVoiceEntry, slurEndNote?.sourceNote?.ParentVoiceEntry) ?
+            const headY: number = this.isToNextGrace(slurStartVE.parentVoiceEntry, slurEndNote?.sourceNote?.ParentVoiceEntry) ?
                 this.outerHeadYOnStemSide(slurStartVE) : undefined;
             startY = headY ?? startY;
+            startY = this.beyondBesideStem(slurStartVE, startY);
+            const startBeamY: number = slurEndNote ? this.beyondBeamOfSharedHead(slurStartVE, true) : undefined;
+            if (startBeamY !== undefined) {
+                startY = this.placement === PlacementEnum.Above ? Math.min(startY, startBeamY) : Math.max(startY, startBeamY);
+                startX += this.placement === PlacementEnum.Above ? 0.5 : -0.5;
+            }
             startY = this.getYPastArticulations(slurStartNote, true, startX, startY, slurEndNote);
 
             // If the stem points towards the starting point of the slur, shift the slur by a small amount to start (approximately) at the x-position
@@ -2728,7 +2945,7 @@ export class GraphicalSlur extends GraphicalCurve {
                 endX += slurEndNote.parentVoiceEntry.parentStaffEntry.staffEntryParent.PositionAndShape.RelativePosition.x;
             }
 
-            const slurEndVE: GraphicalVoiceEntry = slurEndNote.parentVoiceEntry;
+            const slurEndVE: GraphicalVoiceEntry = this.entryOfSharedHead(slurEndNote) ?? slurEndNote.parentVoiceEntry;
 
             if (this.placement === PlacementEnum.Above) {
                 endY = slurEndVE.PositionAndShape.RelativePosition.y + slurEndVE.PositionAndShape.BorderTop;
@@ -2744,6 +2961,11 @@ export class GraphicalSlur extends GraphicalCurve {
                 if (this.rules.SlurPlacementUseSkyBottomLine && !ownVoiceOnly) {
                     endY = Math.max(endY, slurEndVE.parentStaffEntry.getBottomlineMax());
                 }
+            }
+            const endBeamY: number = slurStartNote ? this.beyondBeamOfSharedHead(slurEndVE, false) : undefined;
+            if (endBeamY !== undefined) {
+                endY = this.placement === PlacementEnum.Above ? Math.min(endY, endBeamY) : Math.max(endY, endBeamY);
+                endX += this.placement === PlacementEnum.Above ? 0.5 : -0.5;
             }
             endY = this.getYPastArticulations(slurEndNote, false, endX, endY, slurStartNote);
 
@@ -2881,9 +3103,9 @@ export class GraphicalSlur extends GraphicalCurve {
         // Nor a slur with an end that would go more than a space off its note, or that stays at a note beyond the staff on the
         //   other side while the other end is pulled: the ends hung up to two and a half spaces off the notes, or one of them
         //   only (Reger, Suites Op.131d, alto clef: No.2 II m51, E3-F#3 above, IV m17, No.3 III m5 and m27).
-        // Nor a slur from the head of a note to the grace notes after it (see isToOwnAfterGrace()), likewise short.
+        // Nor a slur from the head of a note to the grace notes after it (see isToNextGrace()), likewise short.
         if (this.onHeadSideAmongVoices(slurStartNote, slurEndNote) || GraphicalSlur.betweenGraceNotes(slurStartNote, slurEndNote) ||
-            GraphicalSlur.isToOwnAfterGrace(slurStartNote?.sourceNote?.ParentVoiceEntry, slurEndNote?.sourceNote?.ParentVoiceEntry) &&
+            this.isToNextGrace(slurStartNote?.sourceNote?.ParentVoiceEntry, slurEndNote?.sourceNote?.ParentVoiceEntry) &&
             this.outerHeadYOnStemSide(slurStartNote.parentVoiceEntry) !== undefined ||
             slurStartNote && slurEndNote && [startY, endY].some(y => this.placement === PlacementEnum.Above ?
                 y > 1.5 + GraphicalSlur.endPointMaxPull : y < staffLine.StaffHeight - 1.5 - GraphicalSlur.endPointMaxPull)) {
@@ -2960,6 +3182,55 @@ export class GraphicalSlur extends GraphicalCurve {
     private static isToOwnAfterGrace(start: VoiceEntry, end: VoiceEntry): boolean {
         return start !== undefined && end !== undefined && !start.IsGrace && end.IsGrace && end.GraceAfterMainNote &&
             start.ParentVoice === end.ParentVoice && start.ParentSourceStaffEntry === end.ParentSourceStaffEntry;
+    }
+
+    /** Whether a slur from start to end goes from a main note to the grace notes right after it: its own (isToOwnAfterGrace()), or
+     *  those before the next main note of its voice (Saint-Saëns, Introduction et Rondo capriccioso, solo violin m81: A5 to the
+     *  A5 of the trill's termination, before the G5). */
+    private isToNextGrace(start: VoiceEntry, end: VoiceEntry): boolean {
+        return GraphicalSlur.isToOwnAfterGrace(start, end) || start && end && this.staffEntries.length === 2 && !start.IsGrace &&
+            end.IsGrace && !end.GraceAfterMainNote && start.ParentVoice === end.ParentVoice;
+    }
+
+    /**
+     * The y beyond the beam another voice has on the slur's side, if it ends (or starts, with start) at this very end of the slur,
+     * on a note of the same pitch: from its notehead, stemmed the other way, the slur ran through that beam (Brahms, Cello Sonata
+     * No. 1, III m54: the slur to A5, which the upper eighths' beam ends on too). Else undefined. Same as osmd-dart.
+     */
+    private beyondBeamOfSharedHead(entry: GraphicalVoiceEntry, start: boolean): number {
+        const above: boolean = this.placement === PlacementEnum.Above;
+        const towardSlur: StemDirectionType = above ? StemDirectionType.Up : StemDirectionType.Down;
+        if (entry.parentVoiceEntry.IsGrace || entry.parentVoiceEntry.StemDirection === towardSlur) {
+            return undefined;
+        }
+        for (const other of entry.parentStaffEntry.graphicalVoiceEntries) {
+            const beamNotes: Note[] = other.parentVoiceEntry.Notes[0]?.NoteBeam?.Notes;
+            if (other === entry || other.parentVoiceEntry.IsGrace || other.parentVoiceEntry.StemDirection !== towardSlur ||
+                !(beamNotes?.length > 1) || beamNotes[start ? 0 : beamNotes.length - 1].ParentVoiceEntry !== other.parentVoiceEntry ||
+                !other.parentVoiceEntry.Notes.some(note => note.Pitch && entry.parentVoiceEntry.Notes.some(own =>
+                    own.Pitch && own.Pitch.OperatorEquals(note.Pitch)))) {
+                continue;
+            }
+            const box: BoundingBox = other.PositionAndShape;
+            return box.RelativePosition.y + (above ? box.BorderTop : box.BorderBottom);
+        }
+        return undefined;
+    }
+
+    /** startY, but beyond the stem on the slur's side of another voice's note set beside the slur's start note
+     *  (VoiceEntry.besideShift): the slur from its own notehead ran through that stem (Sitt, Album Leaves Op. 39 VI m33). Same as
+     *  osmd-dart. */
+    private beyondBesideStem(entry: GraphicalVoiceEntry, startY: number): number {
+        const above: boolean = this.placement === PlacementEnum.Above;
+        for (const other of entry.parentStaffEntry.graphicalVoiceEntries) {
+            if (other !== entry && other.parentVoiceEntry.besideShift && !entry.parentVoiceEntry.besideShift &&
+                other.parentVoiceEntry.StemDirection === (above ? StemDirectionType.Up : StemDirectionType.Down)) {
+                const box: BoundingBox = other.PositionAndShape;
+                startY = above ? Math.min(startY, box.RelativePosition.y + box.BorderTop) :
+                    Math.max(startY, box.RelativePosition.y + box.BorderBottom);
+            }
+        }
+        return startY;
     }
 
     /** The outer edge of the entry's outermost notehead on the slur's side, if its stem points to that side (else undefined). */
@@ -4346,6 +4617,44 @@ export class GraphicalSlur extends GraphicalCurve {
         [this.bezierStartControlPt, this.bezierEndControlPt] = before;
     }
 
+    /** The space (in units) between another voice's notehead and the slur that starts right of it, see startBesideOtherHead(). */
+    private static readonly besideOtherHeadGap: number = 0.2;
+
+    /**
+     * Where a slur starts that would start on the notehead another voice has right beyond the slur's own notes on its side: right
+     * of that head, at the level of its own notes' outer head (Brahms, Cello Sonata No. 1 II, piano m11 and m13: the lower voice's
+     * slur above from A4-C5, on the head of the upper voice's half note E5; the print starts right of the C5). startY without the
+     * headOffset of the slur's end. Undefined where it starts clear. Same as osmd-dart.
+     */
+    private startBesideOtherHead(startNote: GraphicalNote, startX: number, startY: number, endX: number, headOffset: number): PointF2D {
+        if (!startNote || this.graceStart) {
+            return undefined;
+        }
+        const owner: GraphicalVoiceEntry = startNote.parentVoiceEntry;
+        const outward: number = this.placement === PlacementEnum.Above ? -1 : 1;
+        const printed: (note: GraphicalNote) => boolean = note => note.sourceNote.PrintObject && !note.sourceNote.isRest();
+        const own: number = Math.max(...owner.notes.filter(printed).map(note => GraphicalSlur.noteYInStaffLine(note) * outward));
+        const start: number = startY * outward + headOffset;
+        let right: number = -Infinity;
+        for (const entry of owner.parentStaffEntry.graphicalVoiceEntries) {
+            if (entry === owner || entry.parentVoiceEntry.IsGrace) {
+                continue;
+            }
+            for (const other of entry.notes.filter(printed)) {
+                const y: number = GraphicalSlur.noteYInStaffLine(other) * outward;
+                const left: number = GraphicalSlur.noteheadLeftInStaffLine(other);
+                const headRight: number = left + ((other as VexFlowGraphicalNote).vfnote?.[0] as any)?.getGlyphWidth?.() / unitInPixels;
+                if (y > own && Math.abs(y - start) < 0.5 && left < startX + 0.1 && headRight > startX) {
+                    right = Math.max(right, headRight);
+                }
+            }
+        }
+        if (right === -Infinity || right + GraphicalSlur.besideOtherHeadGap + 1 > endX) {
+            return undefined;
+        }
+        return new PointF2D(right + GraphicalSlur.besideOtherHeadGap, own * outward);
+    }
+
     /** How far (in units) clearAccidentalsBetween() moves the control points at most, and the space it leaves. */
     private static readonly accidentalBetweenMaxLift: number = 2;
     private static readonly accidentalBetweenClearance: number = 0.25;
@@ -4353,19 +4662,27 @@ export class GraphicalSlur extends GraphicalCurve {
     /**
      * Moves the control points out for the curve to pass the accidentals of its voice's notes between its ends that reach further out
      * than their noteheads: inside the staff these aren't in the sky or bottom line, and the curve touched them (Bach, BWV 1035 I,
-     * flute m11: the slur under B4 A#4 B4 A#4 on the foot of the sharp). Same as osmd-dart.
+     * flute m11: the slur under B4 A#4 B4 A#4 on the foot of the sharp). To a grace note, those of the grace notes of its group
+     * before it (Schubert, Arpeggione Sonata I, arpeggione m187: from the G#4 under the trill to the G#4 of its termination, on the
+     * foot of the sharp of the F#4 between them). Same as osmd-dart.
      */
     private clearAccidentalsBetween(startNote: GraphicalNote, skip: boolean): void {
         if (skip || !startNote || this.graceStart || this.graceEnd || this.isCrossStaffPiece || this.isVoltaPiece || this.crossStaffCurve ||
             this.endsOutward) {
             return;
         }
+        const toGrace: boolean = !!this.slur.EndNote?.ParentVoiceEntry.IsGrace && !this.slur.StartNote.ParentVoiceEntry.IsGrace &&
+            this.staffEntries[this.staffEntries.length - 1].graphicalVoiceEntries.some(entry =>
+                entry.notes.some(note => note.sourceNote === this.slur.EndNote));
         const voice: Voice = startNote.parentVoiceEntry.parentVoiceEntry.ParentVoice;
         const outward: number = this.placement === PlacementEnum.Above ? -1 : 1;
         let lift: number = 0;
-        for (const staffEntry of this.staffEntries.slice(1, -1)) {
+        for (const staffEntry of toGrace ? this.staffEntries.slice(-1) : this.staffEntries.slice(1, -1)) {
             for (const voiceEntry of staffEntry.graphicalVoiceEntries) {
-                if (voiceEntry.parentVoiceEntry.ParentVoice !== voice || voiceEntry.parentVoiceEntry.IsGrace ||
+                if (toGrace && voiceEntry.notes.some(note => note.sourceNote === this.slur.EndNote)) {
+                    break;
+                }
+                if (voiceEntry.parentVoiceEntry.ParentVoice !== voice || voiceEntry.parentVoiceEntry.IsGrace !== toGrace ||
                     voiceEntry.notes.every(note => note.sourceNote.isRest() || !note.sourceNote.PrintObject)) {
                     continue;
                 }
@@ -4376,6 +4693,51 @@ export class GraphicalSlur extends GraphicalCurve {
             }
         }
         if (lift <= 0 || lift > GraphicalSlur.accidentalBetweenMaxLift) {
+            return;
+        }
+        this.bezierStartControlPt = new PointF2D(this.bezierStartControlPt.x, this.bezierStartControlPt.y + outward * lift);
+        this.bezierEndControlPt = new PointF2D(this.bezierEndControlPt.x, this.bezierEndControlPt.y + outward * lift);
+    }
+
+    /** How far (in units) clearOwnHeads() moves the control points at most, and the space it leaves. */
+    private static readonly ownHeadMaxLift: number = 1.5;
+    private static readonly ownHeadClearance: number = 0.2;
+
+    /** Where the outline of a notehead bulges out most, beside its middle: right at its top, left at its bottom (x from its
+     *  middle and y outward). */
+    private static readonly headBulge: [number, number][] = [[0.2, 0.5], [0.35, 0.45], [0.5, 0.3]];
+
+    /**
+     * Moves the control points out for the curve to pass the noteheads it starts above or ends below: falling steeply from its
+     * start, it touched the upper right of the notehead there (Brahms, Cello Sonata No. 1 I, piano m115: from E6 to F5 over 2.6
+     * spaces). Same as osmd-dart.
+     */
+    private clearOwnHeads(startNote: GraphicalNote, endNote: GraphicalNote, skip: boolean): void {
+        if (skip || this.graceStart || this.graceEnd || this.isCrossStaffPiece || this.isVoltaPiece || this.crossStaffCurve ||
+            this.endsOutward) {
+            return;
+        }
+        const above: boolean = this.placement === PlacementEnum.Above;
+        const outward: number = above ? -1 : 1;
+        const note: GraphicalNote = above ? startNote : endNote;
+        const at: PointF2D = above ? this.bezierStartPt : this.bezierEndPt;
+        if (!note || note.sourceNote.ParentVoiceEntry.IsGrace) {
+            return;
+        }
+        const head: number = Math.max(...note.parentVoiceEntry.notes
+            .filter(other => other.sourceNote.PrintObject && !other.sourceNote.isRest())
+            .map(other => GraphicalSlur.noteYInStaffLine(other) * outward));
+        const beyond: number = at.y * outward - head;
+        if (!(beyond >= 0.7 && beyond <= 1.3)) {
+            return; // (not at the end of a stem, nor beside the head)
+        }
+        let lift: number = 0;
+        for (const [x, y] of GraphicalSlur.headBulge) {
+            const bulgeX: number = at.x - outward * x;
+            lift = Math.max(lift, this.liftToClear(bulgeX - 0.1, bulgeX + 0.1,
+                                                   curve => head + y + GraphicalSlur.ownHeadClearance - curve * outward));
+        }
+        if (lift <= 0 || lift > GraphicalSlur.ownHeadMaxLift) {
             return;
         }
         this.bezierStartControlPt = new PointF2D(this.bezierStartControlPt.x, this.bezierStartControlPt.y + outward * lift);
@@ -4732,6 +5094,82 @@ export class GraphicalSlur extends GraphicalCurve {
             }
         }
         return top <= bottom ? {top, bottom} : undefined;
+    }
+
+    /** Closer than this (in units) to a fingering between its ends the curve touches it, see moveEndsOffMiddleFingerings(). */
+    private static readonly fingeringTouching: number = 0.15;
+    /** How far off (in units) a fingering moveEndsOffMiddleFingerings() moves the curve. */
+    private static readonly fingeringClearance: number = 0.3;
+    /** How far (in units) moveEndsOffMiddleFingerings() moves an end at most. */
+    private static readonly fingeringEndMaxShift: number = 2.2;
+
+    /**
+     * Moves the start or the end of the curve, or both, outward where the curve still runs into a fingering of a note between them:
+     * near an end that is further in, its steepest tangents (SlurTangentMaxAngle) keep clearObstacles() from bringing it out over
+     * the fingering (Saint-Saëns, Introduction et Rondo capriccioso, solo violin m172, m190: the 4 over the last note but one; a
+     * short arc through the 2 over its middle note, Sitt, Op. 39 No. 2 m57). The end next to the fingering moves, after its tangent got as steep
+     * again as that; both ends for a fingering in the middle. As little as it takes, and nothing changes if it took more than
+     * fingeringEndMaxShift. Same as osmd-dart.
+     */
+    private moveEndsOffMiddleFingerings(skip: boolean): void {
+        if (skip || this.graceStart || this.graceEnd || this.crossStaffCurve) {
+            return;
+        }
+        const outward: number = this.placement === PlacementEnum.Above ? -1 : 1;
+        const [startControl, endControl]: PointF2D[] = [this.bezierStartControlPt, this.bezierEndControlPt];
+        let startShift: number = 0;
+        let endShift: number = 0;
+        for (const corners of this.getFingeringCorners()) {
+            const xs: number[] = corners.map(corner => corner.x);
+            const ys: number[] = corners.map(corner => corner.y * outward);
+            const [left, right, near, far] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+            for (let pass: number = 0; pass < 4; pass++) {
+                let miss: number = 0;
+                let at: number = 0;
+                let touches: boolean = false; // whether it runs into it, over its near edge
+                for (let i: number = 1; i < 200; i++) {
+                    const t: number = i / 200;
+                    const point: PointF2D = this.calculateCurvePointAtIndex(t);
+                    if (point.x < left || point.x > right) {
+                        continue;
+                    }
+                    const share: number = t * t * (3 - 2 * t); // the end's in the curve there
+                    const y: number = point.y * outward + startShift * (1 - share) + endShift * share;
+                    if (y > near + GraphicalSlur.fingeringTouching && y < far + GraphicalSlur.fingeringTouching) {
+                        touches = true;
+                    }
+                    if (far + GraphicalSlur.fingeringClearance - y > miss) {
+                        miss = far + GraphicalSlur.fingeringClearance - y;
+                        at = share;
+                    }
+                }
+                if (!(touches || pass > 0) || miss < 0.01) {
+                    break;
+                }
+                // the end next to it, first by a steeper tangent, or both
+                if (at < 0.3 && pass === 0) {
+                    this.bezierStartControlPt = new PointF2D((this.bezierStartPt.x + startControl.x) / 2, startControl.y);
+                } else if (at < 0.3) {
+                    startShift += miss / (1 - at);
+                } else if (at > 0.7 && pass === 0) {
+                    this.bezierEndControlPt = new PointF2D((this.bezierEndPt.x + endControl.x) / 2, endControl.y);
+                } else if (at > 0.7) {
+                    endShift += miss / at;
+                } else {
+                    startShift += miss;
+                    endShift += miss;
+                }
+            }
+        }
+        if (Math.max(startShift, endShift) > GraphicalSlur.fingeringEndMaxShift) {
+            [this.bezierStartControlPt, this.bezierEndControlPt] = [startControl, endControl];
+            return;
+        }
+        const shifted: (point: PointF2D, shift: number) => PointF2D = (point, shift) => new PointF2D(point.x, point.y + shift * outward);
+        this.bezierStartPt = shifted(this.bezierStartPt, startShift);
+        this.bezierStartControlPt = shifted(this.bezierStartControlPt, startShift);
+        this.bezierEndControlPt = shifted(this.bezierEndControlPt, endShift);
+        this.bezierEndPt = shifted(this.bezierEndPt, endShift);
     }
 
     /** The corners of the fingerings of the notes between the start and end, relative to the staffline (see calculateFingerings()). */

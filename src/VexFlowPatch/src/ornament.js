@@ -255,6 +255,29 @@ export class Ornament extends Modifier {
     return Math.max(...notes.map(n => stave.getYForNote(lowestLine(n)))) + stave.getSpacingBetweenLines() / 2;
   }
 
+  // VexFlowPatch: the top of the next note's heads if a delayed ornament above, halfway to that note (centred on x), reaches over
+  //   them, else undefined: with little room between a note and a higher one after it, the end of the turn lay on the second
+  //   head (Schubert, Arpeggione Sonata III m250, m335). As osmd-dart (VexFlowAboveOrnament).
+  getNextHeadTopUnderDelayed(x) {
+    const note = this.note;
+    const stave = note.getStave();
+    if (!this.delayed || note.getCategory() !== 'stavenotes') {
+      return undefined;
+    }
+    const tickables = note.getVoice ? note.getVoice().getTickables() : [];
+    const next = tickables[tickables.indexOf(note) + 1];
+    if (!(next instanceof StaveNote) || next.isRest() || next.getStave() !== stave) {
+      return undefined;
+    }
+    const spacing = stave.getSpacingBetweenLines();
+    const apart = next.getTickContext().getX() - note.getTickContext().getX();
+    if (x + apart * 0.5 + this.glyph.getMetrics().width / 2 + spacing * 0.1 <= note.getNoteHeadBeginX() + apart) {
+      return undefined;
+    }
+    // (the next note's ys are still those of the previous draw, see getRenderXY())
+    return stave.getYForNote(Math.max(...next.getKeyProps().map(key => key.line))) - spacing / 2;
+  }
+
   // Set whether the ornament is to be delayed
   setDelayed(delayed) { this.delayed = delayed; return this; }
 
@@ -499,6 +522,13 @@ export class Ornament extends Modifier {
       const headsBottom = this.getBetweenVoicesTop();
       if (headsBottom !== undefined) {
         glyphY = headsBottom + spacing * (Ornament.DELAYED_HEAD_GAP + this.text_line) + height;
+      }
+    }
+    if (this.position === Modifier.Position.ABOVE && this.delayed) {
+      const nextHeadTop = this.getNextHeadTopUnderDelayed(glyphX);
+      if (nextHeadTop !== undefined) {
+        glyphY = Math.min(glyphY, nextHeadTop - spacing * Ornament.DELAYED_HEAD_GAP);
+        noteRelativeY = Math.min(noteRelativeY, nextHeadTop - spacing * Ornament.DELAYED_HEAD_GAP);
       }
     }
     if (this.position === Modifier.Position.ABOVE && !this.delayed) {

@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+ <part-list>
+  <score-part id="AR">
+   <part-name>Arpeggione.</part-name>
+  </score-part>
+  <score-part id="PF">
+   <part-name>Pianoforte.</part-name>
+  </score-part>
+ </part-list>
+ <part id="AR">
+  <measure number="1">
+   <attributes>
+    <divisions>24</divisions>
+    <key>
+     <fifths>4</fifths>
+    </key>
+    <time>
+     <beats>3</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <clef>
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+   </attributes>
+   <direction placement="below">
+    <direction-type>
+     <words font-style="italic">ritard.</words>
+    </direction-type><staff>1</staff>
+   </direction>
+   <note>
+    <pitch><step>B</step><octave>5</octave></pitch><duration>12</duration><voice>1</voice><type>eighth</type><stem>down</stem><staff>1</staff><beam number="1">begin</beam>
+    <notations>
+     <slur number="1" type="start" placement="above" orientation="over" />
+     <articulations>
+      <staccato placement="above" />
+     </articulations>
+    </notations>
+   </note>
+   <note>
+    <pitch><step>G</step><alter>1</alter><octave>5</octave></pitch><duration>12</duration><voice>1</voice><type>eighth</type><stem>down</stem><staff>1</staff><beam number="1">continue</beam>
+    <notations>
+     <articulations>
+      <staccato placement="above" />
+     </articulations>
+    </notations>
+   </note>
+   <note>
+    <pitch><step>F</step><octave>5</octave></pitch><duration>12</duration><voice>1</voice><type>eighth</type>
+    <accidental>natural</accidental><stem>down</stem><staff>1</staff><beam number="1">continue</beam>
+    <notations>
+     <articulations>
+      <staccato placement="above" />
+     </articulations>
+    </notations>
+   </note>
+   <note>
+    <pitch><step>E</step><octave>5</octave></pitch><duration>12</duration><voice>1</voice><type>eighth</type><stem>down</stem><staff>1</staff><beam number="1">end</beam>
+    <notations>
+     <slur number="1" type="stop" placement="above" orientation="over" />
+     <articulations>
+      <staccato placement="above" />
+     </articulations>
+    </notations>
+   </note>
+   <note>
+    <pitch><step>D</step><alter>1</alter><octave>5</octave></pitch><duration>8</duration><voice>1</voice><type>eighth</type>
+    <accidental>sharp</accidental>
+    <time-modification>
+     <actual-notes>3</actual-notes>
+     <normal-notes>2</normal-notes>
+    </time-modification><stem>down</stem><staff>1</staff><beam number="1">begin</beam>
+    <notations>
+     <slur number="1" type="start" placement="above" orientation="over" />
+     <tuplet type="start" number="1" show-number="actual" bracket="no" placement="above" />
+    </notations>
+   </note>
+   <note>
+    <pitch><step>D</step><octave>5</octave></pitch><duration>8</duration><voice>1</voice><type>eighth</type>
+    <accidental>natural</accidental>
+    <time-modification>
+     <actual-notes>3</actual-notes>
+     <normal-notes>2</normal-notes>
+    </time-modification><stem>down</stem><staff>1</staff><beam number="1">continue</beam>
+   </note>
+   <note>
+    <pitch><step>B</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>eighth</type>
+    <time-modification>
+     <actual-notes>3</actual-notes>
+     <normal-notes>2</normal-notes>
+    </time-modification><stem>down</stem><staff>1</staff><beam number="1">end</beam>
+    <notations>
+     <slur number="1" type="stop" placement="above" orientation="over" />
+     <tuplet type="stop" number="1" />
+    </notations>
+   </note>
+   <barline location="middle">
+    <bar-style>light-light</bar-style>
+   </barline>
+   <attributes>
+    <key>
+     <cancel>4</cancel>
+     <fifths>3</fifths>
+    </key>
+    <time>
+     <beats>2</beats>
+     <beat-type>4</beat-type>
+    </time>
+   </attributes>
+   <barline location="right">
+    <bar-style>none</bar-style>
+   </barline>
+  </measure>
+ </part>
+ <part id="PF">
+  <measure number="1">
+   <attributes>
+    <divisions>24</divisions>
+    <key>
+     <fifths>4</fifths>
+    </key>
+    <time>
+     <beats>3</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <staves>2</staves>
+    <clef number="1">
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+    <clef number="2">
+     <sign>F</sign>
+     <line>4</line>
+    </clef>
+   </attributes>
+   <direction placement="below">
+    <direction-type>
+     <words font-style="italic">ritard.</words>
+    </direction-type><staff>1</staff>
+   </direction>
+   <note>
+    <rest measure="yes" /><duration>72</duration><voice>1</voice><type>whole</type><staff>1</staff>
+   </note>
+   <backup><duration>72</duration>
+   </backup>
+   <note>
+    <rest measure="yes" /><duration>72</duration><voice>2</voice><type>whole</type><staff>2</staff>
+   </note>
+   <barline location="middle">
+    <bar-style>light-light</bar-style>
+   </barline>
+   <attributes>
+    <key>
+     <cancel>4</cancel>
+     <fifths>3</fifths>
+    </key>
+    <time>
+     <beats>2</beats>
+     <beat-type>4</beat-type>
+    </time>
+   </attributes>
+   <barline location="right">
+    <bar-style>none</bar-style>
+   </barline>
+  </measure>
+ </part>
+</score-partwise>

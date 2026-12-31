@@ -133,6 +133,9 @@ export class CrossStaffExpressionClearance {
     public static readonly MaxShift: number = 3;
     /** the least horizontal room between a text moved sideways and the other texts, in staff spaces */
     public static readonly TextGap: number = 0.5;
+    /** how far words stay at least from the stem of a chord on several staves, in staff spaces, where there is no place farther from
+     *  it (for a dynamic, whose glyphs reach out of its box: VexFlowMusicSheetDrawer.CrossStaffTremoloStemReach) */
+    public static readonly ChordStemReach: number = 0.2;
     /** how far a text moved sideways may reach left of the staves' start (over the brace), in staff spaces */
     public static readonly MaxOverStart: number = 1;
     /** how far a dynamic's glyphs (the tails of p and f) reach below its label's box, in staff spaces: its box for the
@@ -196,6 +199,8 @@ export class CrossStaffExpressionClearance {
     public static readonly WedgeMaxTipCut: number = 2.5;
     public static readonly WedgeStemGap: number = 0.3;
     public static readonly WedgeMinLength: number = 3;
+    /** The most of a wedge's width its closed end may be cut where there is no other place clear of the stems and curves. */
+    public static readonly WedgeMaxTipCutOfWidth: number = 1 / 3;
 
     /** Preserve the ends of an unavoidable cross-staff crossing. Leave a
      * narrow break in the stroke only where a vertical stem actually crosses it. */
@@ -225,7 +230,10 @@ export class CrossStaffExpressionClearance {
     private bars: Ink[] = [];
     private stemInk: Ink[] = [];
     private curveInk: Ink[] = [];
-    private readonly ink: Ink[];
+    /** The ink with the stems of the chords on several staves ChordStemReach wide on each side: for words that find no place clear
+     *  of the ink. Undefined without such a chord. */
+    private inkBesideWords: Ink[];
+    private ink: Ink[];
     private readonly barlines: Ink[];
     private readonly stems: number[];
     private readonly lines: StaffLine[];
@@ -249,12 +257,13 @@ export class CrossStaffExpressionClearance {
     public static build(curves: Iterable<CrossStaffCurve>, beams: Iterable<CrossStaffBeam>, lines: StaffLine[],
                         sampling: number, unitInPixels: number,
                         barlines: [number, number, number][] = [],
-                        tremolos: { ink: PointF2D[][], stems: number[] } = { ink: [], stems: [] }): CrossStaffExpressionClearance {
-        const ink: Ink[] = tremolos.ink.map(points => new Ink(points));
+                        tremolos: { ink: PointF2D[][], stems: number[] } = { ink: [], stems: [] },
+                        chordStems: { ink: PointF2D[][], stems: number[] } = { ink: [], stems: [] }): CrossStaffExpressionClearance {
+        const ink: Ink[] = [...tremolos.ink, ...chordStems.ink].map(points => new Ink(points));
         const bars: Ink[] = [];
         const stemInk: Ink[] = [];
         const curveInk: Ink[] = [];
-        const stems: number[] = [...tremolos.stems];
+        const stems: number[] = [...tremolos.stems, ...chordStems.stems];
         for (const curve of curves) {
             if (curve.segments.length === 0) {
                 continue;
@@ -300,6 +309,15 @@ export class CrossStaffExpressionClearance {
         clearance.bars = bars;
         clearance.stemInk = stemInk;
         clearance.curveInk = curveInk;
+        if (chordStems.ink.length > 0) {
+            const reach: number = CrossStaffExpressionClearance.ChordStemReach;
+            const first: number = tremolos.ink.length;
+            clearance.inkBesideWords = ink.map((other, i) => {
+                const x: number = chordStems.stems[i - first];
+                return x === undefined ? other :
+                    new Ink(chordStems.ink[i - first].map(point => new PointF2D(point.x < x ? x - reach : x + reach, point.y)));
+            });
+        }
         return clearance;
     }
 
@@ -357,8 +375,27 @@ export class CrossStaffExpressionClearance {
      *  upwards first). others: the boxes of the system's other expressions, lyrics, pedals and octave shifts, as
      *  drawn. minLeft: a text moved sideways starts no further left, the start of its measure when that is not the
      *  first of the staves (Sibelius Op.47 III piano m230 "poco cresc." went left over the barline into m229, m263
-     *  "mp" onto it: the text belongs to its measure). Same as osmd-dart. */
+     *  "mp" onto it: the text belongs to its measure). Words without a place clear of the ink go closer to the stems of
+     *  chords on several staves (Schubert, Arpeggione Sonata I, piano m39 "ritard.": the room between two such stems is
+     *  hardly wider than the word, which stayed on the second one). Same as osmd-dart. */
     public offset(box: ClearanceBox, below: boolean, others: ClearanceBox[], offBarlines: boolean = false,
+                  ceiling: number = Number.NEGATIVE_INFINITY,
+                  floor: number = Number.POSITIVE_INFINITY,
+                  minLeft: number = Number.NEGATIVE_INFINITY): { dx: number, dy: number } {
+        const move: { dx: number, dy: number } = this.offsetOffInk(box, below, others, offBarlines, ceiling, floor, minLeft);
+        if (move.dx !== 0 || move.dy !== 0 || offBarlines || !this.inkBesideWords) {
+            return move;
+        }
+        const ink: Ink[] = this.ink;
+        this.ink = this.inkBesideWords;
+        try {
+            return this.offsetOffInk(box, below, others, offBarlines, ceiling, floor, minLeft);
+        } finally {
+            this.ink = ink;
+        }
+    }
+
+    private offsetOffInk(box: ClearanceBox, below: boolean, others: ClearanceBox[], offBarlines: boolean = false,
                   ceiling: number = Number.NEGATIVE_INFINITY,
                   floor: number = Number.POSITIVE_INFINITY,
                   minLeft: number = Number.NEGATIVE_INFINITY): { dx: number, dy: number } {
@@ -516,6 +553,16 @@ export class CrossStaffExpressionClearance {
                         }
                     }
                 }
+            }
+        }
+        // A wedge from the start of a beam rising into the staff above, whose slur or stems cross its first part: it starts
+        // after them, as the print's (Sitt, Albumblätter Op.39 No.1, piano m40, m42 and m44: the slur from the left hand's
+        // first note ran through its tip, or it was drawn broken at the first two stems).
+        for (let cut: number = c.Step; cut <= (right - left) * c.WedgeMaxTipCutOfWidth; cut += c.Step) {
+            if (right - left - cut - c.WedgeGap < c.WedgeMinLength) { break; }
+            if (free(slices(0, cut), false, false) && free(slices(0, cut + c.WedgeGap), false, false)) {
+                const tip: number = cut + c.WedgeGap;
+                return { dy: 0, tipX: closedLeft ? left + tip : right - tip, openX: closedLeft ? right : left };
             }
         }
         return undefined;
