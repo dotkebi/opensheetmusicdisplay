@@ -40,6 +40,12 @@ export class GraphicalVoiceEntry extends GraphicalObject {
     protected rules: EngravingRules;
     public GraceSlash: boolean;
 
+    /** Whether the entry is written small, as a cue: all its notes are. In a chord with a full-size note only the heads of its cue
+     *  notes are small (Romberg, Serenade m17: the lower note an alternative to the upper one). */
+    public get isCue(): boolean {
+        return this.notes.length > 0 && this.notes.every(note => note.sourceNote.IsCueNote);
+    }
+
     /** Sorts this entry's notes by pitch, from the highest to the lowest (in place), and returns them. */
     public sort(): GraphicalNote[] {
         this.notes.sort((a, b) => {

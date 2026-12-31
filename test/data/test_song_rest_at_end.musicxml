@@ -1,0 +1,202 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+ <part-list>
+  <score-part id="Cue">
+   <part-name print-object="no">Cue</part-name>
+  </score-part>
+  <score-part id="Piano">
+   <part-name>Piano</part-name>
+  </score-part>
+ </part-list>
+ <part id="Cue">
+  <measure number="71">
+   <attributes>
+    <divisions>4</divisions>
+    <key>
+     <cancel>-1</cancel>
+     <fifths>0</fifths>
+    </key>
+    <time>
+     <beats>3</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <clef number="1">
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+   </attributes>
+   <note id="Cue-m71-v1-silent-n1" print-object="no">
+    <rest measure="yes" />
+    <duration>12</duration>
+    <voice>1</voice>
+    <type>whole</type>
+    <staff>1</staff>
+   </note>
+  </measure>
+ </part>
+ <part id="Piano">
+  <measure number="71">
+   <attributes>
+    <divisions>4</divisions>
+    <key>
+     <cancel>-1</cancel>
+     <fifths>0</fifths>
+    </key>
+    <time>
+     <beats>3</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <staves>2</staves>
+    <clef number="1">
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+    <clef number="2">
+     <sign>F</sign>
+     <line>4</line>
+    </clef>
+   </attributes>
+   <note id="Piano-m71-v1-e1-n1">
+    <pitch>
+     <step>D</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>8</duration>
+    <voice>1</voice>
+    <type>half</type>
+    <stem>up</stem>
+    <staff>1</staff>
+   </note>
+   <note id="Piano-m71-v1-e1-n2">
+    <chord />
+    <pitch>
+     <step>D</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>8</duration>
+    <voice>1</voice>
+    <type>half</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <notations>
+     <slur type="start" number="1" placement="above" orientation="over" />
+    </notations>
+   </note>
+   <note id="Piano-m71-v1-e2-n1">
+    <pitch>
+     <step>B</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>1</staff>
+   </note>
+   <note id="Piano-m71-v1-e2-n2">
+    <chord />
+    <pitch>
+     <step>B</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>1</staff>
+   </note>
+   <backup>
+    <duration>12</duration>
+   </backup>
+   <note id="Piano-m71-v2-e1-n1">
+    <rest>
+     <display-step>A</display-step>
+     <display-octave>4</display-octave>
+    </rest>
+    <duration>4</duration>
+    <voice>2</voice>
+    <type>quarter</type>
+    <staff>1</staff>
+   </note>
+   <note id="Piano-m71-v2-e2-n1">
+    <pitch>
+     <step>F</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>2</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+   </note>
+   <note id="Piano-m71-v2-e2-n2">
+    <chord />
+    <pitch>
+     <step>G</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>2</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <staff>1</staff>
+   </note>
+   <note id="Piano-m71-v2-e3-n1">
+    <rest>
+     <display-step>F</display-step>
+     <display-octave>4</display-octave>
+    </rest>
+    <duration>4</duration>
+    <voice>2</voice>
+    <type>quarter</type>
+    <staff>1</staff>
+   </note>
+   <backup>
+    <duration>12</duration>
+   </backup>
+   <note id="Piano-m71-v5-e1-n1">
+    <pitch>
+     <step>B</step>
+     <octave>1</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>5</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>2</staff>
+   </note>
+   <note id="Piano-m71-v5-e1-n2">
+    <chord />
+    <pitch>
+     <step>B</step>
+     <octave>2</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>5</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>2</staff>
+   </note>
+   <note id="Piano-m71-v5-e2-n1">
+    <rest>
+     <display-step>D</display-step>
+     <display-octave>3</display-octave>
+    </rest>
+    <duration>4</duration>
+    <voice>5</voice>
+    <type>quarter</type>
+    <staff>2</staff>
+   </note>
+   <note id="Piano-m71-v5-e3-n1">
+    <rest>
+     <display-step>D</display-step>
+     <display-octave>3</display-octave>
+    </rest>
+    <duration>4</duration>
+    <voice>5</voice>
+    <type>quarter</type>
+    <staff>2</staff>
+   </note>
+  </measure>
+ </part>
+</score-partwise>

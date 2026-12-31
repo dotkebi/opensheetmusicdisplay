@@ -1,0 +1,271 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+ <part-list>
+  <score-part id="Piano">
+   <part-name>Piano</part-name>
+  </score-part>
+ </part-list>
+ <part id="Piano">
+  <measure number="40">
+   <attributes>
+    <divisions>12</divisions>
+    <key>
+     <fifths>-3</fifths>
+    </key>
+    <time symbol="cut">
+     <beats>2</beats>
+     <beat-type>2</beat-type>
+    </time>
+    <staves>2</staves>
+    <clef number="1">
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+    <clef number="2">
+     <sign>F</sign>
+     <line>4</line>
+    </clef>
+   </attributes>
+   <note id="Piano-m40-v1-e1-n1">
+    <pitch>
+     <step>B</step>
+     <alter>-1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>36</duration>
+    <tie type="stop" />
+    <voice>1</voice>
+    <type>half</type>
+    <dot />
+    <stem>up</stem>
+    <staff>1</staff>
+    <notations>
+     <tied type="stop" />
+     <slur type="stop" number="1" placement="above" orientation="over" />
+    </notations>
+   </note>
+   <backup>
+    <duration>24</duration>
+   </backup>
+   <direction placement="below">
+    <direction-type>
+     <wedge type="diminuendo" number="1" />
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <forward>
+    <duration>24</duration>
+   </forward>
+   <note id="Piano-m40-v1-h1-n1" print-object="no">
+    <rest />
+    <duration>12</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <staff>1</staff>
+   </note>
+   <direction placement="below">
+    <direction-type>
+     <wedge type="stop" number="1" />
+    </direction-type>
+    <staff>1</staff>
+   </direction>
+   <backup>
+    <duration>48</duration>
+   </backup>
+   <note id="Piano-m40-v2-e1-n1">
+    <pitch>
+     <step>C</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>24</duration>
+    <voice>2</voice>
+    <type>half</type>
+    <stem>down</stem>
+    <staff>1</staff>
+   </note>
+   <note id="Piano-m40-v2-e2-n1">
+    <pitch>
+     <step>D</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>24</duration>
+    <voice>2</voice>
+    <type>half</type>
+    <stem>down</stem>
+    <staff>1</staff>
+    <notations>
+     <slur type="stop" number="2" placement="below" orientation="under" />
+    </notations>
+   </note>
+   <backup>
+    <duration>48</duration>
+   </backup>
+   <note id="Piano-m40-v3-e1-n1">
+    <rest>
+     <display-step>F</display-step>
+     <display-octave>4</display-octave>
+    </rest>
+    <duration>12</duration>
+    <voice>3</voice>
+    <type>quarter</type>
+    <staff>1</staff>
+   </note>
+   <note id="Piano-m40-v3-e2-n1">
+    <pitch>
+     <step>E</step>
+     <alter>-1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>12</duration>
+    <voice>3</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>1</staff>
+   </note>
+   <note id="Piano-m40-v3-e2-n2">
+    <chord />
+    <pitch>
+     <step>A</step>
+     <alter>-1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>12</duration>
+    <voice>3</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>1</staff>
+   </note>
+   <note id="Piano-m40-v3-e3-n1">
+    <rest>
+     <display-step>C</display-step>
+     <display-octave>5</display-octave>
+    </rest>
+    <duration>12</duration>
+    <voice>3</voice>
+    <type>quarter</type>
+    <staff>1</staff>
+   </note>
+   <note id="Piano-m40-v3-e4-n1">
+    <pitch>
+     <step>A</step>
+     <alter>-1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>12</duration>
+    <voice>3</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>1</staff>
+   </note>
+   <note id="Piano-m40-v3-e4-n2">
+    <chord />
+    <pitch>
+     <step>B</step>
+     <alter>-1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>12</duration>
+    <voice>3</voice>
+    <type>quarter</type>
+    <stem>up</stem>
+    <staff>1</staff>
+   </note>
+   <backup>
+    <duration>48</duration>
+   </backup>
+   <note id="Piano-m40-v5-e1-n1">
+    <pitch>
+     <step>F</step>
+     <octave>2</octave>
+    </pitch>
+    <duration>24</duration>
+    <voice>5</voice>
+    <type>half</type>
+    <stem>up</stem>
+    <staff>2</staff>
+    <notations>
+     <arpeggiate number="1" />
+    </notations>
+   </note>
+   <note id="Piano-m40-v5-e1-n2">
+    <chord />
+    <pitch>
+     <step>E</step>
+     <alter>-1</alter>
+     <octave>3</octave>
+    </pitch>
+    <duration>24</duration>
+    <voice>5</voice>
+    <type>half</type>
+    <stem>up</stem>
+    <staff>2</staff>
+    <notations>
+     <arpeggiate number="1" />
+    </notations>
+   </note>
+   <note id="Piano-m40-v5-e1-n3">
+    <chord />
+    <pitch>
+     <step>A</step>
+     <alter>-1</alter>
+     <octave>3</octave>
+    </pitch>
+    <duration>24</duration>
+    <voice>5</voice>
+    <type>half</type>
+    <stem>up</stem>
+    <staff>2</staff>
+    <notations>
+     <arpeggiate number="1" />
+    </notations>
+   </note>
+   <note id="Piano-m40-v5-e2-n1">
+    <pitch>
+     <step>B</step>
+     <alter>-1</alter>
+     <octave>2</octave>
+    </pitch>
+    <duration>24</duration>
+    <voice>5</voice>
+    <type>half</type>
+    <stem>down</stem>
+    <staff>2</staff>
+    <notations>
+     <slur type="stop" number="3" placement="below" orientation="under" />
+     <arpeggiate number="1" />
+    </notations>
+   </note>
+   <note id="Piano-m40-v5-e2-n2">
+    <chord />
+    <pitch>
+     <step>F</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>24</duration>
+    <voice>5</voice>
+    <type>half</type>
+    <stem>down</stem>
+    <staff>2</staff>
+    <notations>
+     <arpeggiate number="1" />
+    </notations>
+   </note>
+   <note id="Piano-m40-v5-e2-n3">
+    <chord />
+    <pitch>
+     <step>A</step>
+     <alter>-1</alter>
+     <octave>3</octave>
+    </pitch>
+    <duration>24</duration>
+    <voice>5</voice>
+    <type>half</type>
+    <stem>down</stem>
+    <staff>2</staff>
+    <notations>
+     <arpeggiate number="1" />
+    </notations>
+   </note>
+  </measure>
+ </part>
+</score-partwise>

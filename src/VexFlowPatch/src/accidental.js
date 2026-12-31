@@ -498,9 +498,14 @@ export class Accidental extends Modifier {
 
     // Accidentals attached to grace notes are rendered smaller.
     if (this.note.getCategory() === 'gracenotes') {
-      this.render_options.font_scale = 25;
-      this.reset();
+      this.setCueSize();
     }
+  }
+
+  // VexFlowPatch: the size at a grace note or a small (cue) notehead
+  setCueSize() {
+    this.render_options.font_scale = 25;
+    this.reset();
   }
 
   // If called, draws parenthesis around accidental.

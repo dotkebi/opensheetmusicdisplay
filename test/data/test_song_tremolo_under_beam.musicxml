@@ -1,0 +1,258 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+ <part-list>
+  <score-part id="P">
+   <part-name>Piano</part-name>
+   <part-abbreviation>Pno.</part-abbreviation>
+  </score-part>
+ </part-list>
+ <part id="P">
+  <measure number="35">
+   <attributes>
+    <divisions>16</divisions>
+    <key>
+     <cancel>1</cancel>
+     <fifths>-3</fifths>
+    </key>
+    <time>
+     <beats>3</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <staves>2</staves>
+    <clef number="1">
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+    <clef number="2">
+     <sign>F</sign>
+     <line>4</line>
+    </clef>
+   </attributes>
+   <note id="n-P-35-v1-s1-e1-1">
+    <pitch>
+     <step>B</step>
+     <alter>-1</alter>
+     <octave>3</octave>
+    </pitch>
+    <duration>16</duration>
+    <voice>1</voice>
+    <type>half</type>
+    <time-modification>
+     <actual-notes>2</actual-notes>
+     <normal-notes>1</normal-notes>
+    </time-modification>
+    <stem>up</stem>
+    <staff>1</staff>
+    <notations>
+     <ornaments>
+      <tremolo type="start">3</tremolo>
+     </ornaments>
+    </notations>
+   </note>
+   <note id="n-P-35-v1-s1-e1-2">
+    <chord />
+    <pitch>
+     <step>E</step>
+     <alter>-1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>16</duration>
+    <voice>1</voice>
+    <type>half</type>
+    <time-modification>
+     <actual-notes>2</actual-notes>
+     <normal-notes>1</normal-notes>
+    </time-modification>
+    <stem>up</stem>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-35-v1-s1-e2-1">
+    <pitch>
+     <step>B</step>
+     <alter>-1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>16</duration>
+    <voice>1</voice>
+    <type>half</type>
+    <time-modification>
+     <actual-notes>2</actual-notes>
+     <normal-notes>1</normal-notes>
+    </time-modification>
+    <stem>up</stem>
+    <staff>1</staff>
+    <notations>
+     <ornaments>
+      <tremolo type="stop">3</tremolo>
+     </ornaments>
+    </notations>
+   </note>
+   <note id="n-P-35-v1-s1-e3-1">
+    <pitch>
+     <step>B</step>
+     <alter>-1</alter>
+     <octave>3</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <time-modification>
+     <actual-notes>2</actual-notes>
+     <normal-notes>1</normal-notes>
+    </time-modification>
+    <stem>up</stem>
+    <staff>1</staff>
+    <beam number="1">begin</beam>
+    <notations>
+     <ornaments>
+      <tremolo type="start">3</tremolo>
+     </ornaments>
+    </notations>
+   </note>
+   <note id="n-P-35-v1-s1-e3-2">
+    <chord />
+    <pitch>
+     <step>E</step>
+     <alter>-1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <time-modification>
+     <actual-notes>2</actual-notes>
+     <normal-notes>1</normal-notes>
+    </time-modification>
+    <stem>up</stem>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-35-v1-s1-e4-1">
+    <pitch>
+     <step>B</step>
+     <alter>-1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <time-modification>
+     <actual-notes>2</actual-notes>
+     <normal-notes>1</normal-notes>
+    </time-modification>
+    <stem>up</stem>
+    <staff>1</staff>
+    <beam number="1">end</beam>
+    <notations>
+     <ornaments>
+      <tremolo type="stop">3</tremolo>
+     </ornaments>
+    </notations>
+   </note>
+   <note id="n-P-35-v1-s1-e5-1">
+    <pitch>
+     <step>B</step>
+     <alter>-1</alter>
+     <octave>3</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <time-modification>
+     <actual-notes>2</actual-notes>
+     <normal-notes>1</normal-notes>
+    </time-modification>
+    <stem>up</stem>
+    <staff>1</staff>
+    <beam number="1">begin</beam>
+    <notations>
+     <ornaments>
+      <tremolo type="start">3</tremolo>
+     </ornaments>
+    </notations>
+   </note>
+   <note id="n-P-35-v1-s1-e5-2">
+    <chord />
+    <pitch>
+     <step>E</step>
+     <alter>-1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <time-modification>
+     <actual-notes>2</actual-notes>
+     <normal-notes>1</normal-notes>
+    </time-modification>
+    <stem>up</stem>
+    <staff>1</staff>
+   </note>
+   <note id="n-P-35-v1-s1-e6-1">
+    <pitch>
+     <step>G</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>4</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <time-modification>
+     <actual-notes>2</actual-notes>
+     <normal-notes>1</normal-notes>
+    </time-modification>
+    <stem>up</stem>
+    <staff>1</staff>
+    <beam number="1">end</beam>
+    <notations>
+     <ornaments>
+      <tremolo type="stop">3</tremolo>
+     </ornaments>
+    </notations>
+   </note>
+   <backup>
+    <duration>48</duration>
+   </backup>
+   <note id="n-P-35-v1-s2-e1-1">
+    <pitch>
+     <step>G</step>
+     <octave>2</octave>
+    </pitch>
+    <duration>24</duration>
+    <voice>4</voice>
+    <type>half</type>
+    <dot />
+    <time-modification>
+     <actual-notes>2</actual-notes>
+     <normal-notes>1</normal-notes>
+    </time-modification>
+    <stem>up</stem>
+    <staff>2</staff>
+    <notations>
+     <ornaments>
+      <tremolo type="start">3</tremolo>
+     </ornaments>
+    </notations>
+   </note>
+   <note id="n-P-35-v1-s2-e2-1">
+    <pitch>
+     <step>G</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>24</duration>
+    <voice>4</voice>
+    <type>half</type>
+    <dot />
+    <time-modification>
+     <actual-notes>2</actual-notes>
+     <normal-notes>1</normal-notes>
+    </time-modification>
+    <stem>up</stem>
+    <staff>2</staff>
+    <notations>
+     <ornaments>
+      <tremolo type="stop">3</tremolo>
+     </ornaments>
+    </notations>
+   </note>
+  </measure>
+ </part>
+</score-partwise>

@@ -20,7 +20,7 @@ function beamsOverOtherVoices(staffEntries: GraphicalStaffEntry[], stave: any): 
     for (const staffEntry of staffEntries) {
         for (const gve of staffEntry.graphicalVoiceEntries) {
             const note: any = noteOf(gve);
-            if (!note?.getKeyProps || gve.parentVoiceEntry.IsGrace || !gve.notes[0]?.sourceNote.IsCueNote) {
+            if (!note?.getKeyProps || gve.parentVoiceEntry.IsGrace || !gve.isCue) {
                 continue;
             }
             entriesOf.set(note, staffEntry);
@@ -39,7 +39,7 @@ function beamsOverOtherVoices(staffEntries: GraphicalStaffEntry[], stave: any): 
         const heads: number[] = [].concat(...notes.map(note => note.getKeyProps().map((key: any) => key.line * dir)));
         const others: GraphicalVoiceEntry[] = [].concat(...notes.map(note =>
             entriesOf.get(note).graphicalVoiceEntries.filter(gve => !gve.parentVoiceEntry.IsGrace && noteOf(gve)?.getKeyProps &&
-                !noteOf(gve).isRest() && gve.notes[0].sourceNote.PrintObject && !gve.notes[0].sourceNote.IsCueNote)));
+                !noteOf(gve).isRest() && gve.notes[0].sourceNote.PrintObject && !gve.isCue)));
         if (others.length > 0 && others.every(gve => noteOf(gve).getStave() === stave &&
             noteOf(gve).getKeyProps().every((key: any) => key.line * dir > Math.max(...heads)))) {
             result.set(beam, others);

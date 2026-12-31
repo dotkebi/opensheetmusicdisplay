@@ -526,6 +526,23 @@ export class StaveNote extends StemmableNote {
     return false;
   }
 
+  // VexFlowPatch: notes of other voices whose stem is hidden with <stem>none</stem> read as notes of the chord of the one
+  //   voice with a stem, and stand where that chord's notes would: in its column, or, a second apart, the upper note right
+  //   of the stem and the lower one left (Mack/Johnson, Charleston, piano m1, m3 and m5: inner notes tied into a voice with
+  //   stems of its own). Among three voices the middle note was moved right, and of a second the lower note.
+  //   Not with a unison, or among three voices with a second. Same as vexflow-dart (StaveNote._placeStemlessAsChord).
+  static placeStemlessAsChord(notes) {
+    if (notes.length < 2 || notes.some(note => note.isRest() || !note.hasStem() || note.osmdInvisible) ||
+        notes.filter(note => !note.osmdStemless).length !== 1) return false;
+    const bottom = note => note.getKeyProps()[0].line;
+    const sorted = [...notes].sort((a, b) => bottom(b) - bottom(a));
+    const nearest = Math.min(...sorted.slice(1).map((note, i) => bottom(sorted[i]) - note.getKeyProps().slice(-1)[0].line));
+    if (nearest >= 1) return true;
+    if (nearest <= 0 || sorted.length !== 2) return false;
+    sorted[0].setXShift(sorted[1].getVoiceShiftWidth());
+    return true;
+  }
+
   // VexFlowPatch: two voices (among two or three) with explicit stems the same way, unbeamed, a third or more apart, the
   //   third voice's stem the other way beyond them. Of the same duration they read as a chord, as above. Otherwise the lower
   //   one stands a little to the right of the upper one, each with its own stem, as engraved and as placeParallelVoices()
@@ -718,6 +735,8 @@ export class StaveNote extends StemmableNote {
         [notesList[a], notesList[b]] = [notesList[b], notesList[a]];
       }
     }
+
+    if (StaveNote.placeStemlessAsChord(notes)) return true;
 
     let noteU = notesList[0];
     const noteM = voices > 2 ? notesList[1] : null;
@@ -1140,6 +1159,8 @@ export class StaveNote extends StemmableNote {
     this.keys = noteStruct.keys;
     this.clef = noteStruct.clef;
     this.octave_shift = noteStruct.octave_shift;
+    // VexFlowPatch: the indices of the keys with small (cue) noteheads in a chord whose other notes are full-size
+    this.cue_keys = noteStruct.cue_keys || [];
     this.beam = null;
 
     // Pull note rendering properties
@@ -1276,7 +1297,7 @@ export class StaveNote extends StemmableNote {
         displaced,
         stem_direction: stemDirection,
         custom_glyph_code: noteProps.code,
-        glyph_font_scale: this.render_options.glyph_font_scale,
+        glyph_font_scale: this.render_options.glyph_font_scale * (this.cue_keys.includes(i) ? 0.66 : 1), // see GraceNote.SCALE
         x_shift: noteProps.shift_right,
         stem_up_x_offset: noteProps.stem_up_x_offset,
         stem_down_x_offset: noteProps.stem_down_x_offset,
@@ -1287,6 +1308,10 @@ export class StaveNote extends StemmableNote {
       });
       if (notehead.isLedgerLinedRest) {
         this.hasLedgerLinedRest = true;
+      }
+      if (this.cue_keys.includes(i) && stemDirection === Stem.UP) {
+        // VexFlowPatch: a cue notehead's right edge is at the chord's stem too
+        notehead.cue_shift = this.getGlyphWidth() - notehead.getWidth();
       }
       notehead.id = this.stem.id = Vex.Prefix(`${this.getAttribute("id")}-stem${i}`);
 
@@ -1657,6 +1682,9 @@ export class StaveNote extends StemmableNote {
   addModifier(index, modifier) {
     modifier.setNote(this);
     modifier.setIndex(index);
+    if (this.cue_keys.includes(index) && modifier.getCategory() === 'accidentals') {
+      modifier.setCueSize(); // VexFlowPatch: as small as a grace note's
+    }
     this.modifiers.push(modifier);
     this.setPreFormatted(false);
     return this;
@@ -1792,11 +1820,11 @@ export class StaveNote extends StemmableNote {
       }
 
       if (displacedX === null && notehead.isDisplaced()) {
-        displacedX = notehead.getAbsoluteX();
+        displacedX = notehead.getAbsoluteX() - notehead.cue_shift;
       }
 
       if (nonDisplacedX === null && !notehead.isDisplaced()) {
-        nonDisplacedX = notehead.getAbsoluteX();
+        nonDisplacedX = notehead.getAbsoluteX() - notehead.cue_shift;
       }
 
       highestLine = line > highestLine ? line : highestLine;

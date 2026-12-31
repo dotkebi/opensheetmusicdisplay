@@ -124,6 +124,9 @@ export class NoteHead extends Note {
       this.stem_down_y_shift = head_options.stem_down_y_shift || 0;
     }
 
+    // VexFlowPatch: x shift of a small (cue) notehead to the up stem of its chord, see StaveNote.buildNoteHeads()
+    this.cue_shift = 0;
+
     this.style = head_options.style;
     this.slashed = head_options.slashed;
 
@@ -170,7 +173,7 @@ export class NoteHead extends Note {
     // by half the stem width in order to maintain a slight overlap with the stem
     const displacementStemAdjustment = (Stem.WIDTH / 2);
 
-    return x + (this.displaced
+    return x + this.cue_shift + (this.displaced
       ? (this.width - displacementStemAdjustment) * this.stem_direction
       : 0
     );

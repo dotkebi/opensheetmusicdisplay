@@ -38,6 +38,16 @@ describe("Forward to the barline", () => {
         expect(measures.map(m => m.AbsoluteTimestamp.RealValue)).to.deep.equal([0, 0.5, 1, 1.5, 2, 2.5]);
     });
 
+    // Herbert, I Want What I Want When I Want It, piano m11-12: a small B-flat 1 after everything else in the measure, slurred over
+    //   the barline.
+    it("adds no time for a grace note after a forward to the barline", async () => {
+        osmd.clear();
+        await osmd.load(TestUtils.getScore("test_grace_alone_before_barline.musicxml"));
+        const measures: SourceMeasure[] = osmd.Sheet.SourceMeasures;
+        expect(measures.map(m => m.Duration.RealValue)).to.deep.equal([0.75, 0.75, 0.75]);
+        expect(measures.map(m => m.AbsoluteTimestamp.RealValue)).to.deep.equal([0, 0.75, 1.5]);
+    });
+
     /** Whether each measure is drawn as one of its own, with a width. */
     function drawnAlone(): boolean[] {
         return osmd.Sheet.SourceMeasures.map((measure, index) => !measure.isReducedToMultiRest && !measure.multipleRestMeasures &&

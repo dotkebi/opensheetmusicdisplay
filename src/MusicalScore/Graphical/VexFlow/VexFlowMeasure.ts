@@ -1070,7 +1070,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
         // StaveNote collision pass. Separate it from a simultaneous stem.
         for (const entry of this.staffEntries) {
             for (const voice of entry.graphicalVoiceEntries) {
-                if (!voice.notes[0]?.sourceNote.IsCueNote || voice.parentVoiceEntry.IsGrace) { continue; }
+                if (!voice.isCue || voice.parentVoiceEntry.IsGrace) { continue; }
                 const cue: any = (voice as VexFlowVoiceEntry).vfStaveNote;
                 if (!cue || cue.isRest()) { continue; }
                 const main: any[] = entry.graphicalVoiceEntries.filter(v => v !== voice &&
@@ -1200,7 +1200,9 @@ export class VexFlowMeasure extends GraphicalMeasure {
      * beside the head (Rachmaninoff, Cello Sonata Op. 19 IV, Piano m4, m74: a quarter and an 8th rest over the heads of the whole
      * notes). A rest on a line between the heads of a chord stands left of the chord, as printed, where there is room after what
      * comes before it: over or under the chord it can end on its own voice's beam or on the chord's stem (Monaco, You Made Me Love
-     * You, Piano m28; Cohan, You're a Grand Old Flag, Piano m57: octaves of the upper voice around the lower voice's rests).
+     * You, Piano m28; Cohan, You're a Grand Old Flag, Piano m57: octaves of the upper voice around the lower voice's rests). So
+     * does one between the heads of two voices that are too close for it (Kern, Why Was I Born, Piano m40: a quarter rest between a
+     * dotted half B flat 4 and a half C4).
      * Not a whole-measure rest in the middle of the measure. What the last call did is taken back first. Same as osmd-dart
      * (clearRestsOfHeldNotes()).
      */
@@ -1276,9 +1278,10 @@ export class VexFlowMeasure extends GraphicalMeasure {
     }
 
     /** Makes room left of a chord with accidentals for the rest that clearPositionedRestsOfHeads() puts there: the accidentals take
-     *  the room there is before a chord without them. Called once the notes are made, before they are formatted. */
+     *  the room there is before a chord without them. Also left of the notes of two voices the rest has no room between.
+     *  Called once the notes are made, before they are formatted. */
     private reserveRoomForRestsInChords(): void {
-        for (const staffEntry of this.staffEntries.slice(1)) {
+        for (const staffEntry of this.staffEntries) {
             const notes: any[] = staffEntry.graphicalVoiceEntries.filter(gve => !gve.parentVoiceEntry.IsGrace)
                 .map(gve => (gve as VexFlowVoiceEntry).vfStaveNote).filter((note: any) => !!note?.getKeyProps);
             for (const rest of notes) {
@@ -1286,6 +1289,13 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     continue;
                 }
                 const line: number = rest.getKeyLine(0);
+                if (VexFlowMeasure.isRestBetweenVoices(rest, notes)) {
+                    rest.setExtraLeftPx(rest.getGlyphWidth());
+                    continue;
+                }
+                if (staffEntry === this.staffEntries[0]) {
+                    continue; // (there is room after the barline)
+                }
                 if (notes.some(note => {
                     const lines: number[] = note.getKeyProps().map((props: any) => props.line);
                     const modifiers: any[] = note.getModifiers?.() ?? note.modifiers ?? [];
@@ -1300,10 +1310,43 @@ export class VexFlowMeasure extends GraphicalMeasure {
         }
     }
 
+    /** Whether the rest is on a line between the heads of two of the notes of other voices at its time, one over and one under it,
+     *  with too little room for it between them. */
+    private static isRestBetweenVoices(rest: any, notes: any[]): boolean {
+        const line: number = rest.getKeyLine(0);
+        let over: number = Infinity;
+        let under: number = -Infinity;
+        for (const note of notes) {
+            if (note.isRest() || note.osmdInvisible || note.getStave() !== rest.getStave()) {
+                continue;
+            }
+            const modifiers: any[] = note.getModifiers?.() ?? note.modifiers ?? [];
+            if (modifiers.some(modifier => ["accidentals", "strokes"].includes(modifier.getCategory?.()))) {
+                return false;
+            }
+            const lines: number[] = note.getKeyProps().map((props: any) => props.line);
+            if (Math.min(...lines) > line) {
+                over = Math.min(over, Math.min(...lines) - 0.5);
+            } else if (Math.max(...lines) < line) {
+                under = Math.max(under, Math.max(...lines) + 0.5);
+            } else {
+                return false;
+            }
+        }
+        return over < Infinity && under > -Infinity && (line + rest.glyph.line_above > over || line - rest.glyph.line_below < under);
+    }
+
     /** The left end of the one chord at the staff entry with heads both over and under the rest's line, with its accidentals beside
-     *  the rest (which reaches from the line low to high). Undefined without such a chord, or where it has an arpeggio. */
+     *  the rest (which reaches from the line low to high); that of the notes of two voices, see isRestBetweenVoices(). Undefined
+     *  without either, or where the chord has an arpeggio. */
     private static leftOfChordAround(staffEntry: GraphicalStaffEntry, rest: any, low: number, high: number): number {
         const line: number = rest.getKeyLine(0);
+        const notes: any[] = staffEntry.graphicalVoiceEntries.filter(gve => !gve.parentVoiceEntry.IsGrace)
+            .map(gve => (gve as VexFlowVoiceEntry).vfStaveNote)
+            .filter((note: any) => !!note?.getKeyProps && !note.isRest() && !note.osmdInvisible && note.getStave() === rest.getStave());
+        if (VexFlowMeasure.isRestBetweenVoices(rest, notes)) {
+            return Math.min(...notes.map(note => note.getNoteHeadBeginX()));
+        }
         for (const gve of staffEntry.graphicalVoiceEntries) {
             const note: any = (gve as VexFlowVoiceEntry).vfStaveNote;
             if (!note?.getKeyProps || note.isRest() || gve.parentVoiceEntry.IsGrace || note.osmdInvisible ||
@@ -1533,7 +1576,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
         for (const entry of this.staffEntries) {
             for (const gve of entry.graphicalVoiceEntries) {
                 const note: any = (gve as VexFlowVoiceEntry).vfStaveNote;
-                if (note && gve.notes[0]?.sourceNote.IsCueNote && gve.notes[0].sourceNote.PrintObject &&
+                if (note && gve.isCue && gve.notes[0].sourceNote.PrintObject &&
                     gve.parentVoiceEntry.Articulations.some(a => a.printObject && a.articulationEnum === ArticulationEnum.staccato) &&
                     note.getStemDirection() === VF.Stem.DOWN && Math.max(...note.getKeyProps().map((k: any) => k.line)) <= 2.5) {
                     accents.push(note);
@@ -1546,14 +1589,14 @@ export class VexFlowMeasure extends GraphicalMeasure {
             for (const gve of entries) {
                 const rest: any = gve.vfStaveNote;
                 if (rest.isRest() && rest.isCenterAligned() && !rest.osmdExplicitRest && !rest.osmdInvisible &&
-                    rest.getKeyLine(0) === 4 && accents.some(cue => cue.getStave() === rest.getStave() &&
+                    rest.getKeyLine(0) === 4 && accents.some(accent => accent.getStave() === rest.getStave() &&
                         Math.abs(cue.getAbsoluteX() + cue.getXShift() + cue.getGlyphWidth() / 2 -
                         (rest.getAbsoluteX() + rest.getXShift() + rest.getGlyphWidth() / 2)) < 11)) {
                     rest.setXShift(rest.getXShift() - 9);
                     rest.osmdCueRestShift = -9;
                 }
             }
-            const cues: any[] = entries.filter(gve => gve.notes[0].sourceNote.IsCueNote && !gve.notes[0].sourceNote.isRest())
+            const cues: any[] = entries.filter(gve => gve.isCue && !gve.notes[0].sourceNote.isRest())
                 .map(gve => gve.vfStaveNote);
             if (cues.length !== 1) {
                 continue;
@@ -1562,7 +1605,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
             const lines: number[] = cue.getKeyProps().map((key: any) => key.line);
             for (const gve of entries) {
                 const rest: any = gve.vfStaveNote;
-                if (!rest.isRest() || gve.notes[0].sourceNote.IsCueNote || gve.notes[0].sourceNote.Length.RealValue > 0.375 ||
+                if (!rest.isRest() || gve.isCue || gve.notes[0].sourceNote.Length.RealValue > 0.375 ||
                     rest.osmdExplicitRest || rest.osmdInvisible || rest.isCenterAligned() || rest.getStave() !== cue.getStave()) {
                     continue;
                 }
@@ -1629,7 +1672,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 }
                 entriesOfVoice.get(voice).push(gve);
                 // (cue notes: clearRestsOfCueNotes() places the rests at them)
-                if (!note.isRest() && !note.osmdInvisible && !gve.notes[0].sourceNote.IsCueNote && note.getStave() === this.stave) {
+                if (!note.isRest() && !note.osmdInvisible && !gve.isCue && note.getStave() === this.stave) {
                     const start: number = gve.parentVoiceEntry.Timestamp.RealValue;
                     sounding.push({ voice: voice, start: start, end: start + gve.notes[0].sourceNote.Length.RealValue });
                 }
@@ -2121,7 +2164,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
      * Medium High, 23 Pietà, Signore m110 at app width 834; in 7 files 26 such ties on the web and in the app).
      * The part starts 0.3 staff spaces after the glyphs of the clef, key and time signature at the start of the stave
      * (Vexflow leaves 1 px, 0.1 spaces, after each accidental of a key signature, so 0.2 spaces after its box). When the
-     * part is then shorter than 1.5 staff spaces, it runs to the middle of the note head, as fitShortTieToNoteheads()
+     * part is then shorter than SystemStartTieContinuationLength, it runs to the middle of the note head, as fitShortTieToNoteheads()
      * ends a short tie; the end stays at the note head's edge where the note's stem is on the tie's side (a stem-down
      * note under a tie below), and for displaced (second-interval) note heads. In front of an accidental of the chord that
      * it would run through it ends before that, where one staff space is left for it (Herbert, I'm Falling in Love with
@@ -2166,8 +2209,9 @@ export class VexFlowMeasure extends GraphicalMeasure {
             return;
         }
         let end: number = lastX;
-        // (1.5 spaces long where the measure made room for it, reserveFirstNoteRoom(): not shorter, whatever the rounding)
-        if (lastX - start < 1.5 * space - 1e-6 && last.getExtraLeftPx() === 0 && last.getExtraRightPx() === 0) {
+        // (SystemStartTieContinuationLength long where the measure made room for it, reserveFirstNoteRoom(): not shorter, whatever the rounding)
+        if (lastX - start < VexFlowMeasure.SystemStartTieContinuationLength * space - 1e-6 &&
+                        last.getExtraLeftPx() === 0 && last.getExtraRightPx() === 0) {
             if (!(direction > 0 && last.hasStem() && last.getStemDirection() === VF.Stem.DOWN)) {
                 end = (last.getNoteHeadBeginX() + last.getNoteHeadEndX()) / 2;
             }
@@ -2188,7 +2232,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
      * a tie below) and for displaced (second-interval) note heads, it stayed 1 staff space long, a small curl behind the
      * key signature (24 Italian Songs, Medium High, 23 Pietà, Signore m78 at app width 834; Schumann, Myrthen: 51 such
      * ties on the web). The notes of the measure, on all its staves, start further right by as much as the shortest of
-     * these parts needs to be 1.5 staff spaces long, where no part needs it the measure stays as it was.
+     * these parts needs to be SystemStartTieContinuationLength long, where no part needs it the measure stays as it was.
      * Called by MusicSystemBuilder for the first measure of a system, after its begin instructions were added, so before
      * its notes are formatted at the system's widths: the first tick of a measure is at the same x at every width
      * (Formatter.preFormat() distributes the space after it), so the notes as formatted for the measure's minimum width
@@ -2450,7 +2494,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
     }
 
     /** By how many pixels the shortest part of a tie continued into a first note of this measure would be shorter than
-     * 1.5 staff spaces, as fitTieContinuationToSystemStart() will draw it if this measure starts a system (0 if none is).
+     * SystemStartTieContinuationLength, as fitTieContinuationToSystemStart() will draw it if this measure starts a system (0 if none is).
      */
     private systemStartTieShortfall(): number {
         const stave: any = this.stave;
@@ -2502,17 +2546,23 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     if (beforeAccidental !== undefined) {
                         shortfall = Math.max(shortfall, space - (beforeAccidental + offset - start));
                     }
-                    if (lastX - start < 1.5 * space - 1e-6 && last.getExtraLeftPx() === 0 && last.getExtraRightPx() === 0) {
+                    if (lastX - start < VexFlowMeasure.SystemStartTieContinuationLength * space - 1e-6 &&
+                        last.getExtraLeftPx() === 0 && last.getExtraRightPx() === 0) {
                         if (!(direction > 0 && last.hasStem() && last.getStemDirection() === VF.Stem.DOWN)) {
                             end = (last.getNoteHeadBeginX() + last.getNoteHeadEndX()) / 2 + offset;
                         }
                     }
-                    shortfall = Math.max(shortfall, 1.5 * space - (end - start));
+                    shortfall = Math.max(shortfall, VexFlowMeasure.SystemStartTieContinuationLength * space - (end - start));
                 }
             }
         }
         return shortfall;
     }
+
+    /** The shortest, in staff spaces, the part of a tie continued from the previous system to a note at its start is drawn. At
+     *  1.5 it still read as a small curl of the key signature next to the note (Romberg, Stouthearted Men, piano m69 and m71 in
+     *  the app). As osmd-dart systemStartTieContinuationLength. */
+    public static readonly SystemStartTieContinuationLength: number = 2;
 
     /** The length, in staff spaces, of the part of a slur continued from the previous system to a note at its start: from
      *  where the continued part starts to the middle of the note's head. With the note right after the key signature, the
@@ -3360,7 +3410,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 for (const [other, otherEntries] of entriesOfVoice) {
                     if (other !== voice) {
                         // (cue notes: clearRestsOfCueNotes() places the rests at them)
-                        otherEntries.filter(gve => !gve.notes[0]?.sourceNote.IsCueNote).forEach(gve => beams.add((gve as any).vfStaveNote.beam));
+                        otherEntries.filter(gve => !gve.isCue).forEach(gve => beams.add((gve as any).vfStaveNote.beam));
                     }
                 }
                 for (const beam of beams) {
@@ -4574,6 +4624,11 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     // the group's arc starts at the grace note the XML slurs to the main note
                     (graceNoteGroup as any).slur_grace_index = Math.max(0, gracesOfMainNote.findIndex(
                         (graceGve: GraphicalVoiceEntry) => graceGve.parentVoiceEntry.StartsGraceGroupSlur));
+                    // and ends at the main chord's note the XML slurs it to, when it names another one than the first
+                    const slurEndNote: Note = gracesOfMainNote.find(
+                        (graceGve: GraphicalVoiceEntry) => graceGve.parentVoiceEntry.StartsGraceGroupSlur)?.parentVoiceEntry.GraceGroupSlurEndNote;
+                    (graceNoteGroup as any).slur_end_key = !slurEndNote ? undefined :
+                        (gve.notes.find((n: GraphicalNote) => n.sourceNote === slurEndNote) as VexFlowGraphicalNote)?.vfnoteIndex;
                     // the group's arc to the main note follows the grace note's stem unless the XML places the slur
                     const graceSlurPlacement: PlacementEnum = gracesOfMainNote.find(
                         (graceGve: GraphicalVoiceEntry) => graceGve.parentVoiceEntry.DrawsGraceGroupSlur)?.parentVoiceEntry.GraceSlurPlacement;

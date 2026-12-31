@@ -144,12 +144,10 @@ export class VoiceEntry {
     /** Whether this grace note's group draws its own arc to the main note.
      *  A grace note's slur is read like any other slur (see VoiceGenerator). Only a slur that ends on the group's main note
      *  stays the group's arc (see Slur.isGraceGroupSlur); one to a later note is a GraphicalSlur instead. A slur mark without
-     *  a matching stop keeps the former group arc. As osmd_dart VoiceEntry.drawsGraceGroupSlur.
+     *  a matching stop keeps the former group arc. The slur can also start at another note of a grace chord than the first one,
+     *  which GraceSlur is read from (Herbert, Thine Alone, piano m40). As osmd_dart VoiceEntry.drawsGraceGroupSlur.
      */
     public get DrawsGraceGroupSlur(): boolean {
-        if (!this.graceSlur) {
-            return false;
-        }
         let resolved: boolean = false;
         for (const note of this.notes) {
             for (const slur of note.NoteSlurs) {
@@ -159,7 +157,19 @@ export class VoiceEntry {
                 }
             }
         }
-        return !resolved;
+        return this.graceSlur && !resolved;
+    }
+    /** The note of the main chord a slur of the XML runs to from this grace note, where the XML writes its end on another note
+     *  than the chord's first one (the one a slur to the chord as a whole is written on); undefined otherwise.
+     *  As osmd_dart VoiceEntry.graceGroupSlurEndNote. */
+    public get GraceGroupSlurEndNote(): Note {
+        for (const note of this.notes) {
+            const slur: Slur = note.NoteSlurs.find((s: Slur) => s.StartNote === note && s.isGraceGroupSlur());
+            if (slur) {
+                return slur.EndNote !== slur.EndNote.ParentVoiceEntry.Notes[0] ? slur.EndNote : undefined;
+            }
+        }
+        return undefined;
     }
     /** Whether a slur of the XML runs from this grace note to its group's main note: the group's arc starts here.
      *  As osmd_dart VoiceEntry.startsGraceGroupSlur. */
