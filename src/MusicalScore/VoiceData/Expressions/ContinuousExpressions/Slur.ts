@@ -14,6 +14,9 @@ export class Slur {
     private writtenStartNote: Note;
     private writtenEndNote: Note;
     public PlacementXml: PlacementEnum; // how the slur is placed in the XML
+    /** The side its stop is placed on in the XML, undefined without one: a slur between two staves can go from over a note of the
+     *  lower to under one of the upper (CrossStaffCurve.betweenFacingSides()). */
+    public EndPlacementXml: PlacementEnum;
     /** The slur's line in the XML (line-type), "dashed" or "dotted"; undefined: solid (Vivaldi, Concerto Op. 44 No. 11
      *  (Eulenburg): the editor's dotted slurs). See CurveLineType. */
     public LineType: string;

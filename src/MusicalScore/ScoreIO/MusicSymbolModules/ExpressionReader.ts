@@ -46,6 +46,9 @@ interface OpenDashes {
     /** The relative-y (tenths) of a <bracket>'s start, and how much higher its stop is (AbstractExpression.DashesRise). */
     startRelativeY?: number;
     rise?: number;
+    /** The relative-x (tenths) of a <bracket>'s start, and the line's ends from its note (AbstractExpression.DashesOffsets). */
+    startRelativeX?: number;
+    offsets?: [number, number];
     endMeasure?: SourceMeasure;
     endTimestamp?: Fraction;
 }
@@ -2142,6 +2145,7 @@ export class ExpressionReader {
                 lineType: bracket && (lineType === "solid" || lineType === "dotted") ? lineType : undefined,
                 startHook: bracket ? hook : undefined,
                 startRelativeY: bracket ? Number.parseFloat(dashesNode.attribute("relative-y")?.value) : undefined,
+                startRelativeX: bracket ? Number.parseFloat(dashesNode.attribute("relative-x")?.value) : undefined,
             };
             for (const word of this.wordExpressionsOfMeasure) {
                 if (word.placement === dashes.placement && word.timestamp.Equals(timestamp)) {
@@ -2159,6 +2163,10 @@ export class ExpressionReader {
                         dashes.endHook = hook;
                         const rise: number = (Number.parseFloat(dashesNode.attribute("relative-y")?.value) - dashes.startRelativeY) / 10;
                         dashes.rise = Number.isFinite(rise) && rise !== 0 ? rise : undefined;
+                        const stopX: number = Number.parseFloat(dashesNode.attribute("relative-x")?.value);
+                        if (currentMeasure === dashes.startMeasure && timestamp.Equals(dashes.startTimestamp) && stopX > dashes.startRelativeX) {
+                            dashes.offsets = [dashes.startRelativeX / 10, stopX / 10];
+                        }
                     }
                     this.finishDashesIfComplete(dashes);
                     break;
@@ -2200,6 +2208,7 @@ export class ExpressionReader {
                         dashes.expressionBefore = !word.timestamp.Equals(dashes.startTimestamp);
                     }
                 }
+                dashes.expression = this.wordOfFirstOfTwoDashes(dashes) ?? dashes.expression;
                 // Engravers put the line after a word at the end of a measure, so its dashes can start in the next measure
                 // (Reger, Suite Op.131d No.1 I m7-8: "cresc." in m7, the dashes from the start of m8).
                 if (!dashes.expression) {
@@ -2225,6 +2234,25 @@ export class ExpressionReader {
         this.dashesMeasureIndex = this.musicSheet.SourceMeasures.length; // the sheet has the measures before the one being read
         this.dashesMeasure = measure;
         this.wordExpressionsOfMeasure = [];
+    }
+
+    /** The word of dashes if another line that starts after them follows the same word: a dynamic and a tempo word at one time,
+     *  each with its line ("dim. - - -" over "ritard. - - -", Lalo, Cello Concerto I solo part m110: both went with "ritard." and
+     *  one was drawn), the first line that of the first word. Else undefined. As osmd-dart. */
+    private wordOfFirstOfTwoDashes(dashes: OpenDashes): AbstractExpression {
+        const wordsBefore: (line: OpenDashes) => WordExpressionPosition[] = (line: OpenDashes) =>
+            this.wordExpressionsOfMeasure.filter(word => word.placement === line.placement && word.timestamp.lte(line.startTimestamp));
+        const [first, last]: WordExpressionPosition[] = wordsBefore(dashes).slice(-2);
+        const isDynamic: (e: AbstractExpression) => boolean = (e: AbstractExpression) => e instanceof ContinuousDynamicExpression;
+        const isTempo: (e: AbstractExpression) => boolean = (e: AbstractExpression) => e instanceof AbstractTempoExpression;
+        if (!last || !first.timestamp.Equals(last.timestamp) ||
+            !(isDynamic(first.expression) && isTempo(last.expression) || isTempo(first.expression) && isDynamic(last.expression))) {
+            return undefined;
+        }
+        const other: boolean = this.openDashes.slice(this.openDashes.indexOf(dashes) + 1).some(line =>
+            !line.expression && !line.bracket && line.startMeasure === dashes.startMeasure && line.placement === dashes.placement &&
+            wordsBefore(line).pop() === last);
+        return other ? first.expression : undefined;
     }
 
     /** The last word of the measure before dashesMeasure, or two measures before if it is a gradual change ("cresc.", "rit."),
@@ -2267,6 +2295,7 @@ export class ExpressionReader {
         dashes.expression.DashesStartHook = dashes.startHook;
         dashes.expression.DashesEndHook = dashes.endHook;
         dashes.expression.DashesRise = dashes.rise;
+        dashes.expression.DashesOffsets = dashes.offsets;
         this.openDashes.splice(this.openDashes.indexOf(dashes), 1);
     }
     private closeOpenContinuousDynamic(openContinuousDynamicExpression: ContinuousDynamicExpression, endMeasure: SourceMeasure, timestamp: Fraction): void {

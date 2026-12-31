@@ -142,6 +142,9 @@ export class SlurReader {
                                 if (slur && slur.StartNote !== currentNote && !endsOwnSlur) {
                                     // normal case: the matching start of this number was read first
                                     slur.EndNote = currentNote;
+                                    if (slurPlacementXml !== PlacementEnum.NotYetDefined) {
+                                        slur.EndPlacementXml = slurPlacementXml;
+                                    }
                                     slur.HasUnattachedEnd = false;
                                     this.linkSlurToNotes(slur);
                                     delete openDict[slurNumber];
@@ -154,6 +157,9 @@ export class SlurReader {
                                     // without touching the open slurs, so it can't disturb normal slurs that reuse this number.
                                     const deferredStop: Slur = new Slur();
                                     deferredStop.EndNote = currentNote;
+                                    if (slurPlacementXml !== PlacementEnum.NotYetDefined) {
+                                        deferredStop.EndPlacementXml = slurPlacementXml;
+                                    }
                                     this.openStopBeforeStartDict[slurNumber] = deferredStop;
                                 } else {
                                     // The only open slur with this number started on this very note (its stop, if

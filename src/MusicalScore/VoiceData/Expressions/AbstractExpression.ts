@@ -26,6 +26,10 @@ export class AbstractExpression {
     /** How much higher a <bracket> line's stop is than its start, in units (negative: lower), by the relative-y of both: the line is
      *  drawn sloped (Popper, Elfentanz Op.39, cello m111-112: relative-y -15 to -9). Undefined: level. Same as osmd-dart. */
     public DashesRise: number;
+    /** The ends of a <bracket> line that starts and stops at one time, in units from the left edge of the note there, by the
+     *  relative-x of both: a short bracket under one chord (Lalo, Cello Concerto I, piano m153: over the two voices' heads the
+     *  hand plays together). Undefined: the line goes from its start to its stop in time. Same as osmd-dart. */
+    public DashesOffsets: [number, number];
     /** A <bracket> without a word at its start (an editorial bracket over notes): only its line and hooks are drawn,
      *  from the time of the expression, which has no text (see ExpressionReader.addWordlessBracketExpression()). */
     public DashesWithoutText: boolean;

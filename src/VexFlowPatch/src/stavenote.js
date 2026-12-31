@@ -294,6 +294,8 @@ function osmdSeparateRests(notes) {
       if (upper.getDuration() === lower.getDuration() && upper.getDots() === lower.getDots()) continue;
       // a half or whole rest OSMD put on a line stays there (osmdRestOnLine): only the other rest moves
       if (upper.osmdRestOnLine && lower.osmdRestOnLine) continue;
+      // nor rests put in each other's order (placeRestsAmongVoices())
+      if (upper.osmdSwappedOrder && lower.osmdSwappedOrder) continue;
       let upperLine = upper.getKeyLine(0);
       let lowerLine = lower.getKeyLine(0);
       for (let step = 0; step < 12 &&

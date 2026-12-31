@@ -448,6 +448,7 @@ export class GraphicalSlur extends GraphicalCurve {
             const obstacles: PointF2D[] = this.getObstacles(points, skyBottomLineCalculator) // without the point added if there is none
                 .concat(this.getStartDotCorners(headToHead || startBeside ? undefined : slurStartNote), this.articulationCorners,
                         this.getMeasureNumberCorners(staffLine));
+            const ink: PointF2D[] = this.inkBetweenEnds(points, staffLine);
 
             if (points.length === 0) {
                 const pointF: PointF2D = new PointF2D((endUpperLeft.x - startUpperRight.x) / 2 + startUpperRight.x,
@@ -592,7 +593,7 @@ export class GraphicalSlur extends GraphicalCurve {
                 this.retryBesideEndRest(rules, slurEndNote) ||
                 this.retryPastBesideFingerings(rules, staffLine, beside, startUpperRight.x, endUpperLeft.x, slurStartNote, slurEndNote) ||
                 this.retryPastEndAccidentals(rules, slurEndNote) ||
-                this.retryWithEndsOutward(rules, slurStartNote, slurEndNote, headToHead)) {
+                this.retryWithEndsOutward(rules, slurStartNote, slurEndNote, ink, headToHead)) {
                 return;
             }
             this.betweenOtherVoiceHeads(slurStartNote, slurEndNote, headToHead);
@@ -702,6 +703,7 @@ export class GraphicalSlur extends GraphicalCurve {
                                                                                    this.insideStaffPoints.has(point)),
                                                             skyBottomLineCalculator)
                 .concat(this.getStartDotCorners(headToHead || startBeside ? undefined : slurStartNote), this.articulationCorners);
+            const ink: PointF2D[] = between ? [] : this.inkBetweenEnds(points, staffLine); // (betweenVoices() has its own fit)
 
             if (points.length === 0) {
                 const pointF: PointF2D = new PointF2D((endLowerLeft.x - startLowerRight.x) / 2 + startLowerRight.x,
@@ -850,7 +852,7 @@ export class GraphicalSlur extends GraphicalCurve {
                 this.retryBesideEndRest(rules, slurEndNote) ||
                 this.retryPastBesideFingerings(rules, staffLine, beside, startLowerRight.x, endLowerLeft.x, slurStartNote, slurEndNote) ||
                 this.retryPastEndAccidentals(rules, slurEndNote) ||
-                this.retryWithEndsOutward(rules, slurStartNote, slurEndNote, headToHead || between !== undefined)) {
+                this.retryWithEndsOutward(rules, slurStartNote, slurEndNote, ink, headToHead || between !== undefined)) {
                 return;
             }
             this.betweenOtherVoiceHeads(slurStartNote, slurEndNote, headToHead || between !== undefined);
@@ -1115,6 +1117,9 @@ export class GraphicalSlur extends GraphicalCurve {
 
     /** The width (in units) of a grace note with its stem and flag, from its notehead's left edge. */
     private static readonly graceStemRange: number = 1.6;
+    /** graceStemRange of a slashed one: the slash's end stands out beyond the flag (Lalo, Cello Concerto I m67, III m140 and m148 in
+     *  the app: the slur's end ran through it). */
+    private static readonly graceSlashRange: number = 2;
     /** How far (in units) moveEndOverGraceNote() moves the slur's end at most. */
     private static readonly graceNoteMaxEndMove: number = 3;
     /** A slur narrower than this (in units) has its control points moved first, by up to graceNoteShortSlurArch. */
@@ -1145,13 +1150,14 @@ export class GraphicalSlur extends GraphicalCurve {
         const line: number[] = above ? staffLine.SkyLine : staffLine.BottomLine;
         const staffEdge: number = above ? 0 : staffLine.StaffHeight;
         const samplingUnit: number = staffLine.SkyBottomLineCalculator.SamplingUnit;
+        const range: number = graces[0].parentVoiceEntry.GraceNoteSlash ? GraphicalSlur.graceSlashRange : GraphicalSlur.graceStemRange;
         const needed: (gain: (t: number) => number, toIndex?: number) => number = (gain, toIndex = 127) => {
             let need: number = 0;
             for (let i: number = 32; i <= toIndex; i++) {
                 const t: number = i / 128;
                 const point: PointF2D = this.calculateCurvePointAtIndex(t);
                 const value: number = line[Math.floor(point.x * samplingUnit)] * outward;
-                if (value > staffEdge && point.x >= left && point.x <= Math.min(left + GraphicalSlur.graceStemRange, this.bezierEndPt.x - 0.2)) {
+                if (value > staffEdge && point.x >= left && point.x <= Math.min(left + range, this.bezierEndPt.x - 0.2)) {
                     need = Math.max(need, (value + GraphicalSlur.ornamentClearance - point.y * outward) / gain(t));
                 }
             }
@@ -3437,10 +3443,14 @@ export class GraphicalSlur extends GraphicalCurve {
     /** How many times a slur's end goes further out past the accidentals of its end note at most (see retryPastEndAccidentals()). */
     private static readonly endPastAccidentalsMaxTries: number = 3;
 
+    /** The thin line of a backward repeat sign, before the measure's end. */
+    private static readonly repeatThinLineX: number = 0.8;
+
     /** Where a slur without end note ends (see Slur.HasUnattachedEnd), relative to the staffline: at the barline of its
      *  measure, before the end instructions like a repeat sign or a clef change at the measure end.
      *  If that's too close to the start note to look like a slur (e.g. before a repeat sign), it reaches a bit past the note,
-     *  over the repeat dots, but not up to the barline.
+     *  over the repeat dots, but not up to the barline. Out of the staff it goes over the dots of a repeat sign to its thin line, as
+     *  printed (Schumann, Volksstücke im Volkston III, cello m17: from the C4 over the staff, tied back to the repeat's start).
      */
     private getUnattachedEndX(): number {
         const endMeasure: GraphicalMeasure = this.staffEntries[this.staffEntries.length - 1].parentMeasure;
@@ -3448,6 +3458,12 @@ export class GraphicalSlur extends GraphicalCurve {
         const startStaffEntry: GraphicalStaffEntry = this.staffEntries[0];
         const minEndX: number = startStaffEntry.parentMeasure.PositionAndShape.RelativePosition.x +
             startStaffEntry.PositionAndShape.RelativePosition.x + startStaffEntry.PositionAndShape.BorderRight + 0.8;
+        const note: GraphicalNote = startStaffEntry.findGraphicalNoteFromNote(this.slur.StartNote);
+        const noteY: number = note ? GraphicalSlur.noteYInStaffLine(note) : undefined;
+        if (endMeasure.parentSourceMeasure.endsWithLineRepetition() && !endMeasure.parentSourceMeasure.hasEndClef &&
+            (this.placement === PlacementEnum.Above ? noteY <= 0.5 : noteY >= endMeasure.ParentStaffLine?.StaffHeight - 0.5)) {
+            return measureEndX - GraphicalSlur.repeatThinLineX;
+        }
         return Math.max(measureEndX - (endMeasure.endInstructionsWidth ?? 0), Math.min(minEndX, measureEndX - 0.5));
     }
 
@@ -3757,9 +3773,10 @@ export class GraphicalSlur extends GraphicalCurve {
      * Same as osmd-dart's GraphicalSlur._retryWithEndsOutward.
      * @returns Whether the curve was calculated again (and added to the sky or bottom line), so there is nothing left to do.
      */
-    private retryWithEndsOutward(rules: EngravingRules, startNote: GraphicalNote, endNote: GraphicalNote, skip: boolean): boolean {
+    private retryWithEndsOutward(rules: EngravingRules, startNote: GraphicalNote, endNote: GraphicalNote, ink: PointF2D[],
+                                 skip: boolean): boolean {
         if (this.endsOutward) {
-            this.shapeEndsOutwardArc(rules); // the calculation again, with the ends out
+            this.shapeEndsOutwardArc(rules, ink); // the calculation again, with the ends out
             return false;
         }
         if (skip || !startNote || !endNote || this.graceStart || this.graceEnd ||
@@ -3852,8 +3869,10 @@ export class GraphicalSlur extends GraphicalCurve {
      * ink half its thickness nearer), but no deeper than endsOutwardArcMaxDepth beyond them; an arc held that shallow is
      * kept only when it passes them no nearer than the curve it replaces. A circular arc as a cubic Bezier curve: the
      * control points on the tangents at the ends, 4/3 tan(a/4) r from them, a the arc's angle and r its radius.
+     * An arc that runs into other ink (see inkBetweenEnds()) nearer than the curve it replaces isn't kept either (Schumann, Reverie,
+     * arr. for viola, piano m33: the arc over the A3, through the four stems up to the beam over it). As osmd-dart's.
      */
-    private shapeEndsOutwardArc(rules: EngravingRules): void {
+    private shapeEndsOutwardArc(rules: EngravingRules, ink: PointF2D[]): void {
         const outward: number = this.placement === PlacementEnum.Above ? -1 : 1;
         const [start, end] = [this.bezierStartPt, this.bezierEndPt];
         const width: number = Math.hypot(end.x - start.x, end.y - start.y);
@@ -3903,15 +3922,50 @@ export class GraphicalSlur extends GraphicalCurve {
             return;
         }
         const [startControlBefore, endControlBefore] = [this.bezierStartControlPt, this.bezierEndControlPt];
+        const inkPassingBefore: number = this.inkPassing(ink, outward);
         const angle: number = 2 * Math.atan(2 * sag / width); // at each end, between the chord and the tangent
         const radius: number = width / 2 / Math.sin(angle);
         const handle: number = 4 / 3 * Math.tan(angle / 2) * radius;
         const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
         this.bezierStartControlPt = new PointF2D(start.x + handle * (ux * cos + nx * sin), start.y + handle * (uy * cos + ny * sin));
         this.bezierEndControlPt = new PointF2D(end.x + handle * (-ux * cos + nx * sin), end.y + handle * (-uy * cos + ny * sin));
-        if (passingBefore !== undefined && this.endsOutwardPassing(outward) < passingBefore) {
+        if (passingBefore !== undefined && this.endsOutwardPassing(outward) < passingBefore ||
+            this.inkPassing(ink, outward) < Math.min(GraphicalSlur.inkTouching, inkPassingBefore)) {
             [this.bezierStartControlPt, this.bezierEndControlPt] = [startControlBefore, endControlBefore];
         }
+    }
+
+    /** Closer than this (in units) to ink between its ends, the curve touches it, see shapeEndsOutwardArc(). */
+    private static readonly inkTouching: number = 0.1;
+
+    /** The points of the sky or bottom line (calculateTopPoints(), calculateBottomPoints()) outside of the staff, at both edges of
+     *  their sample: not the notes inside the staff among them, nor the ornaments, which go over the slur where it can't go over
+     *  them (liftOverOrnaments()). */
+    private inkBetweenEnds(points: PointF2D[], staffLine: StaffLine): PointF2D[] {
+        const half: number = 0.5 / staffLine.SkyBottomLineCalculator.SamplingUnit;
+        const above: boolean = this.placement === PlacementEnum.Above;
+        const ornaments: { left: number, right: number, top: number, bottom: number }[] = staffLine.Measures.flatMap(measure =>
+            measure instanceof VexFlowMeasure ? (above ? measure.OrnamentInk : measure.BelowOrnamentInk) : []);
+        return points.filter(point => (above ? point.y < 0 : point.y > staffLine.StaffHeight) &&
+            !ornaments.some(ornament => point.x + half > ornament.left && point.x - half < ornament.right &&
+                (above ? point.y < ornament.bottom : point.y > ornament.top)))
+            .flatMap(point => [new PointF2D(point.x - half, point.y), new PointF2D(point.x + half, point.y)]);
+    }
+
+    /** How near the curve passes the ink (see inkBetweenEnds()): the least distance outward from it to the curve. */
+    private inkPassing(ink: PointF2D[], outward: number): number {
+        let passing: number = Infinity;
+        let a: PointF2D = this.bezierStartPt;
+        for (let i: number = 1; i <= 64; i++) {
+            const b: PointF2D = i === 64 ? this.bezierEndPt : this.calculateCurvePointAtIndex(i / 64);
+            for (const point of ink) {
+                if (point.x >= a.x && point.x < b.x) {
+                    passing = Math.min(passing, (a.y + (point.x - a.x) / (b.x - a.x) * (b.y - a.y) - point.y) * outward);
+                }
+            }
+            a = b;
+        }
+        return passing;
     }
 
     /** How near the curve passes the noteheads retryWithEndsOutward() wraps: the least distance outward from their far edge

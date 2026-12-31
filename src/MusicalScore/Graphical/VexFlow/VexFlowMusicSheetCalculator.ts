@@ -7170,6 +7170,15 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     }
   }
 
+  protected leftEdgeOfHeads(measure: GraphicalMeasure, timestamp: Fraction): number {
+    const entry: GraphicalStaffEntry = measure?.staffEntries.find(e => e.relInMeasureTimestamp?.Equals(timestamp));
+    const lefts: number[] = (entry?.graphicalVoiceEntries ?? [])
+      .map(gve => (gve as VexFlowVoiceEntry).vfStaveNote as any)
+      .filter(note => note?.preFormatted && note.getNoteHeadBeginX && !note.isRest())
+      .map(note => note.getNoteHeadBeginX() - note.getStave().getX());
+    return lefts.length > 0 ? measure.PositionAndShape.RelativePosition.x + Math.min(...lefts) / unitInPixels : undefined;
+  }
+
   /** A slur's curve between two staves is calculated with the staves' preliminary distance to reserve its outer sides
    *  (over the upper staff, under the lower one) before the expressions are placed; the drawer calculates it again
    *  between the placed staves (CrossStaffCurve). */
@@ -7198,6 +7207,40 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
             }
           }
         }
+      }
+      this.raiseMeasureNumbersOverCrossStaffCurves(musicSystem);
+    }
+  }
+
+  /** The measure numbers are placed before the slurs between the staves are calculated: one that such a slur runs through at its
+   *  end on the numbers' staff goes over it, as over a slur of that staff (raiseMeasureNumberOverSlurs(); Schumann, Reverie, arr.
+   *  for viola, piano m105: the left hand's slur up to the right hand's half note went through the 105 over it). As osmd-dart. */
+  private raiseMeasureNumbersOverCrossStaffCurves(musicSystem: MusicSystem): void {
+    if (musicSystem.MeasureNumberLabels.length === 0 || this.rules.SlurGoesOverMeasureNumbers) {
+      return;
+    }
+    const staffLine: StaffLine = this.measureNumberStaffLine(musicSystem);
+    const staffX: number = staffLine.PositionAndShape.RelativePosition.x;
+    const clearance: number = MusicSheetCalculator.measureNumberClearance;
+    for (const curve of this.crossStaffCurveSamples.get(staffLine) ?? []) {
+      for (const label of musicSystem.MeasureNumberLabels) {
+        const box: BoundingBox = label.PositionAndShape;
+        const left: number = box.RelativePosition.x + box.BorderMarginLeft - staffX - this.measureNumberInkSide;
+        const right: number = box.RelativePosition.x + box.BorderMarginRight - staffX + this.measureNumberInkSide;
+        const ys: number[] = curve.filter(point => point.x >= left && point.x <= right).map(point => point.y);
+        if (ys.length === 0) {
+          continue;
+        }
+        const limit: number = Math.min(...ys) - GraphicalSlur.thickness - clearance;
+        const labelBottom: number = box.RelativePosition.y + box.BorderMarginBottom;
+        // (a number clear over the curve or under it stays)
+        if (labelBottom <= limit || box.RelativePosition.y + box.BorderMarginTop >= Math.max(...ys) + clearance) {
+          continue;
+        }
+        box.RelativePosition = new PointF2D(box.RelativePosition.x, box.RelativePosition.y - (labelBottom - limit));
+        const start: number = box.RelativePosition.x - staffX;
+        staffLine.SkyBottomLineCalculator.updateSkyLineInRange(start, start - box.BorderLeft + box.BorderRight,
+                                                               box.RelativePosition.y + box.BorderMarginTop);
       }
     }
   }

@@ -25,6 +25,7 @@ export function undoRestsAmongVoices(staffEntries: GraphicalStaffEntry[]): void 
                 rest.setKeyLine(0, rest.getKeyLine(0) - move.lines);
                 rest.setXShift(rest.getXShift() - move.xShift);
                 rest.osmdAmongVoicesMove = undefined;
+                rest.osmdSwappedOrder = undefined;
             }
         }
     }
@@ -48,6 +49,10 @@ export function undoRestsAmongVoices(staffEntries: GraphicalStaffEntry[]): void 
  *    quarter rests of the lower voice under the whole notes of the melody). Not beside a chord with ties on both sides
  *    (Saint-Saëns, Cello Concerto No. 1, piano m330). There it is clear of the cue notes sounding at its time too (Kern,
  *    piano m4: the cue-size E4 under the A4).
+ * 5. Of two voices' rests with nothing else sounding, the shorter one, of a voice without notes on the staff in the measure, goes
+ *    to the side of the note that follows it while the longer one lasts: over it before a note with its stem up, under it before
+ *    one with its stem down (Schumann, Volksstücke im Volkston IV, piano m17: an eighth rest over the left hand's quarter rest,
+ *    then the E#3 into the next measure's upper voice).
  * Not a rest the MusicXML puts on a line (display-step). undoRestsAmongVoices() takes back what it did, so drawing again
  * doesn't add it up. Same as osmd-dart (placeRestsAmongVoices()).
  */
@@ -195,6 +200,30 @@ export function placeRestsAmongVoices(staffEntries: GraphicalStaffEntry[], stave
                     const lowerSide: number = lowerLine > Math.max(...sounding.map(head => head.high)) ? 1 : -1;
                     moveTo(lowerRest, outside(lowerRest, lowerSide, notes, held));
                     moveTo(upperRest, outside(upperRest, 1, notes, held, restSpan(lowerRest)));
+                }
+            }
+            const [lengthA, lengthB]: number[] = rests.map(gve => gve.notes[0].sourceNote.Length.RealValue);
+            if (notes.length + held.length === 0 && Math.abs(lengthA - lengthB) > 0.0001) {
+                const [short, long]: GraphicalVoiceEntry[] = lengthA < lengthB ? rests : [rests[1], rests[0]];
+                const next: GraphicalVoiceEntry[] = staffEntries[i + 1]?.graphicalVoiceEntries.filter(visible) ?? [];
+                const [shortRest, longRest]: any[] = [short, long].map(noteOf);
+                if (next.length === 1 && !noteOf(next[0]).isRest() && noteOf(next[0]).hasStem() &&
+                    Math.abs(next[0].parentVoiceEntry.Timestamp.RealValue - time - Math.min(lengthA, lengthB)) < 0.0001 &&
+                    voiceLine(short) === undefined) {
+                    const side: number = isUp(next[0]) ? 1 : -1;
+                    const shortLine: number = shortRest.getKeyLine(0);
+                    const longLine: number = longRest.getKeyLine(0);
+                    if ((shortLine - longLine) * side < 0) {
+                        // (osmdSeparateRests() must not part them the other way round when the measure is formatted again)
+                        shortRest.osmdSwappedOrder = longRest.osmdSwappedOrder = true;
+                        moveTo(longRest, shortLine);
+                        // (a quarter of a space apart, on a half line)
+                        const between: number = side === 1 ? longRest.glyph.line_above + shortRest.glyph.line_below :
+                            longRest.glyph.line_below + shortRest.glyph.line_above;
+                        const clear: number = shortLine + side * (between + Margin);
+                        moveTo(shortRest, side === 1 ? Math.max(longLine, Math.ceil(clear * 2) / 2) :
+                            Math.min(longLine, Math.floor(clear * 2) / 2));
+                    }
                 }
             }
         } else if (rests.length === 1 && notes.length >= 2) {

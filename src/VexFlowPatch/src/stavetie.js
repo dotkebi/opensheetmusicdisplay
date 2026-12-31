@@ -34,6 +34,8 @@ export class StaveTie extends Element {
       first_x_shift: 0,
       last_x_shift: 0,
       y_shift: 7,
+      first_y_shift: 0, // VexFlowPatch: moves one end (px), e.g. to its note's stem end (OSMD's passTieOverInk())
+      last_y_shift: 0,
       tie_spacing: 0,
       curve_lift: 0, // moves both control points out, see curveLift()
       curve_by_length: true, // control points from the tie's length (StaveTie.curveControlPoints) instead of cp1/cp2
@@ -137,8 +139,8 @@ export class StaveTie extends Element {
     for (let i = 0; i < this.first_indices.length; ++i) {
       const cp_x = ((params.last_x_px + last_x_shift) +
           (params.first_x_px + first_x_shift)) / 2;
-      const first_y_px = params.first_ys[this.first_indices[i]] + y_shift;
-      const last_y_px = params.last_ys[this.last_indices[i]] + y_shift;
+      const first_y_px = params.first_ys[this.first_indices[i]] + y_shift + (this.render_options.first_y_shift || 0);
+      const last_y_px = params.last_ys[this.last_indices[i]] + y_shift + (this.render_options.last_y_shift || 0);
 
       if (isNaN(first_y_px) || isNaN(last_y_px)) {
         throw new Vex.RERR('BadArguments', 'Bad indices for tie rendering.');
