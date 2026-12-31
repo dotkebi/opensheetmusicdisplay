@@ -2690,6 +2690,11 @@ export class GraphicalSlur extends GraphicalCurve {
                 this.outerHeadYOnStemSide(slurStartVE) : undefined;
             startY = headY ?? startY;
             startY = this.beyondBesideStem(slurStartVE, startY);
+            const startBeamY: number = slurEndNote ? this.beyondBeamOfSharedHead(slurStartVE, true) : undefined;
+            if (startBeamY !== undefined) {
+                startY = this.placement === PlacementEnum.Above ? Math.min(startY, startBeamY) : Math.max(startY, startBeamY);
+                startX += this.placement === PlacementEnum.Above ? 0.5 : -0.5;
+            }
             startY = this.getYPastArticulations(slurStartNote, true, startX, startY, slurEndNote);
 
             // If the stem points towards the starting point of the slur, shift the slur by a small amount to start (approximately) at the x-position
@@ -2745,6 +2750,11 @@ export class GraphicalSlur extends GraphicalCurve {
                 if (this.rules.SlurPlacementUseSkyBottomLine && !ownVoiceOnly) {
                     endY = Math.max(endY, slurEndVE.parentStaffEntry.getBottomlineMax());
                 }
+            }
+            const endBeamY: number = slurStartNote ? this.beyondBeamOfSharedHead(slurEndVE, false) : undefined;
+            if (endBeamY !== undefined) {
+                endY = this.placement === PlacementEnum.Above ? Math.min(endY, endBeamY) : Math.max(endY, endBeamY);
+                endX += this.placement === PlacementEnum.Above ? 0.5 : -0.5;
             }
             endY = this.getYPastArticulations(slurEndNote, false, endX, endY, slurStartNote);
 
@@ -2961,6 +2971,31 @@ export class GraphicalSlur extends GraphicalCurve {
     private static isToOwnAfterGrace(start: VoiceEntry, end: VoiceEntry): boolean {
         return start !== undefined && end !== undefined && !start.IsGrace && end.IsGrace && end.GraceAfterMainNote &&
             start.ParentVoice === end.ParentVoice && start.ParentSourceStaffEntry === end.ParentSourceStaffEntry;
+    }
+
+    /**
+     * The y beyond the beam another voice has on the slur's side, if it ends (or starts, with start) at this very end of the slur,
+     * on a note of the same pitch: from its notehead, stemmed the other way, the slur ran through that beam (Brahms, Cello Sonata
+     * No. 1, III m54: the slur to A5, which the upper eighths' beam ends on too). Else undefined. Same as osmd-dart.
+     */
+    private beyondBeamOfSharedHead(entry: GraphicalVoiceEntry, start: boolean): number {
+        const above: boolean = this.placement === PlacementEnum.Above;
+        const towardSlur: StemDirectionType = above ? StemDirectionType.Up : StemDirectionType.Down;
+        if (entry.parentVoiceEntry.IsGrace || entry.parentVoiceEntry.StemDirection === towardSlur) {
+            return undefined;
+        }
+        for (const other of entry.parentStaffEntry.graphicalVoiceEntries) {
+            const beamNotes: Note[] = other.parentVoiceEntry.Notes[0]?.NoteBeam?.Notes;
+            if (other === entry || other.parentVoiceEntry.IsGrace || other.parentVoiceEntry.StemDirection !== towardSlur ||
+                !(beamNotes?.length > 1) || beamNotes[start ? 0 : beamNotes.length - 1].ParentVoiceEntry !== other.parentVoiceEntry ||
+                !other.parentVoiceEntry.Notes.some(note => note.Pitch && entry.parentVoiceEntry.Notes.some(own =>
+                    own.Pitch && own.Pitch.OperatorEquals(note.Pitch)))) {
+                continue;
+            }
+            const box: BoundingBox = other.PositionAndShape;
+            return box.RelativePosition.y + (above ? box.BorderTop : box.BorderBottom);
+        }
+        return undefined;
     }
 
     /** startY, but beyond the stem on the slur's side of another voice's note set beside the slur's start note
