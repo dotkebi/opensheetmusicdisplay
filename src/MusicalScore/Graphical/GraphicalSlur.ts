@@ -2859,6 +2859,7 @@ export class GraphicalSlur extends GraphicalCurve {
         let startY: number = 0;
         let endX: number = 0;
         let endY: number = 0;
+        let stemLift: number = 0; // see levelOverBesideStem()
         this.articulationCorners = [];
         this.articulationsOutside = [];
         this.labelsOutside = [];
@@ -2900,7 +2901,8 @@ export class GraphicalSlur extends GraphicalCurve {
             const headY: number = this.isToNextGrace(slurStartVE.parentVoiceEntry, slurEndNote?.sourceNote?.ParentVoiceEntry) ?
                 this.outerHeadYOnStemSide(slurStartVE) : undefined;
             startY = headY ?? startY;
-            startY = this.beyondBesideStem(slurStartVE, startY);
+            stemLift = this.beyondBesideStem(slurStartVE, startY) - startY;
+            startY += stemLift;
             const startBeamY: number = slurEndNote ? this.beyondBeamOfSharedHead(slurStartVE, true) : undefined;
             if (startBeamY !== undefined) {
                 startY = this.placement === PlacementEnum.Above ? Math.min(startY, startBeamY) : Math.max(startY, startBeamY);
@@ -2968,6 +2970,7 @@ export class GraphicalSlur extends GraphicalCurve {
                 endX += this.placement === PlacementEnum.Above ? 0.5 : -0.5;
             }
             endY = this.getYPastArticulations(slurEndNote, false, endX, endY, slurStartNote);
+            [startY, endY] = this.levelOverBesideStem(startY, endY, stemLift);
 
             // If the stem points towards the endpoint of the slur, shift the slur by a small amount to start (approximately) at the x-position
             // of the notehead. Note: an exact calculation using the position of the note is too complicate for the payoff
@@ -3233,6 +3236,20 @@ export class GraphicalSlur extends GraphicalCurve {
         return startY;
     }
 
+    /** How far (in units) short of the tip of the stem it goes over levelOverBesideStem() moves the ends, besides SlurNoteHeadYOffset. */
+    private static readonly besideStemEndInset: number = 0.5;
+
+    /** The ends of a slur whose start beyondBesideStem() moved out by stemLift: from and to notes about as high, the end goes out as
+     *  far, and the arc over both is level, its ends at the stem's tip, as engraved (Sitt, Album Leaves Op. 39 VI m33-36, m105-108:
+     *  over A4-B flat 4-A4). With the start alone moved out it fell steeply to the last note. Same as osmd-dart. */
+    private levelOverBesideStem(startY: number, endY: number, stemLift: number): [number, number] {
+        const inset: number = Math.sign(stemLift) * GraphicalSlur.besideStemEndInset;
+        if (Math.abs(stemLift) <= Math.abs(inset) || Math.abs(endY - (startY - stemLift)) > 1) {
+            return [startY, endY];
+        }
+        return [startY - inset, endY + stemLift - inset];
+    }
+
     /** The outer edge of the entry's outermost notehead on the slur's side, if its stem points to that side (else undefined). */
     private outerHeadYOnStemSide(entry: GraphicalVoiceEntry): number | undefined {
         const above: boolean = this.placement === PlacementEnum.Above;
@@ -3335,7 +3352,8 @@ export class GraphicalSlur extends GraphicalCurve {
 
     /** Whether a piece above continued from the system before ends beside its notehead, under the rest of another voice over it: the
      *  upper voice rests, and the slur is the lower one's (Kern, Make Believe, piano m55: it ended in the 8th rest over the half
-     *  note). As a slur in the line. Same as osmd-dart. */
+     *  note). As a slur in the line. Not under the rest of a voice of cue notes: that slur goes over the rest
+     *  (Beethoven, Romance Op.50, m27). Same as osmd-dart. */
     private static pieceEndsUnderRest(end: GraphicalVoiceEntry): boolean {
         if (end.parentVoiceEntry.StemDirection === StemDirectionType.Up) {
             return false;
@@ -3344,6 +3362,7 @@ export class GraphicalSlur extends GraphicalCurve {
             other !== end && !other.parentVoiceEntry.IsGrace && other.notes.some(note => note.sourceNote.PrintObject));
         const top: number = end.PositionAndShape.RelativePosition.y + end.PositionAndShape.BorderTop;
         return others.length > 0 && others.every(other => other.notes[0].sourceNote.isRest() &&
+            !other.notes[0].sourceNote.IsCueNote &&
             GraphicalSlur.restInk(other)?.bottom <= top);
     }
 
