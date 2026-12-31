@@ -2689,6 +2689,7 @@ export class GraphicalSlur extends GraphicalCurve {
             const headY: number = GraphicalSlur.isToOwnAfterGrace(slurStartVE.parentVoiceEntry, slurEndNote?.sourceNote?.ParentVoiceEntry) ?
                 this.outerHeadYOnStemSide(slurStartVE) : undefined;
             startY = headY ?? startY;
+            startY = this.beyondBesideStem(slurStartVE, startY);
             startY = this.getYPastArticulations(slurStartNote, true, startX, startY, slurEndNote);
 
             // If the stem points towards the starting point of the slur, shift the slur by a small amount to start (approximately) at the x-position
@@ -2960,6 +2961,22 @@ export class GraphicalSlur extends GraphicalCurve {
     private static isToOwnAfterGrace(start: VoiceEntry, end: VoiceEntry): boolean {
         return start !== undefined && end !== undefined && !start.IsGrace && end.IsGrace && end.GraceAfterMainNote &&
             start.ParentVoice === end.ParentVoice && start.ParentSourceStaffEntry === end.ParentSourceStaffEntry;
+    }
+
+    /** startY, but beyond the stem on the slur's side of another voice's note set beside the slur's start note
+     *  (VoiceEntry.besideShift): the slur from its own notehead ran through that stem (Sitt, Album Leaves Op. 39 VI m33). Same as
+     *  osmd-dart. */
+    private beyondBesideStem(entry: GraphicalVoiceEntry, startY: number): number {
+        const above: boolean = this.placement === PlacementEnum.Above;
+        for (const other of entry.parentStaffEntry.graphicalVoiceEntries) {
+            if (other !== entry && other.parentVoiceEntry.besideShift && !entry.parentVoiceEntry.besideShift &&
+                other.parentVoiceEntry.StemDirection === (above ? StemDirectionType.Up : StemDirectionType.Down)) {
+                const box: BoundingBox = other.PositionAndShape;
+                startY = above ? Math.min(startY, box.RelativePosition.y + box.BorderTop) :
+                    Math.max(startY, box.RelativePosition.y + box.BorderBottom);
+            }
+        }
+        return startY;
     }
 
     /** The outer edge of the entry's outermost notehead on the slur's side, if its stem points to that side (else undefined). */

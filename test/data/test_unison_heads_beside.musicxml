@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+ <part-list>
+  <score-part id="VA">
+   <part-name>Viola</part-name>
+  </score-part>
+ </part-list>
+ <part id="VA">
+  <measure number="1">
+   <attributes>
+    <divisions>960</divisions>
+    <key>
+     <fifths>-1</fifths>
+    </key>
+    <time>
+     <beats>6</beats>
+     <beat-type>8</beat-type>
+    </time>
+    <clef>
+     <sign>C</sign>
+     <line>3</line>
+    </clef>
+   </attributes>
+   <direction placement="below">
+    <direction-type>
+     <dynamics>
+      <f />
+     </dynamics>
+    </direction-type>
+   </direction>
+   <note>
+    <pitch><step>A</step><octave>4</octave></pitch><duration>480</duration><voice>1</voice><type>eighth</type><stem>down</stem><beam number="1">begin</beam>
+    <notations>
+     <slur orientation="over" type="start" number="1" placement="above" />
+     <technical>
+      <fingering placement="above">2</fingering>
+     </technical>
+     <articulations>
+      <accent placement="below" />
+     </articulations>
+    </notations>
+   </note>
+   <note>
+    <pitch><step>B</step><alter>-1</alter><octave>4</octave></pitch><duration>480</duration><voice>1</voice><type>eighth</type><stem>down</stem><beam number="1">continue</beam>
+   </note>
+   <note>
+    <pitch><step>A</step><octave>4</octave></pitch><duration>480</duration><voice>1</voice><type>eighth</type><stem>down</stem><beam number="1">end</beam>
+    <notations>
+     <slur orientation="over" type="stop" number="1" placement="above" />
+    </notations>
+   </note>
+   <note>
+    <pitch><step>A</step><octave>4</octave></pitch><duration>480</duration><voice>1</voice><type>eighth</type><stem>down</stem><beam number="1">begin</beam>
+    <notations>
+     <slur orientation="over" type="start" number="1" placement="above" />
+     <articulations>
+      <accent placement="below" />
+     </articulations>
+    </notations>
+   </note>
+   <note>
+    <pitch><step>B</step><alter>-1</alter><octave>4</octave></pitch><duration>480</duration><voice>1</voice><type>eighth</type><stem>down</stem><beam number="1">continue</beam>
+   </note>
+   <note>
+    <pitch><step>A</step><octave>4</octave></pitch><duration>480</duration><voice>1</voice><type>eighth</type><stem>down</stem><beam number="1">end</beam>
+    <notations>
+     <slur orientation="over" type="stop" number="1" placement="above" />
+    </notations>
+   </note>
+   <backup><duration>2880</duration>
+   </backup>
+   <note relative-x="12">
+    <pitch><step>A</step><octave>4</octave></pitch><duration>1440</duration><voice>2</voice><type>quarter</type>
+    <dot /><stem>up</stem>
+   </note>
+   <note relative-x="12">
+    <pitch><step>A</step><octave>4</octave></pitch><duration>1440</duration><voice>2</voice><type>quarter</type>
+    <dot /><stem>up</stem>
+   </note>
+  </measure>
+ </part>
+</score-partwise>

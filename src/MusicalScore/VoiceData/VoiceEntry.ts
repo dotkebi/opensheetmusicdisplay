@@ -77,6 +77,9 @@ export class VoiceEntry {
     /** Preserve the owning head when above and below signs share a chord. */
     public writtenTrills?: Map<Note, OrnamentContainer>;
     public stealPreviousPercent?: number;
+    /** How far right of the other voices' notes on the staff at the same time the score sets this entry's notes (relative-x),
+     *  in staff spaces: beside them, not sharing a head or a stem. Undefined if not, see InstrumentReader.readBesideShifts(). */
+    public besideShift?: number;
     /** The <accidental-mark>s directly in the note's <notations>, not in <ornaments>: editorial accidentals drawn above or
      *  below the note (Saint-Saëns, Bassoon Sonata Op. 168: an accidental printed over the note). Those in <ornaments> belong
      *  to the ornament (OrnamentContainer.AccidentalAbove). */

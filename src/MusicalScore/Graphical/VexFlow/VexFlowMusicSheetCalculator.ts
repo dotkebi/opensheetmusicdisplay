@@ -1045,6 +1045,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
             const baseNote: GraphicalNote = gve.notes.reduce(
               (lowest: GraphicalNote, note: GraphicalNote) => note.staffLine < lowest.staffLine ? note : lowest);
             vfStaveNote.hiddenUnisonBaseHead = baseNote.sourceNote.sharesNoteheadWithVisibleUnisonNote();
+            vfStaveNote.osmdBesideShift = (gve.parentVoiceEntry.besideShift ?? 0) * unitInPixels; // VexFlowPatch: StaveNote.format()
           }
         }
       }

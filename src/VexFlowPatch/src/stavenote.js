@@ -376,6 +376,18 @@ export class StaveNote extends StemmableNote {
   //
   // Format notes inside a ModifierContext.
   static format(notes, state, context) {
+    // VexFlowPatch: the notes the score sets beside the other voices' (osmdBesideShift, in px, set by OSMD, see
+    //   VoiceEntry.besideShift) are placed among themselves and moved right by that much: neither shares a head or a stem
+    //   with the others. Same as vexflow-dart (StaveNote.format, besideShift).
+    const beside = (notes || []).filter(note => note.osmdBesideShift > 0);
+    if (beside.length > 0 && beside.length < notes.length) {
+      StaveNote.format(notes.filter(note => !(note.osmdBesideShift > 0)), state, context);
+      beside.forEach(note => note.setXShift(0));
+      StaveNote.format(beside, state);
+      beside.forEach(note => note.setXShift(note.getXShift() + note.osmdBesideShift));
+      state.right_shift += Math.max(...beside.map(note => note.osmdBesideShift));
+      return true;
+    }
     // VexFlowPatch: with the cue notes, a category of their own (the grace notes of a group have a context of their own)
     const withCueNotes = [...(notes || []), ...(context?.getModifiers?.('gracenotes') || [])];
     osmdRestoreStems(withCueNotes);

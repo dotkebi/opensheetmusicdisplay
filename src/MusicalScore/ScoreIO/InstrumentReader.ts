@@ -121,6 +121,8 @@ export class InstrumentReader {
   private activeKeys: KeyInstruction[];
   private pendingEndKeys: KeyInstruction[] = [];
   private measureEndFraction: Fraction;
+  /** The relative-x (tenths) of the measure's printed notes, 0 without one, see readBesideShifts(). */
+  private noteRelativeX: Map<Note, number> = new Map<Note, number>();
   private keyAtMeasureStart: number[];
   private activeRhythm: RhythmInstruction;
   /** The time signature drawn on each staff of the instrument, see [[staffTimeNodes]]; the ones read in the current
@@ -671,6 +673,9 @@ export class InstrumentReader {
                 note.ParentVoiceEntry.centerRestFermata = true;
               }
               this.readCarryDot(xmlNode, musicTimestamp);
+              if (printObject && !restNote && !isGraceNote) {
+                this.noteRelativeX.set(note, Number(xmlNode.attribute("relative-x")?.value ?? 0) || 0);
+              }
               const velocity: string = xmlNode.attribute("dynamics")?.value?.trim();
               note.PlaybackMuted = !!velocity && Number(velocity) === 0;
               // A tie without a printed arc can end in a hidden duration carrier.
@@ -1088,6 +1093,7 @@ export class InstrumentReader {
     }
 
     this.pendingTieStops.resolve(this.instrument);
+    this.readBesideShifts(this.currentMeasure);
     this.linkArpeggiosAcrossStaves(this.currentMeasure);
     this.linkNonArpeggiatesAcrossStaves(this.currentMeasure);
     this.hiddenStaves.forEach((staff: number): void => {
@@ -1102,6 +1108,39 @@ export class InstrumentReader {
     this.previousMeasure = this.currentMeasure;
     this.currentXmlMeasureIndex += 1;
     return true;
+  }
+
+  /**
+   * The notes of a voice set beside another voice's on the same staff at the same time, by a relative-x on all of them while
+   * the other voice's have none (VoiceEntry.besideShift): the same pitch by a notehead (Sitt, Album Leaves Op. 39 VI m33: a
+   * dotted quarter right of the eighth's head), or a chord by two noteheads or more (II m74: G1-G2 and D3-Bb3 right of the
+   * left hand's other chord, each with its fermata). Any other relative-x is left to the layout, as before: exporters write
+   * small corrections to their own placement. Same as osmd-dart.
+   */
+  private readBesideShifts(measure: SourceMeasure): void {
+    const relativeX: Map<Note, number> = this.noteRelativeX;
+    this.noteRelativeX = new Map<Note, number>();
+    if (!measure || !Array.from(relativeX.values()).some(x => x >= 10 && x <= 40)) {
+      return;
+    }
+    for (const container of measure.VerticalSourceStaffEntryContainers) {
+      for (const staffEntry of this.ownStaffEntries(container)) {
+        const entries: { entry: VoiceEntry, shift: number }[] = [];
+        for (const entry of staffEntry?.VoiceEntries ?? []) {
+          const shifts: number[] = entry.IsGrace ? [] : entry.Notes.filter(note => relativeX.has(note)).map(note => relativeX.get(note));
+          if (shifts.length > 0) {
+            entries.push({ entry, shift: shifts.every(shift => shift === shifts[0]) ? shifts[0] : undefined });
+          }
+        }
+        const others: Note[] = entries.filter(({ shift }) => shift === 0).flatMap(({ entry }) => entry.Notes);
+        for (const { entry, shift } of entries) {
+          if (others.length > 0 && shift >= 10 && shift <= 40 && (shift >= 20 ||
+              entry.Notes.some(note => others.some(other => other.Pitch && note.Pitch?.OperatorEquals(other.Pitch))))) {
+            entry.besideShift = shift / 10;
+          }
+        }
+      }
+    }
   }
 
   /**
