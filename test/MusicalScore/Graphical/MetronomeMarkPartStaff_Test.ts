@@ -1,6 +1,9 @@
 import { expect } from "vitest";
+import Vex from "vexflow";
+import VF = Vex.Flow;
 import { OpenSheetMusicDisplay } from "../../../src/OpenSheetMusicDisplay/OpenSheetMusicDisplay";
 import { GraphicalMeasure } from "../../../src/MusicalScore/Graphical/GraphicalMeasure";
+import { VexFlowMeasure } from "../../../src/MusicalScore/Graphical/VexFlow/VexFlowMeasure";
 import { TestUtils } from "../../Util/TestUtils";
 
 /** Where metronome marks are drawn (81sabo A2 rows, 11-14; same as osmd-dart's metronome_mark_part_staff_test):
@@ -81,6 +84,16 @@ describe("Metronome marks of parts", () => {
     it("draws different marks of the violin and the piano at one time above each part", async () => {
         const { osmd, div } = await render(score(direction("Più Allegro", "158", ""), direction("Più Allegro", "138", "<staff>1</staff>")));
         expect(marks(osmd, div)).to.have.members(["1:= 158", "2:= 138"]);
+    });
+
+    // The mark over the first staff of the first measure starts over the clef (EngravingRules.MetronomeMarkXShift); the piano's
+    //   under it lay on the line at the start of the system (Rieding, Concertino op. 21, piano m1 "(♩=52)" in the full score).
+    it("starts the piano's mark of the first measure right of the line at the start of the system", async () => {
+        const { osmd } = await render(score(direction("Più Allegro", "158", ""), direction("Più Allegro", "138", "<staff>1</staff>")));
+        const shifts: number[] = [1, 2].map(staff => (osmd.GraphicSheet.MeasureList[0][staff] as VexFlowMeasure).getVFStave().getModifiers()
+            .find(modifier => modifier instanceof VF.StaveTempo)).map((mark: any) => mark.shift_x);
+        expect(shifts[0]).to.be.lessThan(0);
+        expect(shifts[1]).to.equal(0);
     });
 
     it("draws the same mark of both parts once, above the system", async () => {

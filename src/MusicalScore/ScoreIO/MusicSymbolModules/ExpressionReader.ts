@@ -2255,8 +2255,9 @@ export class ExpressionReader {
         return other ? first.expression : undefined;
     }
 
-    /** The last word of the measure before dashesMeasure, or two measures before if it is a gradual change ("cresc.", "rit."),
-     *  whose line can start late (Reger, Suite Op.131d No.1 II m96-100: "poco a poco sempre rit." in m96, the dashes from m98). */
+    /** The last word of the measure before dashesMeasure, or two or three measures before if it is a gradual change ("cresc.",
+     *  "rit."), whose line can start late (Reger, Suite Op.131d No.1 II m96-100: "poco a poco sempre rit." in m96, the dashes from
+     *  m98; Sitt, Albumblaetter Op.39 III viola part m73-76: "poco a poco ritard." in m73, the dashes in m76). */
     private wordExpressionBeforeDashesMeasure(placement: PlacementEnum): AbstractExpression {
         const last: {word: WordExpressionPosition, measureIndex: number} = this.lastWordExpressions.get(placement);
         const expression: AbstractExpression = last?.word.expression;
@@ -2264,7 +2265,7 @@ export class ExpressionReader {
             // "poco a poco sempre rit.", read as a tempo word or as other words
             (expression instanceof AbstractTempoExpression || expression instanceof UnknownExpression) &&
                 ExpressionReader.gradualWords.test(expression.Label);
-        return last && this.dashesMeasureIndex - last.measureIndex <= (isGradual ? 2 : 1) ? expression : undefined;
+        return last && this.dashesMeasureIndex - last.measureIndex <= (isGradual ? 3 : 1) ? expression : undefined;
     }
 
     /** A bracket without a word at its start (an editorial bracket over notes, C.P.E. Bach, Concerto in A major Wq 172
