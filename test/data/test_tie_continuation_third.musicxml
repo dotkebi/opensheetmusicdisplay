@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+ <work>
+  <work-title>Schubert, Arpeggione Sonata D.821 I piano m124-125</work-title>
+ </work>
+ <part-list>
+  <score-part id="P1">
+   <part-name>Part</part-name>
+  </score-part>
+ </part-list>
+ <part id="P1">
+  <measure number="1">
+   <attributes>
+    <divisions>24</divisions>
+    <key>
+     <fifths>0</fifths>
+    </key>
+    <time symbol="common">
+     <beats>4</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <staves>2</staves>
+    <clef number="1">
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+    <clef number="2">
+     <sign>F</sign>
+     <line>4</line>
+    </clef>
+   </attributes>
+   <note>
+    <pitch>
+     <step>B</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>96</duration>
+    <tie type="start" />
+    <voice>1</voice>
+    <type>whole</type>
+    <staff>1</staff>
+    <notations>
+     <tied type="start" placement="below" orientation="under" />
+    </notations>
+   </note>
+   <note>
+    <chord />
+    <pitch>
+     <step>D</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>96</duration>
+    <tie type="start" />
+    <voice>1</voice>
+    <type>whole</type>
+    <staff>1</staff>
+    <notations>
+     <tied type="start" placement="below" orientation="under" />
+    </notations>
+   </note>
+   <note>
+    <chord />
+    <pitch>
+     <step>G</step>
+     <alter>1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>96</duration>
+    <tie type="start" />
+    <voice>1</voice>
+    <type>whole</type>
+    <accidental>sharp</accidental>
+    <staff>1</staff>
+    <notations>
+     <tied type="start" placement="above" orientation="over" />
+    </notations>
+   </note>
+   <backup>
+    <duration>96</duration>
+   </backup>
+   <note>
+    <pitch>
+     <step>E</step>
+     <octave>2</octave>
+    </pitch>
+    <duration>96</duration>
+    <tie type="start" />
+    <voice>2</voice>
+    <type>whole</type>
+    <staff>2</staff>
+    <notations>
+     <tied type="start" placement="below" orientation="under" />
+    </notations>
+   </note>
+   <note>
+    <chord />
+    <pitch>
+     <step>E</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>96</duration>
+    <tie type="start" />
+    <voice>2</voice>
+    <type>whole</type>
+    <staff>2</staff>
+    <notations>
+     <tied type="start" placement="above" orientation="over" />
+    </notations>
+   </note>
+  </measure>
+  <measure number="2">
+   <print new-system="yes" />
+   <note>
+    <pitch>
+     <step>B</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>96</duration>
+    <tie type="stop" />
+    <voice>1</voice>
+    <type>whole</type>
+    <staff>1</staff>
+    <notations>
+     <tied type="stop" placement="below" orientation="under" />
+    </notations>
+   </note>
+   <note>
+    <chord />
+    <pitch>
+     <step>D</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>96</duration>
+    <tie type="stop" />
+    <voice>1</voice>
+    <type>whole</type>
+    <staff>1</staff>
+    <notations>
+     <tied type="stop" placement="below" orientation="under" />
+    </notations>
+   </note>
+   <note>
+    <chord />
+    <pitch>
+     <step>G</step>
+     <alter>1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>96</duration>
+    <tie type="stop" />
+    <voice>1</voice>
+    <type>whole</type>
+    <staff>1</staff>
+    <notations>
+     <tied type="stop" placement="above" orientation="over" />
+    </notations>
+   </note>
+   <backup>
+    <duration>96</duration>
+   </backup>
+   <note>
+    <pitch>
+     <step>E</step>
+     <octave>2</octave>
+    </pitch>
+    <duration>96</duration>
+    <tie type="stop" />
+    <voice>2</voice>
+    <type>whole</type>
+    <staff>2</staff>
+    <notations>
+     <tied type="stop" placement="below" orientation="under" />
+    </notations>
+   </note>
+   <note>
+    <chord />
+    <pitch>
+     <step>E</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>96</duration>
+    <tie type="stop" />
+    <voice>2</voice>
+    <type>whole</type>
+    <staff>2</staff>
+    <notations>
+     <tied type="stop" placement="above" orientation="over" />
+    </notations>
+   </note>
+  </measure>
+ </part>
+</score-partwise>

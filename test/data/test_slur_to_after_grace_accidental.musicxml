@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+ <work>
+  <work-title>Schubert, Arpeggione Sonata D.821 I arpeggione m187</work-title>
+ </work>
+ <part-list>
+  <score-part id="P1">
+   <part-name>Part</part-name>
+  </score-part>
+ </part-list>
+ <part id="P1">
+  <measure number="1">
+   <attributes>
+    <divisions>24</divisions>
+    <key>
+     <fifths>0</fifths>
+    </key>
+    <time symbol="common">
+     <beats>4</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <clef>
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+   </attributes>
+   <note>
+    <pitch>
+     <step>A</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>48</duration>
+    <voice>1</voice>
+    <type>half</type>
+    <stem>up</stem>
+    <staff>1</staff>
+   </note>
+   <note>
+    <pitch>
+     <step>G</step>
+     <alter>1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>48</duration>
+    <voice>1</voice>
+    <type>half</type>
+    <accidental>sharp</accidental>
+    <stem>up</stem>
+    <staff>1</staff>
+    <notations>
+     <slur number="1" type="start" placement="below" orientation="under" />
+     <ornaments>
+      <trill-mark placement="above" />
+      <wavy-line type="start" placement="above" number="1" />
+     </ornaments>
+    </notations>
+   </note>
+   <note>
+    <grace slash="no" />
+    <pitch>
+     <step>F</step>
+     <alter>1</alter>
+     <octave>4</octave>
+    </pitch>
+    <voice>1</voice>
+    <type>16th</type>
+    <accidental>sharp</accidental>
+    <stem>up</stem>
+    <staff>1</staff>
+    <beam number="1">begin</beam>
+    <beam number="2">begin</beam>
+    <notations>
+     <ornaments>
+      <wavy-line type="stop" number="1" />
+     </ornaments>
+    </notations>
+   </note>
+   <note>
+    <grace slash="no" />
+    <pitch>
+     <step>G</step>
+     <alter>1</alter>
+     <octave>4</octave>
+    </pitch>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>up</stem>
+    <staff>1</staff>
+    <beam number="1">end</beam>
+    <beam number="2">end</beam>
+    <notations>
+     <slur number="1" type="stop" placement="below" orientation="under" />
+    </notations>
+   </note>
+  </measure>
+ </part>
+</score-partwise>

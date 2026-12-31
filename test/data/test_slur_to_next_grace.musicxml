@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+ <work>
+  <work-title>Saint-Saens, Introduction et Rondo capriccioso, violin m81</work-title>
+ </work>
+ <part-list>
+  <score-part id="P1">
+   <part-name>Part</part-name>
+  </score-part>
+ </part-list>
+ <part id="P1">
+  <measure number="1">
+   <attributes>
+    <divisions>3120</divisions>
+    <key>
+     <fifths>0</fifths>
+    </key>
+    <time>
+     <beats>6</beats>
+     <beat-type>8</beat-type>
+    </time>
+    <clef>
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+   </attributes>
+   <note>
+    <pitch>
+     <step>A</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>3120</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <stem>down</stem>
+    <notations>
+     <slur type="start" number="1" placement="above" />
+     <slur type="start" number="2" placement="below" />
+     <ornaments>
+      <trill-mark placement="above" />
+     </ornaments>
+    </notations>
+   </note>
+   <note>
+    <grace slash="no" />
+    <pitch>
+     <step>B</step>
+     <octave>5</octave>
+    </pitch>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>up</stem>
+    <beam number="1">begin</beam>
+    <beam number="2">begin</beam>
+   </note>
+   <note>
+    <grace slash="no" />
+    <pitch>
+     <step>A</step>
+     <octave>5</octave>
+    </pitch>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>up</stem>
+    <beam number="1">end</beam>
+    <beam number="2">end</beam>
+    <notations>
+     <slur type="stop" number="2" placement="below" />
+    </notations>
+   </note>
+   <note>
+    <pitch>
+     <step>G</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>1560</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <stem>down</stem>
+    <notations>
+     <slur type="stop" number="1" placement="above" />
+    </notations>
+   </note>
+   <note>
+    <rest />
+    <duration>1560</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+   </note>
+   <note>
+    <pitch>
+     <step>E</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>2340</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <stem>down</stem>
+    <beam number="1">begin</beam>
+    <notations>
+     <slur type="start" number="1" placement="above" />
+     <technical>
+      <fingering placement="above">1</fingering>
+     </technical>
+    </notations>
+   </note>
+   <note>
+    <pitch>
+     <step>E</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>780</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <beam number="1">end</beam>
+    <beam number="2">backward hook</beam>
+    <notations>
+     <slur type="stop" number="1" placement="above" />
+     <articulations>
+      <staccato placement="above" />
+     </articulations>
+    </notations>
+   </note>
+  </measure>
+ </part>
+</score-partwise>

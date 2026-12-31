@@ -8327,7 +8327,12 @@ export abstract class MusicSheetCalculator {
                 //   voice 1: there its ties curve away from the stem like those of any single voice (left to Vexflow),
                 //   not below the stem of a stem-down note. Nor where the voice is laid out without the voice above it, which
                 //   is hidden (see isLeftOutOfLayout()).
-                if ((voiceId === 2 || voiceId === 6) && otherVoicePresent && !this.leftOutVoicePresentInMeasure(voiceEntry)) {
+                //   Nor where it is the staff's upper voice with its stem up, the other voices numbered after it (Brahms, Cello
+                //   Sonata No. 1 III, piano left hand m97-98: voice 2 over voice 4; its ties curved down through the lower voice's
+                //   notes and accidentals).
+                const upperVoice: boolean = hasStem && voiceEntry.StemDirectionXml === StemDirectionType.Up &&
+                    !this.otherVoicePresentInMeasure(voiceEntry, true, voiceId);
+                if ((voiceId === 2 || voiceId === 6) && otherVoicePresent && !upperVoice && !this.leftOutVoicePresentInMeasure(voiceEntry)) {
                     tie.TieDirection = PlacementEnum.Below;
                 } else if (hasStem && otherVoicePresent) {
                     // Where two parts share a staff, a tie curves on its stem side, away from the other part: upwards in
@@ -11239,9 +11244,9 @@ export abstract class MusicSheetCalculator {
      *  (print-object="no"). A voice left out of the layout (hidden, see isLeftOutOfLayout()) doesn't count.
      *  A voice with most of its entries of the measure on another staff doesn't count: it only crosses into this staff,
      *  e.g. the top notes of a left-hand arpeggio in the right hand's staff (Dichterliebe m.9). */
-    private otherVoicePresentInMeasure(voiceEntry: VoiceEntry, onlyVisible: boolean = false): boolean {
+    private otherVoicePresentInMeasure(voiceEntry: VoiceEntry, onlyVisible: boolean = false, before: number = Infinity): boolean {
         return this.otherVoiceHasEntryInMeasure(voiceEntry, (otherVoiceEntry: VoiceEntry): boolean =>
-            !this.isLeftOutOfLayout(otherVoiceEntry.ParentVoice) &&
+            !this.isLeftOutOfLayout(otherVoiceEntry.ParentVoice) && otherVoiceEntry.ParentVoice.VoiceId < before &&
             (!onlyVisible || otherVoiceEntry.Notes.some((note: Note) => note.isVisible())));
     }
 

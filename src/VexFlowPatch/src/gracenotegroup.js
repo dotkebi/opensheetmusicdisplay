@@ -280,7 +280,8 @@ export class GraceNoteGroup extends Modifier {
    * ends: the inner edge lies 2·t·(1−t)·cp off the line between them. Same as osmd-dart
    * VexFlowGraceNoteGroup.arcRunsIntoHead.
    */
-  static arcRunsIntoHead(first_x, first_y, last_x, last_y, direction, inner_cp, head, spacing) {
+  static arcRunsIntoHead(first_x, first_y, last_x, last_y, direction, inner_cp, head, spacing,
+    clearance = GraceNoteGroup.ACCIDENTAL_CLEARANCE) {
     if (last_x === first_x) return false;
     const far = direction > 0 ? head.getY() + head.getH() : head.getY();
     for (let i = 0; i <= 16; i++) {
@@ -288,7 +289,7 @@ export class GraceNoteGroup extends Modifier {
       const t = (x - first_x) / (last_x - first_x);
       if (t <= 0 || t >= 1) continue;
       const edge = first_y + (last_y - first_y) * t + direction * 2 * t * (1 - t) * inner_cp;
-      if (direction * (edge - far) < GraceNoteGroup.ACCIDENTAL_CLEARANCE * spacing) return true;
+      if (direction * (edge - far) < clearance * spacing) return true;
     }
     return false;
   }
@@ -488,6 +489,10 @@ GraceNoteGroup.MAX_LEVEL_START = 4;
  * and how far (staff spaces) from the head's middle. As in osmd-dart. */
 GraceNoteGroup.LEVEL_END_AT = 0.15;
 GraceNoteGroup.LEVEL_END_HEIGHT = 1;
+/** vexflowpatch: how far (staff spaces) left of the main note's notehead, and from the head's middle, an arc ends that comes up
+ * steeply from a single grace note's stem (GraceArc.renderTie). As in osmd-dart. */
+GraceNoteGroup.BESIDE_HEAD_GAP = 0.2;
+GraceNoteGroup.BESIDE_HEAD_HEIGHT = 0.35;
 /** vexflowpatch: the flat glyph's stem, in the glyph's widths, and its bowl's height above the note, in the stem's
  * (GraceNoteGroup.accidentalInk). As in osmd-dart. */
 GraceNoteGroup.FLAT_STEM_WIDTH = 0.16;
@@ -651,7 +656,17 @@ class GraceArc extends StaveTie {
       this.renderLevelArc(params, head, after_stem.y, spacing);
       return;
     }
-    if (pull) {
+    // One that comes up (down) steeply from the stem's end ran over the head's corner even so: it ends beside the head, as
+    // printed (Dvořák, Romantic Pieces Op.75 II m33, m38: D4 to the D6 over D5, A3 to the D5 over F4). Same as osmd-dart.
+    const start_x = params.last_x_px + this.render_options.last_x_shift;
+    const beside_x = head.getX() - GraceNoteGroup.BESIDE_HEAD_GAP * spacing;
+    if (pull && after_stem && after_stem.y !== undefined && this.inks.length === 0 && beside_x - start_x >= spacing &&
+      GraceNoteGroup.arcRunsIntoHead(
+        pulled_x, params.first_ys[index] + y_shift, start_x, params.last_ys[this.last_indices[0]] + y_shift, params.direction,
+        StaveTie.curveControlPoints(Math.abs(params.last_x_px - pulled_x))[0], head, spacing, 0)) {
+      const y = params.first_ys[index] + params.direction * GraceNoteGroup.BESIDE_HEAD_HEIGHT * spacing - y_shift;
+      this.renderEndingAt({ ...params, first_ys: params.first_ys.map(() => y) }, beside_x);
+    } else if (pull) {
       this.renderEndingAt(params, pulled_x);
     } else {
       super.renderTie(params);
