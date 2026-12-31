@@ -234,4 +234,15 @@ describe("Places of words, dynamics, dashes and wedges", () => {
             }
         }
     });
+
+    it("leaves no unused label in the staff line for words that go beside no dynamic or wedge", async () => {
+        // (the label the place beside a dynamic or a wedge is tried with: it stayed at the origin of the staff line)
+        for (const osmd of [await solo(), await piano()]) {
+            const unused: string[] = osmd.GraphicSheet.MusicPages.flatMap(page => page.MusicSystems).flatMap(system => system.StaffLines)
+                .flatMap(line => line.PositionAndShape.ChildElements)
+                .filter(box => box.DataObject instanceof GraphicalLabel && box.RelativePosition.x === 0 && box.RelativePosition.y === 0)
+                .map(box => (box.DataObject as GraphicalLabel).Label.text);
+            expect(unused).to.deep.equal([]);
+        }
+    });
 });
