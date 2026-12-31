@@ -33,6 +33,8 @@ export interface CrossStaffCurveNote {
     stemTip: number;
     /** the beam lines at the stem's end (0: no beam) */
     beamCount: number;
+    /** whether it has an augmentation dot, right of its notehead */
+    dotted?: boolean;
 }
 
 /** Where a [[CrossStaffCurve]] reads its notes and staves: the drawn VexFlow notes on the placed staves
@@ -99,6 +101,7 @@ export class CrossStaffCurveDrawGeometry implements CrossStaffCurveGeometry {
             headRight: vfNote.getNoteHeadEndX() / u,
             headY: ys[Math.min(Math.max(index, 0), ys.length - 1)] / u,
             stem: 0, stemX: 0, stemTip: 0, beamCount: 0,
+            dotted: note.numberOfDots > 0,
         };
         if (vfNote.hasStem() && vfNote.getStem?.()) {
             result.stem = vfNote.getStemDirection() === VF.Stem.UP ? 1 : -1;
@@ -313,7 +316,7 @@ export class CrossStaffCurve {
      * it does the notes, rather than run through it (down to the lower staff, over its notes, one over them): the print bends the
      * slur around the wedge's end up to its last note (Elgar, Salut d'amour, piano m79-81: the crescendo under the right hand,
      * the slur from the left hand's G#3 past its right end to the G#4). Where no clean curve does, as without the wedge. As in
-     * osmd-dart.
+     * osmd-dart. And one passing a wedge at the other staff on its outer side goes clear of the corner it touches (wedgesTouched()).
      */
     public calculate(rules: EngravingRules, geometry: CrossStaffCurveGeometry): boolean {
         this.wedgePoints = [];
@@ -327,6 +330,20 @@ export class CrossStaffCurve {
             return CrossStaffCurve.heightsWithin(this.sample(), Math.min(...xs), Math.max(...xs))
                 .some(y => y > Math.min(...ys) - 0.1 && y < Math.max(...ys) + 0.1);
         };
+        const touched: PointF2D[][] = this.isTie || !geometry.hasBeams ? [] : this.wedgesTouched(geometry);
+        if (touched.length > 0) {
+            const hull: boolean = this.followsHull;
+            const obstacles: number = this.unclearedObstacles;
+            this.wedgePoints = [...wedges, ...touched].flat();
+            if (this.calculateClearOfAccidentals(rules, geometry) && (hull || !this.followsHull) &&
+                this.unclearedObstacles <= obstacles && !wedges.some(crossed) && this.wedgesTouched(geometry).length === 0) {
+                return true;
+            }
+            this.wedgePoints = [];
+            if (!this.calculateClearOfAccidentals(rules, geometry)) {
+                return false;
+            }
+        }
         if (!wedges.some(crossed)) {
             return true;
         }
@@ -339,6 +356,53 @@ export class CrossStaffCurve {
         }
         this.wedgePoints = [];
         return this.calculateClearOfAccidentals(rules, geometry);
+    }
+
+    /** How close (in units) the curve comes to a wedge it passes on its outer side when it goes farther off it (wedgesTouched()), and
+     *  how much farther than off a note it goes then. */
+    private static readonly wedgeTouching: number = 0.3;
+    /** How deep (in units) in the wedge's corner the curve is then at most. */
+    private static readonly wedgeTouchingDepth: number = 1;
+
+    /** The ends of the lines of each wedge between the staves at the other staff than those of wedgesInside() (under the upper one for
+     *  a slur above, over the lower one for a slur below), moved outward by wedgeTouching, that the curve runs outside of but for a
+     *  corner it touches (Brahms, Cello Sonata No. 1 I, piano m162-163: the slur from the left hand's F#2 up to the right hand's F#5
+     *  on the corner of the diminuendo it passes over). As in osmd-dart. */
+    private wedgesTouched(geometry: CrossStaffCurveGeometry): PointF2D[][] {
+        const outward: number = this.placement === PlacementEnum.Above ? -1 : this.placement === PlacementEnum.Below ? 1 : 0;
+        const startY: number = geometry.origin(this.startLine).y;
+        const endY: number = geometry.origin(this.endLine).y;
+        if (outward === 0 || startY === endY) {
+            return [];
+        }
+        const line: StaffLine = (startY < endY) === (outward < 0) ? this.startLine : this.endLine;
+        const origin: PointF2D = geometry.origin(line);
+        const result: PointF2D[][] = [];
+        for (const expression of line.AbstractExpressions) {
+            if (!(expression instanceof GraphicalContinuousDynamicExpression) || expression.IsVerbal || expression.Lines.length < 2 ||
+                (expression.ContinuousDynamic.Placement === PlacementEnum.Below) !== (outward < 0)) {
+                continue;
+            }
+            const points: PointF2D[] = expression.Lines.flatMap(l => [l.Start, l.End])
+                .map(p => new PointF2D(origin.x + p.x, origin.y + p.y));
+            const left: number = Math.min(...points.map(p => p.x));
+            const right: number = Math.max(...points.map(p => p.x));
+            if (left <= this.startPoint.x || right >= this.endPoint.x) {
+                continue;
+            }
+            const edge: number = Math.max(...points.map(p => p.y * outward));
+            const curve: PointF2D[] = this.sample();
+            // (how far outside the wedge's box the curve is)
+            const room: (from: number, to: number) => number = (from, to) =>
+                Math.min(...CrossStaffCurve.heightsWithin(curve, from, to).map(y => y * outward - edge));
+            const least: number = room(left, right);
+            if (room((left + right) / 2, right) < CrossStaffCurve.wedgeTouching ||
+                least >= CrossStaffCurve.wedgeTouching || least < -CrossStaffCurve.wedgeTouchingDepth) {
+                continue;
+            }
+            result.push(points.map(p => new PointF2D(p.x, p.y + outward * CrossStaffCurve.wedgeTouching)));
+        }
+        return result;
     }
 
     /** The ends of the lines of each wedge on the slur's inner side: under the upper staff for a slur below, over the lower one
@@ -650,11 +714,37 @@ export class CrossStaffCurve {
         this.place(best, below);
         this.besideGraceHead(start, end, best, below);
         if (gSlur.toSystemEnd) {
-            this.extendTo(geometry.origin(this.endLine).x + this.endLine.PositionAndShape.Size.width);
+            const x: number = geometry.origin(this.endLine).x + this.endLine.PositionAndShape.Size.width;
+            this.extendTo(x);
+            // (stretched, the arch climbs later than fitted: through its voice's notes, Sitt, Op. 39 No. 6, piano m30, m146, the right
+            //   hand's D4 and its stem: once more with its end there)
+            const points: PointF2D[] = [...inner, end].flatMap(note => this.noteObstacles(note, below))
+                .filter(point => point.x > this.segments[0][0].x + 0.1);
+            if (!betweenStaves && !sameStaff && CrossStaffCurve.uncleared(this.segments, points, below) > 0) {
+                this.fittedEndX = x;
+                const again: SlurFit = fit(below, false);
+                this.fittedEndX = undefined;
+                if (again && !again.hull) {
+                    this.place(again, below);
+                }
+            }
         }
         if (gSlur.fromSystemStart) {
             const measure: GraphicalMeasure = this.startNote.parentVoiceEntry.parentStaffEntry.parentMeasure;
-            this.extendFrom(geometry.origin(startLine).x + measure.PositionAndShape.RelativePosition.x + measure.beginInstructionsWidth);
+            const x: number = geometry.origin(startLine).x + measure.PositionAndShape.RelativePosition.x + measure.beginInstructionsWidth;
+            this.extendFrom(x);
+            // (as at the end of a system: Brahms, Cello Sonata No. 1 I, piano m181, on the beam from the right hand's D#4 down to the
+            //   left hand's F#3)
+            const points: PointF2D[] = [start, ...inner].flatMap(note => this.noteObstacles(note, below))
+                .filter(point => point.x < this.endPoint.x - 0.1);
+            if (!betweenStaves && !sameStaff && CrossStaffCurve.uncleared(this.segments, points, below) > 0) {
+                this.fittedStartX = x;
+                const again: SlurFit = fit(below, false);
+                this.fittedStartX = undefined;
+                if (again && !again.hull) {
+                    this.place(again, below);
+                }
+            }
         }
         gSlur.bezierStartPt = this.segments[0][0];
         gSlur.bezierStartControlPt = this.segments[0][1];
@@ -708,11 +798,18 @@ export class CrossStaffCurve {
             return undefined;
         }
         const tops: number[] = [geometry.origin(startLine).y, geometry.origin(endLine).y];
+        // (its stroke rather off the other notes' heads and dots: Saint-Saëns, Introduction et Rondo capriccioso, piano m312, on the
+        //   left hand's E4)
+        const corners: PointF2D[][] = this.notesUnder(geometry, [[p0, p0, p3, p3]]).map(note =>
+            [note.headLeft, note.headRight + (note.dotted ? 1 : 0)].flatMap(x => [headTop(note), headBottom(note)].map(y => new PointF2D(x, y))));
         const cost: (curve: Segment[]) => number = curve => {
-            const inner: PointF2D[] = CrossStaffCurve.sampleOf(curve, 32)
+            const samples: PointF2D[] = CrossStaffCurve.sampleOf(curve, 32);
+            const touched: PointF2D[][] = corners.filter(note =>
+                note.some(p => CrossStaffCurve.distanceToPolyline(samples, p) < 2 * CrossStaffCurve.ObstacleClearance));
+            const inner: PointF2D[] = samples
                 .filter(p => p.x > p0.x + 0.15 * width && p.x < p3.x - 0.15 * width);
             const inside: PointF2D[] = inner.filter(p => tops.some(top => p.y > top - 0.3 && p.y < top + rules.StaffHeight + 0.3));
-            return 10 * inside.length / Math.max(1, inner.length);
+            return 10 * inside.length / Math.max(1, inner.length) + touched.length;
         };
         const heights: number[] = CrossStaffCurve.FacingSidesHeights;
         let best: SlurFit = undefined;
@@ -783,6 +880,12 @@ export class CrossStaffCurve {
         const dy: number = start.headY - first[0].y;
         this.segments[0] = [new PointF2D(first[0].x + dx, first[0].y + dy), new PointF2D(first[1].x + dx, first[1].y + dy), first[2], first[3]];
     }
+
+    /** The end's x fitSlur() takes instead of the end note's: the system's end, for a slur going on there whose stretched curve is not
+     *  clear. */
+    private fittedEndX: number;
+    /** The start (x) of the curve from the start of the system that fitSlur() is to fit, its start note under (over) it. */
+    private fittedStartX: number;
 
     /** Stretches the curve's last segment to end at x instead of its end left of it. */
     private extendTo(x: number): void {
@@ -987,8 +1090,8 @@ export class CrossStaffCurve {
         const gap: number = rules.SlurNoteHeadYOffset;
         const far: StaffLine = below ? upper : lower;
         const farOrigin: PointF2D = below ? upperOrigin : lowerOrigin;
-        const fromX: number = Math.min(start.headLeft, start.stemX);
-        const toX: number = Math.max(end.headRight, end.stemX);
+        const fromX: number = this.fittedStartX ?? Math.min(start.headLeft, start.stemX);
+        const toX: number = this.fittedEndX ?? Math.max(end.headRight, end.stemX);
         // The staff's own last line is no note: under a slur's end inside the staff it made the curve go below the staff and
         //   straight up to the note, with a corner (Joachim, Hebräische Melodien II, piano m66: from the left hand's C2 up to the
         //   E5 of the staff above). (Its first line, at 0, is left out in lineObstacles().) As in osmd-dart.
@@ -999,6 +1102,8 @@ export class CrossStaffCurve {
         const candidates: PointF2D[] = [
             ...CrossStaffCurve.lineObstacles(rules, far, farOrigin, below, fromX, toX).filter(point => !overEdge(point)),
             ...inner.flatMap(note => this.noteObstacles(note, below)),
+            ...(this.fittedEndX !== undefined ? this.noteObstacles(end, below) : []),
+            ...(this.fittedStartX !== undefined ? this.noteObstacles(start, below) : []),
             ...this.wedgePoints,
             ...(geometry.hasBeams ? this.beamObstacles(geometry, below) : []),
             // The number on the outside of the starting staff belongs inside
@@ -1037,6 +1142,15 @@ export class CrossStaffCurve {
             // Leave room over the augmentation dot before descending to the lower staff.
             if (!startAtStem && this.startNote.numberOfDots && p0.y < start.headY && end.headY > start.headY) {
                 p0.y -= 0.9;
+            }
+            if (this.fittedStartX !== undefined) {
+                p0.x = this.fittedStartX;
+                p0.y += below ? 1.5 : -1.5;
+            }
+            if (this.fittedEndX !== undefined) {
+                p3.x = this.fittedEndX;
+                // (going on there: not down (up) to its last note's height)
+                p3.y += below ? 1.5 : -1.5;
             }
             // (a slur between two notes at one time is nearly upright: Myrthen has none, a test of measure repeats does)
             if (CrossStaffCurve.distance(p0, p3) < 0.5) {

@@ -7242,7 +7242,8 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
         firstTime = time;
       }
     }
-    if (!first || first.ParentStaff !== slur.StartNote.ParentStaff || !first.NoteBeam || first.NoteBeam !== slur.EndNote.NoteBeam) {
+    if (!first || first.ParentStaff !== slur.StartNote.ParentStaff || !first.NoteBeam ||
+      first.NoteBeam !== slur.EndNote.NoteBeam && !this.beamReachesStaffBefore(first, slur.EndNote, slur.PlacementXml)) {
       return undefined;
     }
     const piece: Slur = new Slur();
@@ -7251,6 +7252,17 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     piece.PlacementXml = slur.PlacementXml;
     piece.LineType = slur.LineType;
     return piece;
+  }
+
+  /** Whether the beam of the first note goes on to notes on the end note's staff after it, before that note, all its stems to the
+   *  slur's side: the slur goes over that beam (Brahms, Cello Sonata No. 1 I, piano m181: D#4 on the right hand's staff, C4 A3 F#3 on
+   *  the left hand's, and the slur's end at D#3; from its start on the left hand's staff the piece ran through the three stems). */
+  private beamReachesStaffBefore(first: Note, endNote: Note, placement: PlacementEnum): boolean {
+    const stem: StemDirectionType = placement === PlacementEnum.Above ? StemDirectionType.Up : StemDirectionType.Down;
+    const notes: Note[] = first.NoteBeam.Notes;
+    const last: Note = notes[notes.length - 1];
+    return notes.every(note => note.ParentVoiceEntry.WantedStemDirection === stem) && last.ParentStaff === endNote.ParentStaff &&
+      last.getAbsoluteTimestamp().lt(endNote.getAbsoluteTimestamp());
   }
 
   /**
@@ -7562,7 +7574,10 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
    * (CrossStaffCurve.runsBetweenStaves(), the same rule on the layout's boxes: placed below, ending on the lower staff
    * above its top line): its end piece on the lower staff then lies above it (GraphicalSlur.pieceSide), where the one
    * curve of the same slur in one system ends (Bellini, Torna vezzosa Fillide m2-5 on the web: over the left hand to
-   * the top of its D4). Not between two notes of one beam (Myrthen 1 m8).
+   * the top of its D4). Not between two notes of one beam (Myrthen 1 m8). Also one the XML places on its two notes' sides
+   * facing the other staff, as in one system (CrossStaffCurve.betweenFacingSides()): under the upper staff it went on in the
+   * next system up to its end note's measure and started anew there (Saint-Saëns, Introduction et Rondo capriccioso, piano
+   * m309-313, m311 beginning the system: in the print over the left hand's notes).
    */
   private slurRunsBetweenStaves(slur: Slur): boolean {
     const startNote: Note = slur.StartNote;
@@ -7576,7 +7591,14 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       return false;
     }
     const endIsLower: boolean = endNote.ParentStaff.idInMusicSheet > startNote.ParentStaff.idInMusicSheet;
-    if (xml !== PlacementEnum.Below || !endIsLower || startNote.NoteBeam && startNote.NoteBeam === endNote.NoteBeam) {
+    if (startNote.NoteBeam && startNote.NoteBeam === endNote.NoteBeam) {
+      return false;
+    }
+    if (xml === (endIsLower ? PlacementEnum.Below : PlacementEnum.Above) &&
+        slur.EndPlacementXml === (endIsLower ? PlacementEnum.Above : PlacementEnum.Below)) {
+      return true;
+    }
+    if (xml !== PlacementEnum.Below || !endIsLower) {
       return false;
     }
     return VexFlowMusicSheetCalculator.noteYOnStaffLine(end) < -0.25;
