@@ -60,6 +60,8 @@ import { GraphicalInstantaneousDynamicExpression } from "../GraphicalInstantaneo
 import { GraphicalContinuousDynamicExpression } from "../GraphicalContinuousDynamicExpression";
 import { GraphicalUnknownExpression } from "../GraphicalUnknownExpression";
 import { AbstractGraphicalExpression } from "../AbstractGraphicalExpression";
+import { AbstractExpression } from "../../VoiceData/Expressions/AbstractExpression";
+import { AbstractTempoExpression } from "../../VoiceData/Expressions/AbstractTempoExpression";
 import { InstantaneousTempoExpression, MetronomeNoteGroup, TempoType } from "../../VoiceData/Expressions/InstantaneousTempoExpression";
 import { AlignRestOption } from "../../../OpenSheetMusicDisplay/OSMDOptions";
 import { VexFlowStaffLine } from "./VexFlowStaffLine";
@@ -1971,6 +1973,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
   private fitExpressionsToFormattedEntries(measures: GraphicalMeasure[], minimumWidth: number, candidateWidth: number): number {
     // (tempo words over a measure of rests go in a row)
     candidateWidth = Math.max(candidateWidth, this.tempoWordsOverRestsWidth(measures));
+    candidateWidth = Math.max(candidateWidth, this.dashesAfterEarlierWordsWidth(measures));
     const maxWidth: number = Math.max(candidateWidth, minimumWidth * this.rules.MaximumDynamicsElongationFactor);
     if (!isFinite(candidateWidth) || candidateWidth <= 0 || maxWidth <= candidateWidth) {
       return candidateWidth;
@@ -2202,6 +2205,84 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     }
     return pairs;
   }
+
+  /** The width a measure needs for the whole of a dashed line in it that follows words of the measure before, 0 without any: the
+   *  words reach over the barline, and in a narrow measure of rests they went on to its end and the line was not drawn (Sitt,
+   *  Albumblaetter Op.39 I piano part m50-51 "poco riten. - -"). The line gets room for three dashes: the words go up to one further
+   *  into the measure when the system is justified. Same as osmd-dart. */
+  private dashesAfterEarlierWordsWidth(measures: GraphicalMeasure[]): number {
+    const source: SourceMeasure = measures[0]?.parentSourceMeasure;
+    const before: GraphicalMeasure[] = this.graphicalMusicSheet.MeasureList[(source?.measureListIndex ?? 0) - 1];
+    const sourceBefore: SourceMeasure = before?.[0]?.parentSourceMeasure;
+    if (!sourceBefore) {
+      return 0;
+    }
+    const lineIsHere: (words: AbstractExpression) => boolean = words => words?.DashesStartInLaterMeasure &&
+      words.DashesStartMeasure === source && words.DashesEndMeasure === source;
+    let width: number = 0;
+    const visible: VexFlowMeasure[] = before.filter(m => m instanceof VexFlowMeasure && m.isVisible()) as VexFlowMeasure[];
+    let formatted: boolean = false;
+    const formatBefore: (entriesWidth: number) => void = (entriesWidth: number): void => {
+      const widths: number[] = visible.map(m => m.PositionAndShape.Size.width);
+      for (const measure of visible) {
+        measure.setWidth(entriesWidth + measure.beginInstructionsWidth + measure.endInstructionsWidth);
+      }
+      visible[0].formatVoices?.(entriesWidth * unitInPixels, visible[0]);
+      for (const measure of visible) {
+        for (const staffEntry of measure.staffEntries) {
+          (staffEntry as VexFlowStaffEntry).calculateXPosition();
+        }
+      }
+      visible.forEach((measure, i) => measure.setWidth(widths[i]));
+    };
+    const reserve: (staffIndex: number, timestamp: Fraction, wordsWidth: number) => void = (staffIndex, timestamp, wordsWidth) => {
+      const measure: GraphicalMeasure = before[staffIndex];
+      if (!(measure instanceof VexFlowMeasure) || !measure.isVisible() || measure.staffEntries.length === 0) {
+        return;
+      }
+      // (its notes where they are at that width: they are still where their least distances put them, further from the measure's end)
+      if (!formatted) {
+        formatted = true;
+        formatBefore(measure.minimumStaffEntriesWidth);
+      }
+      const endX: number = measure.beginInstructionsWidth + measure.minimumStaffEntriesWidth;
+      const x: number = visible.reduce((most, other) => other.staffEntries.length === 0 ? most :
+        Math.max(most, this.xAtTimestamp(other, timestamp.RealValue, endX)), 0);
+      width = Math.max(width, x + wordsWidth * VexFlowMusicSheetCalculator.wordsMarginFactor - endX +
+        2 * this.rules.ExpressionDashesTextDistance + 3 * this.rules.ExpressionDashesDashLength + 2 * this.rules.ExpressionDashesDashGap);
+    };
+    for (const multiTempo of sourceBefore.TempoExpressions) {
+      const words: AbstractTempoExpression = multiTempo.EntriesList[0]?.Expression;
+      if (!lineIsHere(words)) {
+        continue;
+      }
+      const [left, right] = this.wordsLabelExtent(words.Label.trim(), words.fontStyle ?? multiTempo.getFontstyleOfFirstEntry(),
+                                                  words.Placement, this.rules.UnknownTextHeight);
+      reserve(words.placementStaffIndex ?? words.writtenStaffIndex ?? 0, multiTempo.Timestamp, right - left);
+    }
+    sourceBefore.StaffLinkedExpressions.forEach((expressions, i) => {
+      for (const multiExpression of expressions) {
+        for (const group of multiExpression.getEntryGroupsByPlacement()) {
+          if (!group.some(entry => MultiExpression.isMoodOrUnknownEntry(entry) && lineIsHere(entry.expression))) {
+            continue;
+          }
+          const text: string = MusicSheetCalculator.combinedWordsText(group);
+          const [fontStyle, fontHeight] = this.wordsLabelStyle(text, group);
+          const [left, right] = this.wordsLabelExtent(text, fontStyle, MultiExpression.getPlacementOfEntry(group[0]), fontHeight);
+          reserve(i, multiExpression.Timestamp, right - left);
+        }
+        const verbal: ContinuousDynamicExpression = multiExpression.StartingContinuousDynamic;
+        if (verbal?.Label && lineIsHere(verbal)) {
+          const box: BoundingBox = VexFlowContinuousDynamicExpression.createVerbalLabel(verbal, this.rules).PositionAndShape;
+          reserve(i, multiExpression.Timestamp, box.BorderRight - box.BorderLeft);
+        }
+      }
+    });
+    return width;
+  }
+
+  /** The margin of a words label, as part of its width (see MusicSheetCalculator.calculateLabel()). */
+  private static readonly wordsMarginFactor: number = 1.1;
 
   /** The verbal dynamics ("cresc.", "poco cresc.") and tempo changes ("ritard.", Wieniawski, Legende op. 17, Piano m55)
    *  between two staves of an instrument that start in the first half of the measure,
@@ -2723,13 +2804,17 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       // At a shared barline time, keep two different marks on their written sides
       // (Saint-Saëns, violin mm.331–332). Only adjust ink, never playback time.
       const mark: InstantaneousDynamicExpression = multiExpression.InstantaneousDynamic;
-      if (!continuousDynamic && multiExpression.Timestamp.Equals(multiExpression.SourceMeasureParent.Duration) &&
+      const atMeasureEnd: boolean = multiExpression.Timestamp.Equals(multiExpression.SourceMeasureParent.Duration);
+      // At the end of the last measure of the line the time is that of the next system's first note: its x is one in that
+      //   system, and the dynamic was drawn at the start of this line, under another dynamic there. Same as osmd-dart.
+      const atLineEnd: boolean = atMeasureEnd && staffLine?.Measures[staffLine.Measures.length - 1] === startMeasure;
+      if (atLineEnd || !continuousDynamic && atMeasureEnd &&
           this.graphicalMusicSheet.ParentMusicSheet.SourceMeasures[measureIndex + 1]?.StaffLinkedExpressions[staffIndex]?.some(next =>
             next.Timestamp.RealValue === 0 && next.InstantaneousDynamic && next.InstantaneousDynamic.Placement === mark.Placement &&
             next.InstantaneousDynamic.DynamicExpression !== mark.DynamicExpression)) {
         const barX: number = startMeasure.PositionAndShape.RelativePosition.x + startMeasure.PositionAndShape.BorderRight;
         const endX: number = barX - graphicalInstantaneousDynamic.PositionAndShape.BorderMarginRight - this.rules.RhythmRightMargin;
-        dynamicPosition = new PointF2D(Math.min(dynamicStartPosition.x, endX), dynamicStartPosition.y);
+        dynamicPosition = new PointF2D(atLineEnd ? endX : Math.min(dynamicStartPosition.x, endX), dynamicStartPosition.y);
       }
       // A single-note crescendo coinciding with fz can belong to the
       // preceding grace group (Lehár, Vilia). Keep playback at the written time.
@@ -2968,7 +3053,10 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     if (!vfMeasure) {
       return;
     }
-    const firstMetronomeMark: boolean = measureIndex === 0;
+    // (over the first staff only: on a lower one its opening parenthesis lay on the line at the start of the system, Saint-Saëns,
+    //   Introduction et Rondo capriccioso, piano m1 "(♩ = 52)". Same as osmd-dart.)
+    const firstMetronomeMark: boolean = measureIndex === 0 && vfMeasure ===
+      column.find((measure: GraphicalMeasure) => measure?.ParentStaffLine && measure.isVisible());
     // A measure can have marks at different times. The same mark at the same time, typically repeated in another
     //   part, is drawn once, following the tempo-text deduplication rule above.
     const timestamp: Fraction = Fraction.minus(absoluteTimestamp, sourceMeasures[measureIndex].AbsoluteTimestamp);
@@ -6792,6 +6880,27 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     });
   }
 
+  /** The left and right of a tuplet number, on to the end of a slur on its side right beside it (within
+   *  VexFlowMeasure.TupletNumberSideClearance): the slur from the first note of a triplet to the second ended at the number's foot
+   *  and read as one sign with it (Brahms, Sonata Op.38 I m22, violoncello, in the app). Same as osmd-dart. */
+  private static tupletNumberSpan(ink: any, staffLine: StaffLine): [number, number] {
+    const side: number = VexFlowMeasure.TupletNumberSideClearance;
+    const placement: PlacementEnum = ink.above ? PlacementEnum.Above : PlacementEnum.Below;
+    let [left, right]: [number, number] = [ink.left, ink.right];
+    for (const slur of staffLine.GraphicalSlurs) {
+      if (slur.placement !== placement || !slur.bezierStartPt) {
+        continue;
+      }
+      if (slur.bezierEndPt.x < ink.left && slur.bezierEndPt.x >= ink.left - side) {
+        left = Math.min(left, slur.bezierEndPt.x);
+      }
+      if (slur.bezierStartPt.x > ink.right && slur.bezierStartPt.x <= ink.right + side) {
+        right = Math.max(right, slur.bezierStartPt.x);
+      }
+    }
+    return [left, right];
+  }
+
   /** How far (units, away from the notes) a tuplet number goes beyond the slurs on its side that would touch it, and
    *  beyond the marks lifted over the slurs before (raisedMarks) that it would touch, with the passes taken (the trace). */
   private tupletNumberMoveBeyondSlurs(ink: any, staffLine: StaffLine,
@@ -6800,6 +6909,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     if (ink.arc && VexFlowMusicSheetCalculator.slursPassArc(ink, staffLine, raisedMarks)) {
       return { amount: 0, trace: [], unlifted: false };
     }
+    const [spanLeft, spanRight]: [number, number] = VexFlowMusicSheetCalculator.tupletNumberSpan(ink, staffLine);
     if (ink.above) {
       // A number over a shorter slur in its tuplet stays under a slur over the whole tuplet, which lifts on over it
       //   when that takes a modest lift (GraphicalSlur.liftOverRaisedNumber(); Lotti, Pur dicesti, o bocca bella m69
@@ -6813,7 +6923,8 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       const raiseOver: (skip: Set<GraphicalSlur>) => void = skip => {
         for (let pass: number = 0; pass < 3; pass++) {
           const more: number = VexFlowMusicSheetCalculator.raiseOverSlursAbove(
-            { left: ink.left, right: ink.right, top: ink.top - raise, bottom: ink.bottom - raise }, staffLine, 0, skip);
+            { left: skip.size > 0 ? ink.left : spanLeft, right: skip.size > 0 ? ink.right : spanRight,
+              top: ink.top - raise, bottom: ink.bottom - raise }, staffLine, 0, skip);
           if (more <= 0) {
             break;
           }
@@ -6857,7 +6968,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     const drops: number[] = [];
     for (let pass: number = 0; pass < 3; pass++) {
       const more: number = VexFlowMusicSheetCalculator.dropUnderSlursBelow(
-        { left: ink.left, right: ink.right, top: ink.top + drop, bottom: ink.bottom + drop }, staffLine, 0);
+        { left: spanLeft, right: spanRight, top: ink.top + drop, bottom: ink.bottom + drop }, staffLine, 0);
       if (more <= 0) {
         break;
       }

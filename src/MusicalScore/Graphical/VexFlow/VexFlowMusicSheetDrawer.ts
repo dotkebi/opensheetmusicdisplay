@@ -595,10 +595,8 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
         }
         const tremolos: { ink: PointF2D[][], stems: number[] } = VexFlowMusicSheetDrawer.crossStaffTremoloInk(measures, this.rules);
         const chordStems: { ink: PointF2D[][], stems: number[] } = VexFlowMusicSheetDrawer.crossStaffChordStemInk(measures, this.rules);
-        tremolos.ink.push(...chordStems.ink);
-        tremolos.stems.push(...chordStems.stems);
         let clearance: CrossStaffExpressionClearance | undefined;
-        if (curves.size > 0 || beams.size > 0 || tremolos.ink.length > 0) {
+        if (curves.size > 0 || beams.size > 0 || tremolos.ink.length > 0 || chordStems.ink.length > 0) {
             try {
                 const drawable: CrossStaffCurve[] = [];
                 for (const curve of curves) {
@@ -612,7 +610,7 @@ export class VexFlowMusicSheetDrawer extends MusicSheetDrawer {
                     }
                 }
                 clearance = CrossStaffExpressionClearance.build(drawable, beams, system.StaffLines, this.rules.SamplingUnit, unitInPixels,
-                                                                VexFlowMusicSheetDrawer.barlinesBetweenStavesOf(system), tremolos);
+                                                                VexFlowMusicSheetDrawer.barlinesBetweenStavesOf(system), tremolos, chordStems);
                 if (clearance.isEmpty) {
                     clearance = undefined;
                 }

@@ -332,6 +332,12 @@ export class InstantaneousTempoExpression extends AbstractTempoExpression {
         }
         return length;
     }
+    /** Whether label sends the player back ("Allegretto D. C. sin' al Fine."): it names the section to go back to, not a
+     *  tempo that begins here. Same as osmd-dart's InstantaneousTempoExpression.isJumpInstruction. */
+    public static isJumpInstruction(label: string): boolean {
+        return /\bda\s*capo\b|\bdal\s*segno\b|\bd\s*[.:]\s*[cs]\s*[.:]/i.test(label ?? "");
+    }
+
     /** Whether inputString names an instantaneous tempo with a whole word (or words) of the tempo lists, matched
      *  case-sensitively and not inside a longer word, e.g. "Allegro con brio" or "Adagio.". isInputStringInstantaneousTempo
      *  also reads "Etwas langsamer." (" langsam") or "Broadly" (any case) as a tempo, which sets the playback tempo, but
