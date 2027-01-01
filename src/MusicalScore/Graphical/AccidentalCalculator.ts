@@ -270,7 +270,7 @@ export class AccidentalCalculator {
         //   a half note C flat, first in the measure, or the headless first 16th B sharp of an arpeggio on a half note
         //   B sharp, both with a sharp in the XML (Schumann, In der Fremde Op. 39 No. 1 m6: the half note had none).
         //   Same as osmd-dart.
-        if (graphicalNote.sourceNote.sharesNoteheadWithVisibleUnisonNote()) {
+        if (graphicalNote.sourceNote.visibleUnisonNoteInOtherVoice()) {
             this.hiddenNoteWithAccidentalDict.setValue(pitchKey, { note: graphicalNote, accidental: pitch.Accidental });
             return;
         }

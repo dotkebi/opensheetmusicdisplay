@@ -328,7 +328,6 @@ export abstract class MusicSheetCalculator {
         }
 
         if (this.rules.AutoGenerateMultipleRestMeasuresFromRestMeasures && this.rules.RenderMultipleRestMeasures) {
-            const grandStaff: boolean = musicSheet.Instruments.length === 1 && musicSheet.Staves.length > 1;
             //track number of multirests
             let beginMultiRestMeasure: SourceMeasure = undefined;
             let multiRestCount: number = 0;
@@ -337,6 +336,9 @@ export abstract class MusicSheetCalculator {
             for (let idx: number = 0, len: number = musicSheet.SourceMeasures.length; idx < len; ++idx) {
                 const sourceMeasure: SourceMeasure = musicSheet.SourceMeasures[idx];
                 // console.log(sourceMeasure.MeasureNumber + " can be reduced: " + sourceMeasure.canBeReducedToMultiRest());
+                // (a staff hidden here, e.g. of an ossia elsewhere, is none of the part)
+                const grandStaff: boolean = musicSheet.Instruments.length === 1 &&
+                    musicSheet.Staves.filter(staff => !sourceMeasure.isStaffHidden(staff.idInMusicSheet)).length > 1;
                 // Keep individual whole-bar rests on a grand staff, but let the normal rule group repeated beats.
                 const canBeReduced: boolean = !sourceMeasure.isReducedToMultiRest &&
                     !(grandStaff && sourceMeasure.VerticalSourceStaffEntryContainers.length === 1) &&
@@ -461,7 +463,9 @@ export abstract class MusicSheetCalculator {
     /**
      * Ends the multiple rest measure of the MusicXML (`<multiple-rest>`) beginning with the measure before the first measure inside
      * it that has printed notes (the cue at the end of the twelve measures of rest: Lalo, Cello Concerto III, cello part m14-25),
-     * which it hid. The measures after that one, if two or more, begin another multiple rest measure. Same as osmd-dart.
+     * which it hid. The measures after that one, if two or more, begin another multiple rest measure. It also ends where staves are
+     * hidden or shown, which begins a new system: of 49 measures the cut version on a second staff has 7 (Wieniawski, Violin
+     * Concerto No. 2 I, violin part m239). Same as osmd-dart.
      * @param measureIndex the first measure of the multiple rest measure
      */
     private divideMultiRestAtNotes(measureIndex: number): void {
@@ -470,9 +474,14 @@ export abstract class MusicSheetCalculator {
         if (sheet.SourceMeasures[measureIndex].hasPrintedNotes()) {
             return; // (another part plays through it: as the MusicXML has it)
         }
+        const partLength: (measures: number) => number = (measures: number): number => measures > 1 ? measures : 0;
         for (let index: number = measureIndex + 1; index < endIndex; index++) {
+            if (!this.rules.RenderSingleHorizontalStaffline && sheet.hiddenStavesChangeBefore(sheet.SourceMeasures[index])) {
+                sheet.SourceMeasures[measureIndex].multipleRestMeasures = partLength(index - measureIndex);
+                sheet.SourceMeasures[index].multipleRestMeasures = partLength(endIndex - index);
+                return;
+            }
             if (sheet.SourceMeasures[index].hasPrintedNotes()) {
-                const partLength: (measures: number) => number = (measures: number): number => measures > 1 ? measures : 0;
                 sheet.SourceMeasures[measureIndex].multipleRestMeasures = partLength(index - measureIndex);
                 if (index + 1 < endIndex) {
                     sheet.SourceMeasures[index + 1].multipleRestMeasures = partLength(endIndex - index - 1);

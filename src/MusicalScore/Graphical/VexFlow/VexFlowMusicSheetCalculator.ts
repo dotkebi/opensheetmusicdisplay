@@ -1,4 +1,5 @@
 import { TieTypes } from "../../../Common/Enums";
+import { AccidentalEnum } from "../../../Common/DataObjects/Pitch";
 import { MusicSheetCalculator } from "../MusicSheetCalculator";
 import { VexFlowGraphicalSymbolFactory } from "./VexFlowGraphicalSymbolFactory";
 import { GraphicalMeasure } from "../GraphicalMeasure";
@@ -1162,7 +1163,12 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
             full.setXShift(small.getGlyphWidth() + 2);
           }
           const mark: any = small.getModifiers().find((m: any) => m.getCategory() === "accidentals");
-          if (mark && full.getModifiers().some((m: any) => m.getCategory() === "accidentals")) {
+          const fullMarks: any[] = full.getModifiers().filter((m: any) => m.getCategory() === "accidentals");
+          // (not where one of the full-size notes' accidentals stands in a column further left already: moved, the sharp
+          //   of a cue-size C6 stood on the flat of the B flat 5 below it: Saint-Saëns, Cello Concerto No. 1, piano m466.
+          //   As in osmd-dart.)
+          if (mark && fullMarks.length > 0 &&
+              !fullMarks.some(m => Math.abs(m.getXShift()) > Math.abs(mark.getXShift()))) {
             mark.setXShift(Math.max(Math.abs(mark.getXShift()), mark.getWidth() + 3));
           }
           if (entry.graphicalVoiceEntries.some(v => v.parentVoiceEntry.IsGrace && v.GraceSlash) && full.beam) {
@@ -2118,9 +2124,17 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       const instantaneous: InstantaneousDynamicExpression = multiExpression.InstantaneousDynamic;
       if (instantaneous) {
         const box: BoundingBox = VexFlowInstantaneousDynamicExpression.createLabel(instantaneous, this.rules).PositionAndShape;
+        // A dynamic that a wedge starts from is centred at its note's left border, accidentals included, not at its head
+        //   (calculateDynamicExpressionsForMultiExpression()): "p" on a rest and "pp >" on the next chord with flats read as
+        //   "ppp" (Debussy, Cello Sonata II, piano m63, in osmd-dart). Without accidentals the border is only half a head away and
+        //   the spacer covers it: widening the measure for it broke lines of dense measures (Chopin, Introduction et Polonaise
+        //   brillante, piano m149). As in osmd-dart.
+        const wedge: ContinuousDynamicExpression = multiExpression.StartingContinuousDynamic;
+        const borderLeft: number = !wedge || wedge.IsStartOfSoftAccent || !this.hasAccidentalAt(measure, timestamp) ? 0 :
+          this.staffEntryBorderLeft(measure, timestamp);
         slots.push({
           below: instantaneous.Placement === PlacementEnum.Below, endTimestamp: timestamp, isLabel: true,
-          left: box.BorderMarginLeft, right: box.BorderMarginRight, text: DynamicEnum[instantaneous.DynEnum], timestamp,
+          left: box.BorderMarginLeft + borderLeft, right: box.BorderMarginRight, text: DynamicEnum[instantaneous.DynEnum], timestamp,
         });
       }
       // calculateDynamicExpressions() skips a continuous dynamic that its words carry unless there is an instantaneous dynamic too.
@@ -2151,6 +2165,17 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       }
     }
     return slots;
+  }
+
+  /** How far the staff entry of measure at timestamp reaches left of its x (negative), 0 without one. */
+  private staffEntryBorderLeft(measure: VexFlowMeasure, timestamp: number): number {
+    return measure.staffEntries.find(se => se.relInMeasureTimestamp.RealValue === timestamp)?.PositionAndShape.BorderLeft ?? 0;
+  }
+
+  /** Whether a note of the staff entry of measure at timestamp has a drawn accidental. */
+  private hasAccidentalAt(measure: VexFlowMeasure, timestamp: number): boolean {
+    return measure.staffEntries.some(se => se.relInMeasureTimestamp.RealValue === timestamp &&
+      se.graphicalVoiceEntries.some(gve => gve.notes.some(note => note.DrawnAccidental !== AccidentalEnum.NONE)));
   }
 
   /** Dynamic pairs on one side of a staff that start at different timestamps, with the distance the later one must keep from the earlier one. */
@@ -2210,13 +2235,11 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
           (!paired && stop > lastEntry) !== toMeasureEnd) {
         continue;
       }
-      const borderLeftAt: (timestamp: number) => number = (timestamp: number): number =>
-        measure.staffEntries.find(se => se.relInMeasureTimestamp.RealValue === timestamp)?.PositionAndShape.BorderLeft ?? 0;
       // the wedge starts after a dynamic at its start (startCollideBox)
       const labels: ExpressionSlot[] = slots.filter(s => s.isLabel && s.below === wedge.below && s.timestamp === wedge.timestamp);
-      const startRight: number = labels.length === 0 ? borderLeftAt(wedge.timestamp) :
+      const startRight: number = labels.length === 0 ? this.staffEntryBorderLeft(measure, wedge.timestamp) :
         labels.reduce((r, s) => Math.max(r, s.right + margin), 0);
-      const stopLeft: number = wedge.diminuendo && !paired ? borderLeftAt(stop) : 0;
+      const stopLeft: number = wedge.diminuendo && !paired ? this.staffEntryBorderLeft(measure, stop) : 0;
       pairs.push({
         earlier: { below: wedge.below, endTimestamp: wedge.timestamp, isLabel: true, left: 0, right: startRight, text: "",
                    timestamp: wedge.timestamp },

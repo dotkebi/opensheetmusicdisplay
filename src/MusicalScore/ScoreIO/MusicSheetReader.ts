@@ -27,6 +27,7 @@ import {RepetitionCalculator} from "./MusicSymbolModules/RepetitionCalculator";
 import {EngravingRules} from "../Graphical/EngravingRules";
 import {InstantaneousDynamicExpression} from "../VoiceData/Expressions/InstantaneousDynamicExpression";
 import { ReaderPluginManager } from "./ReaderPluginManager";
+import { StaffCountChanges } from "./StaffCountChanges";
 import { TextAlignmentEnum } from "../../Common/Enums/TextAlignment";
 import { musicXmlColorsAreAlphaLast } from "../../Common/DataObjects/XmlColor";
 
@@ -395,7 +396,8 @@ export class MusicSheetReader /*implements IMusicSheetReader*/ {
 
     private initializeReading(partList: IXmlElement[], partInst: IXmlElement[], instrumentReaders: InstrumentReader[]): void {
         const instrumentDict: { [_: string]: Instrument } = this.createInstrumentGroups(partList);
-        partInst = this.getPartsOfPartList(partInst, instrumentDict);
+        partInst = this.getPartsOfPartList(partInst, instrumentDict)
+            .map(part => StaffCountChanges.unify(part, this.rules.MaxStavesPerPart));
         this.completeNumberOfStaves = this.getCompleteNumberOfStavesFromXml(partInst);
         if (partInst.length !== 0) {
             this.repetitionInstructionReader.MusicSheet = this.musicSheet;
