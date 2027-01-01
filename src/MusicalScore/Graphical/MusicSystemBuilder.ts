@@ -1472,7 +1472,7 @@ export class MusicSystemBuilder {
         const currentSystem: MusicSystem = this.currentSystemParams.currentSystem;
         const systemEndX: number = currentSystem.StaffLines[0].PositionAndShape.Size.width;
         // Keep a single unbreakable cadenza at its natural width on a scrolling page.
-        const isSingleOnScrollingPage: boolean = systemEndX > 0 && currentSystem.StaffLines[0].Measures.length === 1 &&
+        const isSingleOnScrollingPage: boolean = systemEndX > 0 && currentSystem.HasSingleMeasure &&
             (!this.rules.PageFormat || this.rules.PageFormat.IsUndefined);
         if (isSingleOnScrollingPage && systemVarWidth > 3 * systemEndX) {
             return 1;
@@ -1641,8 +1641,9 @@ export class MusicSystemBuilder {
                 currentXPosition = measure.PositionAndShape.RelativePosition.x + measure.PositionAndShape.BorderRight;
             }
         }
-        if (systemEndsPart || (currentSystem.StaffLines[0].Measures.length === 1 &&
-            currentSystem.StaffLines[0].Measures[0].PositionAndShape.Size.width > currentSystem.StaffLines[0].PositionAndShape.Size.width)) {
+        const lastShape: BoundingBox = CollectionUtil.last(currentSystem.StaffLines[0].Measures)?.PositionAndShape;
+        if (systemEndsPart || (currentSystem.HasSingleMeasure &&
+            lastShape.RelativePosition.x + lastShape.Size.width > currentSystem.StaffLines[0].PositionAndShape.Size.width)) {
             this.decreaseMusicSystemBorders();
         }
     }
