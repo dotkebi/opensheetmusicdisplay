@@ -277,6 +277,10 @@ export class VoiceGenerator {
             n.attribute("print-object")?.value !== "no")) {
           this.currentNote.displayDotBelow = true;
         }
+        if (otherNotationElements.some(n => n.attribute("type")?.value === "single" && n.value?.trim() === "(" &&
+            !n.attribute("smufl") && n.attribute("print-object")?.value !== "no")) {
+          this.currentVoiceEntry.ChordParenthesis = true;
+        }
         if (this.voiceLeadingGuideReader && otherNotationElements.length > 0) {
           this.voiceLeadingGuideReader.addGuides(otherNotationElements, this.currentNote);
         }

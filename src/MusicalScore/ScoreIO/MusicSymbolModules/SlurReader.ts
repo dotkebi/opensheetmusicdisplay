@@ -84,22 +84,22 @@ export class SlurReader {
                             }
                         }
                         if (type === "start") {
-                            // A cross-staff slur's stop can be read before its start: MusicXML writes the end
-                            // note's staff before a <backup> and the start note's staff after it, so for e.g. a
+                            // The stop of a slur between two staves or voices can be read before its start: MusicXML writes
+                            // the end note's staff or voice before a <backup> and the start note's after it, so for e.g. a
                             // left-hand-to-right-hand slur the stop appears before the start. Such a stop was
                             // deferred to openStopBeforeStartDict; a deferred stop is only valid for the next
                             // start of its number, so we take and clear it here either way.
                             const isSlur: boolean = slurNode.name === "slur";
-                            const pendingCrossStaffStop: Slur = isSlur ? this.openStopBeforeStartDict[slurNumber] : undefined;
+                            const pendingStop: Slur = isSlur ? this.openStopBeforeStartDict[slurNumber] : undefined;
                             if (isSlur) {
                                 delete this.openStopBeforeStartDict[slurNumber];
                             }
-                            if (pendingCrossStaffStop && this.isCrossStaffSlurMatch(currentNote, pendingCrossStaffStop.EndNote)) {
-                                pendingCrossStaffStop.StartNote = currentNote;
-                                pendingCrossStaffStop.PlacementXml = slurPlacementXml;
-                                pendingCrossStaffStop.LineType = CurveLineType.read(slurNode);
-                                this.laterEndingCurves?.removeSlurStop(pendingCrossStaffStop.EndNote);
-                                this.linkSlurToNotes(pendingCrossStaffStop);
+                            if (pendingStop && this.isSlurWrittenEndFirst(currentNote, pendingStop.EndNote)) {
+                                pendingStop.StartNote = currentNote;
+                                pendingStop.PlacementXml = slurPlacementXml;
+                                pendingStop.LineType = CurveLineType.read(slurNode);
+                                this.laterEndingCurves?.removeSlurStop(pendingStop.EndNote, slurNumber);
+                                this.linkSlurToNotes(pendingStop);
                             } else {
                                 const openDict: { [_: number]: Slur } = this.openDictOfStaff(isSlur ? this.openSlurDicts : this.openGlissDicts, currentNote);
                                 let slur: Slur = openDict[slurNumber];
@@ -112,7 +112,7 @@ export class SlurReader {
                                 slur.PlacementXml = slurPlacementXml;
                                 slur.LineType = CurveLineType.read(slurNode);
                                 slur.LineTypeXml = slurNode.attribute("line-type")?.value;
-                                if (isSlur && pendingCrossStaffStop?.EndNote === currentNote) {
+                                if (isSlur && pendingStop?.EndNote === currentNote) {
                                     // This note also has a stop of this number that ended no earlier slur (stops are read
                                     // first): Dolet for Sibelius writes a slur whose end isn't attached to a note like this,
                                     // e.g. one running into a repeat barline (#1516). Linked to its start note already, so it
@@ -156,7 +156,7 @@ export class SlurReader {
                                     delete openDict[slurNumber];
                                     (this.openDictOfStaff(this.endedSlurDicts, currentNote)[slurNumber] ??= []).push(slur);
                                 } else if (!slur || endsOwnSlur) {
-                                    // No open start with this number (or see endsOwnSlur). Either a cross-staff slur whose
+                                    // No open start with this number (or see endsOwnSlur). Either a slur between staves or voices whose
                                     // start is written after the stop (completed in the start branch above), a start on this
                                     // note (a slur whose end isn't attached to a note, see there), or an orphan
                                     // stop with no start (e.g. a start the file lacks or whose number doesn't match;
@@ -168,6 +168,7 @@ export class SlurReader {
                                         deferredStop.EndPlacementXml = slurPlacementXml;
                                     }
                                     this.openStopBeforeStartDict[slurNumber] = deferredStop;
+                                    this.laterEndingCurves?.addStopWithoutStart(currentNote, slurNumber);
                                     const ended: Slur[] = this.openDictOfStaff(this.endedSlurDicts, currentNote)[slurNumber];
                                     if (ended) {
                                         this.laterEndingCurves?.addSlurStop(currentNote, ended);
@@ -248,13 +249,26 @@ export class SlurReader {
         }
     }
 
-    /** Whether a slur stop that was read before its start (endNote) and a later start note (startNote) form a
-     * genuine cross-staff slur. A cross-staff slur written end-staff-first has its start and stop on different
-     * staves but in the SAME measure (the <backup> that reorders them is within a measure), and runs forward in
-     * time (start no later than stop). Requiring all of this rejects orphan stops - e.g. of a slur whose start
+    /** The slurs of each staff by number whose stop hasn't been read (for LaterEndingCurves, once the whole sheet is read). */
+    public get openSlurs(): { slur: Slur, number: number }[] {
+        const result: { slur: Slur, number: number }[] = [];
+        for (const openDict of this.openSlurDicts.values()) {
+            for (const slurNumber of Object.keys(openDict)) {
+                result.push({ slur: openDict[slurNumber], number: Number(slurNumber) });
+            }
+        }
+        return result;
+    }
+
+    /** Whether a slur stop that was read before its start (endNote) and a later start note (startNote) form one
+     * slur written end first: between two staves, or between two voices of a staff (Rubinstein, Viola Sonata Op. 49 II,
+     * piano m73: the left hand's slur from its lower voice to its upper one was left open, and each slur of its number
+     * after it ended one stop too late, over the barlines; Paganini, Caprice No. 4 m55-56). Its start and stop are in
+     * the SAME measure (the <backup> that reorders them is within a measure), and it runs forward in
+     * time (start no later than stop, and before it on the same staff). Requiring all of this rejects orphan stops - e.g. of a slur whose start
      * the file lacks - which would otherwise be wrongly paired with an unrelated later start that reuses the same
      * slur number (across a barline and/or backwards in time). */
-    private isCrossStaffSlurMatch(startNote: Note, endNote: Note): boolean {
+    private isSlurWrittenEndFirst(startNote: Note, endNote: Note): boolean {
         if (!startNote || !endNote) {
             return false;
         }
@@ -263,12 +277,11 @@ export class SlurReader {
         if (!startStaffEntry || !endStaffEntry) {
             return false;
         }
-        if (startStaffEntry.ParentStaff === endStaffEntry.ParentStaff) {
-            return false; // a cross-staff slur connects two different staves
-        }
         if (startNote.SourceMeasure !== endNote.SourceMeasure) {
-            return false; // start and stop of a cross-staff slur are in the same measure
+            return false; // the <backup> between them stays in the measure
         }
-        return endStaffEntry.Timestamp.RealValue >= startStaffEntry.Timestamp.RealValue; // slur runs forward in time
+        // the slur runs forward in time
+        return startStaffEntry.ParentStaff === endStaffEntry.ParentStaff ?
+            startStaffEntry.Timestamp.lt(endStaffEntry.Timestamp) : startStaffEntry.Timestamp.lte(endStaffEntry.Timestamp);
     }
 }

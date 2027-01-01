@@ -100,9 +100,11 @@ export class InstrumentReader {
   /** The tie stops of the measure being read that wait for another voice's tie, matched at the measure's end. */
   private pendingTieStops: PendingTieStops = new PendingTieStops();
   private laterEndingCurves: LaterEndingCurves = new LaterEndingCurves();
-  /** Matches the slur and tie stops of second endings, once the whole sheet and its repetitions are read. */
+  /** Matches the slur and tie stops of second endings, and the slurs over a repeat sign back to the repeat's start, once
+   *  the whole sheet and its repetitions are read. */
   public resolveLaterEndingCurves(): void {
     this.laterEndingCurves.resolve(this.musicSheet);
+    this.laterEndingCurves.endSlursAtRepeats(this.musicSheet, this.slurReader.openSlurs);
   }
 
   public pluginManager: ReaderPluginManager;
@@ -113,7 +115,6 @@ export class InstrumentReader {
   private divisions: number = 0;
   private currentMeasure: SourceMeasure;
   private previousMeasure: SourceMeasure;
-  private currentClefNumber: number = 1;
   private currentXmlMeasureIndex: number = 0;
   private currentStaff: Staff;
   private currentStaffEntry: SourceStaffEntry;
@@ -1867,22 +1868,19 @@ export class InstrumentReader {
           }
 
         }
-        if (nodeList.hasAttributes && nodeList.attribute("number")) {
-          try {
-            staffNumber = parseInt(nodeList.attribute("number").value, 10);
-            if (staffNumber > this.currentClefNumber) {
-              staffNumber = this.currentClefNumber;
-            }
-            this.currentClefNumber = staffNumber + 1;
-          } catch (err) {
-            errorMsg = ITextTranslation.translateText(
-              "ReaderErrorMessages/ClefError",
-              "Invalid clef. Using default."
-            );
-            this.musicSheet.SheetErrors.pushMeasureError(errorMsg);
-            staffNumber = 1;
-            this.currentClefNumber = staffNumber + 1;
+        // The staff is the one the MusicXML says, whichever staff's clef came before. It was at most one more than the staff
+        //   of the clef before it: a part whose first staff is hidden and has no <clef> (Chopin, Polonaise brillante Op. 3,
+        //   piano: clefs of staves 2 and 3 only) got its clefs one staff too high. A part with one staff has all its notes on
+        //   it (getNoteStaff()), also those of a <staves> that grows later, and so the clefs: the cello's for staff 2 went to
+        //   the next part's first staff (Saint-Saëns, Cello Concerto No. 1 m522). The clef of a staff that a part with more
+        //   doesn't have is none of theirs (Wieniawski, Violin Concerto No. 2 m242: an ossia on staves 3 and 4 of the piano).
+        //   Same as osmd-dart.
+        const clefStaffNumber: number = parseInt(nodeList.attribute("number")?.value, 10);
+        if (clefStaffNumber >= 1 && this.instrument.Staves.length > 1) {
+          if (clefStaffNumber > this.instrument.Staves.length) {
+            continue;
           }
+          staffNumber = clefStaffNumber;
         }
 
         const clefInstruction: ClefInstruction = new ClefInstruction(clefEnum, clefOctaveOffset, line);

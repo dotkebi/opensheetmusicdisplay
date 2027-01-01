@@ -5320,9 +5320,9 @@ export abstract class MusicSheetCalculator {
     /**
      * The x of the stop (in the measure's source measure) in score time, if a note of the measure's staff is held through it, or
      * the staff has only a whole-measure rest there (onlyWholeMeasureRest()), or nothing at all at the stop (its notes cross to
-     * the other staff; staffIsEmptyAt()): see systemTimeX(). Undefined for a stop at the start or the end of the measure, or one
-     * inside a rest of a staff with other notes or rests in the measure (it keeps the end of the measure, or goes to the next
-     * entry of the staff). Same as osmd-dart.
+     * the other staff; staffIsEmptyAt(), takesEmptyMeasureTimeFromSystem()): see systemTimeX().
+     * Undefined for a stop at the start or the end of the measure, or one inside a rest of a staff with other notes or rests in the
+     * measure (it keeps the end of the measure, or goes to the next entry of the staff). Same as osmd-dart.
      */
     protected heldNoteStopX(measure: GraphicalMeasure, stop: Fraction, endOfMeasure: number): number {
         const sourceMeasure: SourceMeasure = measure.parentSourceMeasure;
@@ -5333,7 +5333,8 @@ export abstract class MusicSheetCalculator {
             se.graphicalVoiceEntries.some(gve => !gve.parentVoiceEntry.IsGrace &&
                 gve.parentVoiceEntry.Notes.some(note => !note.isRest() &&
                     Fraction.plus(se.relInMeasureTimestamp, note.Length).gt(stop))));
-        if (!held && !this.onlyWholeMeasureRest(measure) && !this.staffIsEmptyAt(measure, stop)) {
+        if (!held && !this.onlyWholeMeasureRest(measure) && !this.staffIsEmptyAt(measure, stop) &&
+            !this.takesEmptyMeasureTimeFromSystem(measure)) {
             return undefined;
         }
         return this.systemTimeX(measure, stop, endOfMeasure);
@@ -5423,7 +5424,7 @@ export abstract class MusicSheetCalculator {
         if (!sourceMeasure || !this.otherStaffGivesTime(measure)) {
             return false;
         }
-        if (measure.staffEntries.every(se => se.graphicalVoiceEntries.length === 0)) {
+        if (this.takesEmptyMeasureTimeFromSystem(measure)) {
             return true;
         }
         if (this.onlyWholeMeasureRest(measure)) {
@@ -5434,6 +5435,13 @@ export abstract class MusicSheetCalculator {
         }
         const entryAtTime: GraphicalStaffEntry = measure.staffEntries.find(se => se.relInMeasureTimestamp.Equals(time));
         return entryAtTime ? MusicSheetCalculator.wholeMeasureRestEntry(entryAtTime, sourceMeasure) : this.staffIsEmptyAt(measure, time);
+    }
+
+    /** Whether the measure's staff has no entry at all, and another staff of its system gives the time in it (Rubinstein, Viola
+     *  Sonata Op. 49 I, piano m49: the right hand's notes are all in the left hand's staff; the diminuendo over the first
+     *  two thirds of the measure went on to its end). Same as osmd-dart. */
+    private takesEmptyMeasureTimeFromSystem(measure: GraphicalMeasure): boolean {
+        return measure.staffEntries.every(se => se.graphicalVoiceEntries.length === 0) && this.otherStaffGivesTime(measure);
     }
 
     /** Whether another staff of the measure's system has an entry in its source measure that systemTimeX() can take the time from. */
@@ -5871,7 +5879,7 @@ export abstract class MusicSheetCalculator {
             endPosInStaffLine.x = pairEndX;
         } else if (heldNoteStopX !== undefined) {
             endPosInStaffLine.x = heldNoteStopX;
-        } else if (endBeforeStart && !nextNoteInOtherSystem && nextNotePosInStaffLine.x > startPosInStaffline.x &&
+        } else if (endBeforeStart && !stopAtMeasureEnd && !nextNoteInOtherSystem && nextNotePosInStaffLine.x > startPosInStaffline.x &&
             nextNotePosInStaffLine.x > endPosInStaffLine.x) {
             // (over the last note of the piece there is no next note, its x is that of the note itself: a crescendo there was
             //   drawn at WedgeMinLength, not to the end of the measure)

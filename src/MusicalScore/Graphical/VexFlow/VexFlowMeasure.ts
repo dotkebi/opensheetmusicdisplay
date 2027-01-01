@@ -5165,14 +5165,17 @@ export class VexFlowMeasure extends GraphicalMeasure {
     }
 
     /** Adds the bracket before a chord that isn't arpeggiated (see VoiceEntry.NonArpeggiateNotes) to the voice entry of its
-     *  first note. It takes the place of an arpeggio's line. */
+     *  first note, or the curve before a chord (see VoiceEntry.ChordParenthesis). It takes the place of an arpeggio's line. */
     private createNonArpeggiateBracket(voiceEntry: GraphicalVoiceEntry): void {
-        const notes: Note[] = voiceEntry.parentVoiceEntry?.NonArpeggiateNotes;
+        const bracketNotes: Note[] = voiceEntry.parentVoiceEntry?.NonArpeggiateNotes;
+        const curved: boolean = !bracketNotes && voiceEntry.parentVoiceEntry?.ChordParenthesis === true;
+        const notes: Note[] = curved ? voiceEntry.parentVoiceEntry.Notes : bracketNotes;
         if (!this.rules.RenderArpeggios || !(notes?.length > 1) || notes[0].ParentVoiceEntry !== voiceEntry.parentVoiceEntry) {
             return;
         }
         const strokeOptions: any = { // VexFlowPatch strokes.js: not in the vexflow typings
             all_voices: false,
+            bracket_curved: curved,
             bracket_notes_resolver: () => {
                 const ownNote: StemmableNote = (voiceEntry as VexFlowVoiceEntry).vfStaveNote;
                 const otherNotes: StemmableNote[] = this.arpeggioSpanNotes(voiceEntry as VexFlowVoiceEntry, notes);
