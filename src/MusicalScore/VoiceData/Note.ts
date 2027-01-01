@@ -114,7 +114,8 @@ export class Note {
     /** The other-notation text that marks a hidden note (print-object="no") as played: one written out only for playback
      *  under an abbreviated repetition (Vieuxtemps, Élégie Op. 30 m121: "//" for the last six notes). */
     public static readonly PlayHiddenXmlToken: string = "play-hidden-note";
-    /** A hidden note that is played (see PlayHiddenXmlToken). Hidden notes without the mark stay silent. Same as osmd-dart. */
+    /** A hidden note that is played: one with the mark (see PlayHiddenXmlToken), under the slashes of a <beat-repeat>, or the
+     *  written-out octave of a printed note (InstrumentReader.playHiddenOctaves). Others stay silent. Same as osmd-dart. */
     public PlayHidden: boolean = false;
     /** The passes of its repeat that the note is played in, e.g. [2] for a note of the second verse (MusicXML note@time-only,
      *  "1" or "1, 2"). Undefined: played in every pass. Playback only: the note is always drawn. See isPlayedInPass(). */

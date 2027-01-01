@@ -652,6 +652,9 @@ export class SourceMeasure {
     public beginsWithLineRepetition(): boolean {
         for (let idx: number = 0, len: number = this.FirstRepetitionInstructions.length; idx < len; ++idx) {
             const instr: RepetitionInstruction = this.FirstRepetitionInstructions[idx];
+            if (instr.Implicit && instr.type === RepetitionInstructionEnum.StartLine) {
+                continue; // (<sound forward-repeat="yes">: played, but there's no barline for it)
+            }
             if (instr.type === RepetitionInstructionEnum.StartLine) {
                 // Skip virtual "overall repetition" StartLine markers (FromWords=true) that are created by RepetitionCalculator
                 //   for cursor/playback purposes - these should not force a visible repeat barline.
@@ -802,12 +805,13 @@ export class SourceMeasure {
 
     /** Whether the repetition instruction is a start marker that isn't drawn (see beginsWithLineRepetition()):
      *  the start of the repetition of the whole piece, which RepetitionCalculator adds for the iteration (a StartLine from words),
+     *  the start of a repeat without a sign for it (an implicit StartLine),
      *  or the start of a repetition without a start line (None), e.g. at the start of a piece with a backward repeat or a D.C.
      */
     private static isUndrawnStartMarker(instruction: RepetitionInstruction): boolean {
         return instruction.type === RepetitionInstructionEnum.None ||
             instruction.type === RepetitionInstructionEnum.StartLine &&
-            instruction.parentRepetition !== undefined && instruction.parentRepetition.FromWords;
+            (instruction.Implicit || instruction.parentRepetition !== undefined && instruction.parentRepetition.FromWords);
     }
 
     /** Whether a visible staff has a note that is printed (not a rest) in this measure. */

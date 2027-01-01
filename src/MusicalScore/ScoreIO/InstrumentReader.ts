@@ -140,6 +140,10 @@ export class InstrumentReader {
   private pizzicatoChanges: [Fraction, boolean][] = [];
   private readonly soundTies: Map<string, { note: Note; onset: number }> = new Map();
   private pizzicatoNotes: [Note, Fraction, boolean][] = [];
+  /** The staves (index in the instrument) inside a <beat-repeat>: its slashes stand for the hidden notes written there. */
+  private beatRepeatStaves: Set<number> = new Set<number>();
+  /** The measure's notes that can make an octave together, hidden or printed: see playHiddenOctaves(). */
+  private octaveNotes: { note: Note, time: number, staff: number }[] = [];
   //TODO: remove line below if it is not needed anymore?
   //private openChordSymbolContainers: ChordSymbolContainer[] = [];
   private expressionReaders: ExpressionReader[];
@@ -242,6 +246,7 @@ export class InstrumentReader {
     this.measureEndFraction = new Fraction(0, 1);
     this.pizzicatoChanges = [];
     this.pizzicatoNotes = [];
+    this.octaveNotes = [];
     let divisionsException: boolean = false;
     this.maxTieNoteFraction = new Fraction(0, 1);
     this.maxForwardFraction = new Fraction(0, 1);
@@ -380,6 +385,7 @@ export class InstrumentReader {
             if (this.isAttributesNodeAtEndOfMeasure(xmlMeasureListArr, xmlNodeIndex, currentFraction)) {
               this.saveClefInstructionAtEndOfMeasure(currentFraction);
             }
+            this.readBeatRepeat(xmlNode);
             const staffDetailsNodes: IXmlElement[] = xmlNode.elements("staff-details"); // there can be multiple, even if redundant. see #1041
             for (const staffDetailsNode of staffDetailsNodes) {
               const printObject: string = staffDetailsNode.attribute("print-object")?.value;
@@ -709,8 +715,12 @@ export class InstrumentReader {
               note.PlaybackPasses = Note.parseTimeOnly(xmlNode.attribute("time-only")?.value);
             }
             if (note && !printObject) {
-              note.PlayHidden = xmlNode.elements("notations").some(notations => notations.elements("other-notation").some(
-                other => other.value.trim() === Note.PlayHiddenXmlToken));
+              note.PlayHidden = this.beatRepeatStaves.has(noteStaff - 1) ||
+                xmlNode.elements("notations").some(notations => notations.elements("other-notation").some(
+                  other => other.value.trim() === Note.PlayHiddenXmlToken));
+            }
+            if (note && !isGraceNote && !restNote && this.canMakeOctave(xmlNode, note)) {
+              this.octaveNotes.push({ note, staff: noteStaff, time: musicTimestamp.RealValue });
             }
             if (note && (this.ossiaStaves.has(noteStaff - 1) || this.isOssiaPart())) {
               // an ossia (alternative) staff is not played with the other staves (see isOssiaPart)
@@ -791,6 +801,9 @@ export class InstrumentReader {
               relativePositionInMeasure /= this.activeRhythm.Rhythm.RealValue;
             }
             let handeled: boolean = false;
+            if (currentFraction.RealValue === 0) {
+              this.repetitionInstructionReader?.handleForwardRepeatOfSound(xmlNode.element("sound"));
+            }
             if (this.repetitionInstructionReader) {
               const directionStaff: Staff = this.instrument.Staves[this.readExpressionStaffNumber(xmlNode) - 1] ?? this.instrument.Staves[0];
               const symbolPlacement: RepetitionSymbolPlacement =
@@ -976,6 +989,9 @@ export class InstrumentReader {
           } else if (xmlNode.name === "sound") {
             // (*) MetronomeReader.readTempoInstruction(xmlNode, this.musicSheet, this.currentXmlMeasureIndex);
             this.repetitionInstructionReader?.handleMeasureSoundRepetitionInstructions(xmlNode);
+            if (currentFraction.RealValue === 0) {
+              this.repetitionInstructionReader?.handleForwardRepeatOfSound(xmlNode);
+            }
             // an unprinted switch, e.g. the arco of the cellos on a staff they share with the basses
             this.readPizzicato(xmlNode, currentFraction);
             // a <sound tempo> outside a direction changes playback like one in a direction, without a printed tempo
@@ -1047,6 +1063,7 @@ export class InstrumentReader {
       this.attachGraceNotesAfterMainNote();
       this.attachChordsWithOffset(offsetChords, this.measureEndFraction);
       this.setPlaybackPizzicato();
+      this.playHiddenOctaves();
       for (const reader of this.expressionReaders) {
         reader?.resolvePendingWedgeStops(this.measureEndFraction);
         reader?.resolveFiguredBass(this.currentMeasure);
@@ -1528,6 +1545,55 @@ export class InstrumentReader {
     }
     this.pizzicatoChanges = [];
     this.pizzicatoNotes = [];
+  }
+
+  /** Reads the <beat-repeat> of an <attributes>: from its start to its stop, a slash (or several) is drawn instead of the
+   *  notes it repeats, which are written as hidden notes and played (Paganini, Caprice Op. 1 No. 4 m33). Same as osmd-dart. */
+  private readBeatRepeat(attributesNode: IXmlElement): void {
+    for (const measureStyle of attributesNode.elements("measure-style")) {
+      const type: string = measureStyle.element("beat-repeat")?.attribute("type")?.value;
+      if (type !== "start" && type !== "stop") {
+        continue;
+      }
+      // without a number: all staves of the part
+      const number: number = parseInt(measureStyle.attribute("number")?.value, 10);
+      for (let i: number = 0; i < this.instrument.Staves.length; i++) {
+        if (!isNaN(number) && number - 1 !== i) {
+          continue;
+        }
+        if (type === "start") {
+          this.beatRepeatStaves.add(i);
+        } else {
+          this.beatRepeatStaves.delete(i);
+        }
+      }
+    }
+  }
+
+  /** Whether the note can be one of an octave for playHiddenOctaves(): not a cue or a harmonic (its second note shows the
+   *  sounding pitch), not silenced, and not a hidden end of a tie. */
+  private canMakeOctave(xmlNode: IXmlElement, note: Note): boolean {
+    const notehead: string = xmlNode.element("notehead")?.value?.trim() ?? "normal";
+    return !xmlNode.element("cue") && !note.PlaybackMuted && notehead === "normal" &&
+      !xmlNode.elements("notations").some(notations =>
+        notations.elements("technical").some(technical => technical.element("harmonic") !== undefined)) &&
+      (note.PrintObject || !xmlNode.elements("tie").some(tie => tie.attribute("type")?.value === "stop"));
+  }
+
+  /** A hidden note an octave from a printed one of the same staff, time and length is played: the doubling that "con 8va"
+   *  stands for, written out (Paganini, Caprice Op. 1 No. 17 m28-39; Reinecke, Phantasiestücke Op. 43 No. 3 m118). Not if
+   *  its pitch is printed there too. Other hidden notes stay silent without their mark. Same as osmd-dart. */
+  private playHiddenOctaves(): void {
+    for (const { note, staff, time } of this.octaveNotes) {
+      if (note.PrintObject) {
+        continue;
+      }
+      const printed: { note: Note }[] = this.octaveNotes.filter(other =>
+        other.note.PrintObject && other.staff === staff && Math.abs(other.time - time) < 1e-9);
+      note.PlayHidden ||= !printed.some(other => other.note.halfTone === note.halfTone) &&
+        printed.some(other => Math.abs(other.note.halfTone - note.halfTone) === 12 && other.note.Length.Equals(note.Length));
+    }
+    this.octaveNotes = [];
   }
 
   /** Keep a key at the actual measure end for the following measure, including pickups.
