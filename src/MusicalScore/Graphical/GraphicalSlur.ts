@@ -4042,11 +4042,71 @@ export class GraphicalSlur extends GraphicalCurve {
         if (start.length === 0 && end.length === 0) {
             return false;
         }
+        if (this.moveStemFingeringsOutside(startNote, endNote)) {
+            return false;
+        }
         this.fingeringsRunInto = {start, end, furthestOut: this.getFurthestOut()};
         try {
             this.calculateCurve(rules);
         } finally {
             this.fingeringsRunInto = undefined;
+        }
+        return true;
+    }
+
+    /** How far (in units) a fingering moveStemFingeringsOutside() moves stays from the curve: its line's thickness and a little
+     *  space. */
+    private static readonly fingeringOutsideGap: number = 0.35;
+
+    /**
+     * A slur from a note to the next one, at the ends of both their stems, both with fingerings there: it stays at the stems, and
+     * the fingerings go beyond it, as printed (Mozart, Violin Concerto K. 216 I, piano m35: under the left hand's E flat-G and D-F#,
+     * over their 3-4 and 4-5). Past the fingerings of one and back to the other's stem it ran slanting between the numbers. Not
+     * where something else is beyond the fingerings already. Same as osmd-dart (GraphicalSlur._moveStemFingeringsOutside).
+     * @returns Whether it moved them.
+     */
+    private moveStemFingeringsOutside(startNote: GraphicalNote, endNote: GraphicalNote): boolean {
+        if (!startNote || !endNote || this.staffEntries.length !== 2 || this.graceStart || this.graceEnd) {
+            return false;
+        }
+        const above: boolean = this.placement === PlacementEnum.Above;
+        const outward: number = above ? -1 : 1;
+        const lines: SkyBottomLineCalculator = this.staffEntries[0].parentMeasure.ParentStaffLine.SkyBottomLineCalculator;
+        const samples: PointF2D[] = Array.from({ length: 100 }, (_, i) => this.calculateCurvePointAtIndex(i / 100)).concat(this.bezierEndPt);
+        const moves: [EndExtent[], number][] = [];
+        for (const [note, y] of [[startNote, this.bezierStartPt.y], [endNote, this.bezierEndPt.y]] as [GraphicalNote, number][]) {
+            if (note.parentVoiceEntry.parentVoiceEntry.StemDirection !== (above ? StemDirectionType.Up : StemDirectionType.Down)) {
+                return false;
+            }
+            const boxes: EndExtent[] = (note.parentVoiceEntry.parentStaffEntry.FingeringEntries ?? [])
+                .map((fingering: GraphicalLabel) => {
+                    const box: BoundingBox = fingering.PositionAndShape;
+                    const [near, far] = this.getOutwardExtent(box);
+                    return { box, far, left: box.RelativePosition.x + box.BorderLeft, near, right: box.RelativePosition.x + box.BorderRight };
+                })
+                .filter(({near}: EndExtent) => near > y * outward - 1);
+            if (boxes.length === 0 || this.getEndExtents(note).some(({box, near}: EndExtent) =>
+                near > y * outward - 1 && !boxes.some(own => own.box === box))) {
+                return false;
+            }
+            const left: number = Math.min(...boxes.map(box => box.left));
+            const right: number = Math.max(...boxes.map(box => box.right));
+            const line: number = above ? -lines.getSkyLineMinInRange(left, right) : lines.getBottomLineMaxInRange(left, right);
+            const under: number[] = samples.filter(p => p.x >= left - 0.2 && p.x <= right + 0.2).map(p => p.y * outward);
+            if (line > Math.max(...boxes.map(box => box.far)) + 0.25 || under.length === 0) {
+                return false;
+            }
+            moves.push([boxes, Math.max(0, Math.max(...under) + GraphicalSlur.fingeringOutsideGap - Math.min(...boxes.map(box => box.near)))]);
+        }
+        for (const [boxes, move] of moves) {
+            for (const {box, left, right, far} of boxes) {
+                box.RelativePosition.y += outward * move;
+                if (above) {
+                    lines.updateSkyLineInRange(left, right, -(far + move));
+                } else {
+                    lines.updateBottomLineInRange(left, right, far + move);
+                }
+            }
         }
         return true;
     }

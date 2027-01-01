@@ -81,13 +81,23 @@ describe("Cross-staff tuplet: one number and bracket", () => {
 
     // the other staff's measure is drawn after this one: its first notes still were where the layout had them, and the number stood
     //   a measure before them (Chopin, Cello Sonata Op. 65, IV piano m48, I piano m92)
-    it("places the number between its first and its last note in a later measure", async () => {
-        await osmd.load(TestUtils.getScore("test_cross_staff_tuplet_number_later_measure.musicxml"));
-        osmd.render();
-        const tuplet: any = vfTuplets(measure(1, 0))[0];
-        expect(tuplet.notes.length).to.equal(3);
-        expect(tuplet.x_pos).to.be.closeTo(tuplet.notes[0].getStemX(), 0.01);
-        expect(tuplet.x_pos).to.be.greaterThan(measure(1, 0).getVFStave().getX());
-        expect(tuplet.x_pos + tuplet.width).to.be.closeTo(tuplet.notes[2].getStemX(), 0.01);
-    });
+    //   (with one beam over both staves it is the upper staff's, with a beam of its two lower notes the lower staff's)
+    for (const oneBeam of [true, false]) {
+        it(`places the number between its first and its last note in a later measure${oneBeam ? ", one beam" : ""}`, async () => {
+            let xml: string = new XMLSerializer().serializeToString(TestUtils.getScore("test_cross_staff_tuplet_number_later_measure.musicxml"));
+            if (oneBeam) {
+                xml = xml.replace('<beam number="1">end</beam>', '<beam number="1">continue</beam>')
+                    .replace("<stem>up</stem><staff>1</staff>", '<stem>down</stem><staff>1</staff><beam number="1">end</beam>');
+            }
+            await osmd.load(xml);
+            osmd.render();
+            const owner: VexFlowMeasure = measure(1, oneBeam ? 0 : 1);
+            expect(vfTuplets(measure(1, oneBeam ? 1 : 0)).length).to.equal(0);
+            const tuplet: any = vfTuplets(owner)[0];
+            expect(tuplet.notes.length).to.equal(3);
+            expect(tuplet.x_pos).to.be.closeTo(tuplet.notes[0].getStemX(), 0.01);
+            expect(tuplet.x_pos).to.be.greaterThan(owner.getVFStave().getX());
+            expect(tuplet.x_pos + tuplet.width).to.be.closeTo(tuplet.notes[2].getStemX(), 0.01);
+        });
+    }
 });

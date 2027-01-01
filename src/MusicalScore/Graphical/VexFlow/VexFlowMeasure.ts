@@ -3457,7 +3457,9 @@ export class VexFlowMeasure extends GraphicalMeasure {
      * No. 2 I, piano m117) get their number at the notes.
      * A bare number (no bracket, no beam) stands at the staff with most of the notes, on its side of them: with the first of
      * three quarters in the upper staff and the other two in the lower one, over those two (Vitali, Chaconne, piano m187). Over
-     * the upper staff it stood over nothing.
+     * the upper staff it stood over nothing. So does a bare number whose notes on that staff have a beam of their own on the other
+     * side, the rest of the tuplet unbeamed on the other staff: it stands at their noteheads, between the staves (Chopin, Cello
+     * Sonata IV, piano m48). With one beam over both staves it stays at the beam.
      */
     private crossStaffTupletOwner(tuplet: Tuplet): VexFlowMeasure {
         const column: GraphicalMeasure[] = this.parentSourceMeasure?.VerticalMeasureList;
@@ -3488,14 +3490,27 @@ export class VexFlowMeasure extends GraphicalMeasure {
             return this;
         }
         let ownerIndex: number = tuplet.tupletLabelNumberPlacement === PlacementEnum.Below ? bottom : top;
-        if (top !== bottom && !this.isTupletBracketed(tuplet) && tuplet.Notes.every(notes => notes.every(note => !note.NoteBeam))) {
+        if (top !== bottom && !this.isTupletBracketed(tuplet)) {
             const staffOf: (notes: Note[]) => Staff = notes => notes.find(note => !note.isRest())?.ParentStaffEntry?.ParentStaff;
             const most: number = column.findIndex((measure: GraphicalMeasure) =>
                 measure && tuplet.Notes.filter(notes => staffOf(notes) === measure.ParentStaff).length > tuplet.Notes.length / 2);
-            ownerIndex = most >= 0 ? most : ownerIndex;
+            if (most >= 0 && (tuplet.Notes.every(notes => notes.every(note => !note.NoteBeam)) ||
+                VexFlowMeasure.isBeamedAwayFromNumber(tuplet, column[most].ParentStaff))) {
+                ownerIndex = most;
+            }
         }
         const owner: GraphicalMeasure = column[ownerIndex];
         return owner instanceof VexFlowMeasure ? owner : this;
+    }
+
+    /** Whether the tuplet's notes on the staff are under one beam on the side away from its number, and its other notes unbeamed. */
+    private static isBeamedAwayFromNumber(tuplet: Tuplet, staff: Staff): boolean {
+        const away: StemDirectionType = tuplet.tupletLabelNumberPlacement === PlacementEnum.Below ? StemDirectionType.Up : StemDirectionType.Down;
+        const notes: Note[] = tuplet.Notes.flatMap(chord => chord.filter(note => !note.isRest()));
+        const own: Note[] = notes.filter(note => note.ParentStaffEntry?.ParentStaff === staff);
+        const beam: Beam = own[0]?.NoteBeam;
+        return !!beam && own.every(note => note.NoteBeam === beam && note.ParentVoiceEntry.StemDirectionXml === away) &&
+            notes.every(note => own.indexOf(note) >= 0 || !note.NoteBeam);
     }
 
     /**
