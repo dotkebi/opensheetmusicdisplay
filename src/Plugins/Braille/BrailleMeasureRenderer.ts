@@ -616,8 +616,8 @@ export class BrailleMeasureRenderer {
     private hasForwardRepeat(measure: SourceMeasure): boolean {
         for (const instr of measure.FirstRepetitionInstructions) {
             if (instr.type === RepetitionInstructionEnum.StartLine) {
-                // Skip virtual "overall repetition" markers created by RepetitionCalculator
-                if (instr.parentRepetition && instr.parentRepetition.FromWords) {
+                // Skip a start without a sign for it and virtual "overall repetition" markers created by RepetitionCalculator
+                if (instr.Implicit || instr.parentRepetition && instr.parentRepetition.FromWords) {
                     continue;
                 }
                 return true;

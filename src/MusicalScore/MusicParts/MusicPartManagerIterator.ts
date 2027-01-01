@@ -449,6 +449,7 @@ export class MusicPartManagerIterator {
                 if (
                   this.JumpResponsibleRepetition !== undefined &&
                   currentRepetition !== this.JumpResponsibleRepetition &&
+                  !this.jumpsLater(currentRepetition, this.JumpResponsibleRepetition) &&
                   currentRepetition.StartIndex >= this.JumpResponsibleRepetition.StartIndex &&
                   currentRepetition.EndIndex <= this.JumpResponsibleRepetition.EndIndex
                 ) {
@@ -470,6 +471,16 @@ export class MusicPartManagerIterator {
         }
     }
 
+    /**
+     * Whether the D.C. or D.S. al Fine of a repetition is written after the one that jumped: it wasn't made yet, also if a last
+     * ending lets both cover the same measures (Saint-Georges, Op. 1 No. 6). Same as osmd-dart.
+     */
+    private jumpsLater(repetition: Repetition, jumped: Repetition): boolean {
+        const jumpIndex: (of: Repetition) => number = (of) => of.BackwardJumpInstructions[of.BackwardJumpInstructions.length - 1]?.measureIndex;
+        return repetition.FromWords && jumped.FromWords &&
+            repetition.forwardJumpInstruction?.type === RepetitionInstructionEnum.Fine && jumpIndex(repetition) > jumpIndex(jumped);
+    }
+
     private handleRepetitionsAtMeasureEnd(): void {
         for (let idx: number = 0, len: number = this.currentMeasure.LastRepetitionInstructions.length; idx < len; ++idx) {
             const repetitionInstruction: RepetitionInstruction = this.currentMeasure.LastRepetitionInstructions[idx];
@@ -484,8 +495,9 @@ export class MusicPartManagerIterator {
             }
             if (repetitionInstruction === currentRepetition.forwardJumpInstruction) {
                 if (this.replayedRepetitionFromWords && currentRepetition.FromWords && currentRepetition !== this.replayedRepetitionFromWords &&
-                    repetitionInstruction.Implicit) {
-                    // the end of the previous movement that another D.C. / D.S. went back to (not drawn, see
+                    (repetitionInstruction.Implicit || repetitionInstruction.type === RepetitionInstructionEnum.Fine)) {
+                    // the Fine of another D.C. / D.S., e.g. the theme's for each D.C. of its variations (Campagnoli, Caprice No. 25),
+                    //   or the end of the previous movement that it went back to (not drawn, see
                     //   RepetitionCalculator.endAtPreviousMovementEnd()), e.g. the minuet's end for each of its two trios' D.S.
                     //   (Sperger, Sonata for Violone): only the one being played again ends there (as osmd-dart)
                     continue;
@@ -493,14 +505,33 @@ export class MusicPartManagerIterator {
                 if (
                   this.JumpResponsibleRepetition !== undefined
                   && currentRepetition !== this.JumpResponsibleRepetition
+                  && !this.jumpsLater(currentRepetition, this.JumpResponsibleRepetition)
                   && currentRepetition.StartIndex >= this.JumpResponsibleRepetition.StartIndex
                   && currentRepetition.EndIndex <= this.JumpResponsibleRepetition.EndIndex) {
                     this.restartNestedRepetition(currentRepetition);
                 }
 
                 if (this.repetitionIterationCountDictKeys.includes(currentRepetition)) {
-                    const forwardJumpTargetMeasureIndex: number = currentRepetition.getForwardJumpTargetForIteration(
+                    let forwardJumpTargetMeasureIndex: number = currentRepetition.getForwardJumpTargetForIteration(
                         this.getRepetitionIterationCount(currentRepetition));
+                    if (forwardJumpTargetMeasureIndex === -2) {
+                        // A Fine ends what its D.C. or D.S. plays again. The music written after the jump hasn't been played yet and
+                        //   goes on there: a trio or variation between two D.C. al Fine (Campagnoli, Caprices No. 21 and 25),
+                        //   or the next movement. The piece ends at the Fine if nothing is written after the jump. Same as osmd-dart.
+                        //   Before its jump was made, the Fine is played through (a Fine in the 2nd ending of a rondeau:
+                        //   Saint-Georges, Op. 1 No. 6).
+                        if (this.getRepetitionIterationCount(currentRepetition) < 2) {
+                            continue;
+                        }
+                        const jumps: RepetitionInstruction[] = currentRepetition.BackwardJumpInstructions;
+                        // (the ending with the jump in it was played before it)
+                        const jumpIndex: number = jumps[jumps.length - 1].measureIndex;
+                        const afterJump: number = 1 + Math.max(jumpIndex, ...currentRepetition.EndingParts
+                            .filter(ending => ending.part.StartIndex <= jumpIndex).map(ending => ending.part.EndIndex));
+                        if (afterJump > this.currentMeasureIndex && afterJump < this.musicSheet.SourceMeasures.length) {
+                            forwardJumpTargetMeasureIndex = afterJump;
+                        }
+                    }
 
                     // The ending or coda to jump to lies after this measure. A target at or before it (e.g. from a "2." bracket
                     //   placed before the "1." bracket) would be jumped to on every pass, endlessly: then the measures just go on.

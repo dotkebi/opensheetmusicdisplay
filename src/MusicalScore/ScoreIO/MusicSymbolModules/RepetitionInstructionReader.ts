@@ -324,6 +324,21 @@ export class RepetitionInstructionReader {
   }
 
   /**
+   * Reads the start of a repeat without a sign for it from a <sound> at the start of the measure (MusicXML: "used when a
+   * forward repeat sign is implied but not displayed"), e.g. the start of each variation whose backward repeat goes back to it
+   * (Paganini, Caprice No. 24), or of a trio after a double barline. It is played, not drawn (RepetitionInstruction.Implicit).
+   * A measure with a forward repeat barline as well has the one of the barline (see addInstruction()).
+   */
+  public handleForwardRepeatOfSound(soundNode: IXmlElement): void {
+    if (soundNode?.attribute("forward-repeat")?.value !== "yes") {
+      return;
+    }
+    const start: RepetitionInstruction = new RepetitionInstruction(this.currentMeasureIndex, RepetitionInstructionEnum.StartLine);
+    start.Implicit = true;
+    this.addInstruction(this.repetitionInstructions, start);
+  }
+
+  /**
    * Reads the repetition instructions of a <sound> of the measure (not of a direction): nothing is printed for them, so
    * they are played, not drawn (RepetitionInstruction.Implicit), e.g. where a To Coda jumps to after the D.S. of a variation
    * (<sound coda>, Arban, Fantaisie brillante). As the D.C. of <sound dacapo="yes"/> can't say whether it is al Fine or
