@@ -745,6 +745,9 @@ export class CrossStaffCurve {
             return false;
         }
         best = this.besideEndAccidentals(rules, geometry, startLine, otherLine, start, end, inner, below, best) ?? best;
+        if (!sameStaff && !betweenStaves && below === startIsUpper) {
+            best = this.roundToFarStem(rules, geometry, startLine, otherLine, start, end, inner, below) ?? best;
+        }
         this.place(best, below);
         this.besideGraceHead(start, end, best, below);
         if (gSlur.toSystemEnd) {
@@ -800,6 +803,45 @@ export class CrossStaffCurve {
         gSlur.bezierEndControlPt = this.segments[this.segments.length - 1][2];
         gSlur.bezierEndPt = this.segments[this.segments.length - 1][3];
         return true;
+    }
+
+    /** How far along its height the first control point of roundToFarStem()'s arc lies over (under) its start, and along its width
+     *  the second one before its end: the roundest first. */
+    private static readonly RoundHandles: number[] = [0.55, 0.45, 0.35];
+
+    /** A slur higher than wide that the XML places above, from the notehead of a note of the lower staff up to the end of the up
+     *  stem of a note of the upper one (or below, down to the end of a down stem): a quarter round, leaving the notehead upright
+     *  and arriving level over the stem, as printed (Chopin, Cello Sonata IV, piano m48: from the left hand's F#2 to the C4 on the
+     *  right hand's staff). fitArch() bows by its distance up and down, hardly any away from so steep a line: it ran straight, or
+     *  bent the other way into the C4's notehead. Not to a beamed note, whose beam the arch goes over. Undefined where it isn't clear
+     *  of the other notes, their stems and beams and the tuplet numbers. As in osmd-dart. */
+    private roundToFarStem(rules: EngravingRules, geometry: CrossStaffCurveGeometry, startLine: StaffLine, endLine: StaffLine,
+                           start: CrossStaffCurveNote, end: CrossStaffCurveNote, inner: CrossStaffCurveNote[], below: boolean): SlurFit {
+        const side: number = below ? 1 : -1;
+        if (!this.placedByXml(rules) || this.graphicalSlur.toSystemEnd || this.graphicalSlur.fromSystemStart ||
+            start.stem !== side || end.stem !== -side ||
+            this.endNote.sourceNote.ParentVoiceEntry.Notes.some(note => note.NoteBeam)) {
+            return undefined;
+        }
+        const gap: number = rules.SlurNoteHeadYOffset;
+        const p0: PointF2D = CrossStaffCurve.endPointOf(start, below, gap, true, false);
+        const p3: PointF2D = CrossStaffCurve.endPointOf(end, below, gap, false, true);
+        const width: number = p3.x - p0.x;
+        const height: number = p3.y - p0.y;
+        if (width < 1.5 || height * side < width) {
+            return undefined;
+        }
+        const points: PointF2D[] = inner.flatMap(note => this.noteObstacles(note, below))
+            .filter(p => p.x > p0.x + 0.1 && p.x < p3.x - 0.1);
+        const numbers: [PointF2D, PointF2D][] = this.tupletNumberBoxes(geometry, [startLine, endLine]);
+        for (const handle of CrossStaffCurve.RoundHandles) {
+            const segments: Segment[] = [[p0, new PointF2D(p0.x, p0.y + handle * height), new PointF2D(p3.x - handle * width, p3.y), p3]];
+            if (CrossStaffCurve.uncleared(segments, points, below) === 0 && this.passesClear(geometry, segments, [startLine, endLine]) &&
+                !CrossStaffCurve.sampleOf(segments, 32).some(p => numbers.some(([a, b]) => p.x > a.x && p.x < b.x && p.y > a.y && p.y < b.y))) {
+                return { segments, hull: false, uncleared: 0, startAtStem: false, endAtStem: true };
+            }
+        }
+        return undefined;
     }
 
     /** betweenFacingSides(): how far to the other end's height the control points go (a third: a straight line). */
