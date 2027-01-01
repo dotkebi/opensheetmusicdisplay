@@ -545,6 +545,7 @@ export class ArticulationReader {
               }
               ornament.AccidentalBelow = accidental;
               ornament.AccidentalBelowXml = accidentalXml;
+              ornament.accidentalBelowParentheses = accidentalNode.attribute("parentheses")?.value === "yes";
             }
           }
         }

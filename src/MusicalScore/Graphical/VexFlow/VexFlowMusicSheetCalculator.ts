@@ -1124,6 +1124,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       }
       this.setTrillLineRooms(measure as VexFlowMeasure);
       this.setDisplacedHeadRooms(measure as VexFlowMeasure);
+      this.setFermataRooms(measure as VexFlowMeasure);
       // all voices that belong to one stave are collectively added to create a common context in VexFlow.
       formatter.joinVoices(voices);
     }
@@ -1389,6 +1390,32 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       if (last instanceof VF.StaveNote && (last as any).displaced && last.getStemDirection() === VF.Stem.UP) {
         (last as any).osmdRoomAtEnd = Math.max((last as any).osmdRoomAtEnd ?? 0,
                                                2 * (last as any).getGlyphWidth() + VexFlowMusicSheetCalculator.displacedHeadRoomAtEndPx);
+      }
+    }
+  }
+
+  /** The room (px) between the fermatas of two notes or rests in a row: about a staff space. */
+  private static readonly fermataGapPx: number = 10;
+
+  /** Asks the formatter for a gap between the fermatas of two notes or rests in a row on the same side: each takes half of its width
+   *  beside its note, so in a full measure the ends of the two arcs touched and read as one sign (Chopin, Introduction et
+   *  Polonaise brillante Op.3, introduction m38, cello: the half note and the half rest). osmd-dart's measures have room for it already. */
+  private setFermataRooms(measure: VexFlowMeasure): void {
+    const fermata: (note: any, position: number) => any = (note, position) => note instanceof VF.StaveNote ?
+      (note as any).getModifiers().find((modifier: any) => modifier instanceof VF.Articulation &&
+        ((modifier as any).type === "a@a" || (modifier as any).type === "a@u") && modifier.getPosition() === position) : undefined;
+    for (const voiceID in measure.vfVoices) {
+      if (!measure.vfVoices.hasOwnProperty(voiceID)) { continue; }
+      const notes: any[] = measure.vfVoices[voiceID].getTickables();
+      for (let i: number = 0; i + 1 < notes.length; i++) {
+        for (const position of [VF.Modifier.Position.ABOVE, VF.Modifier.Position.BELOW]) {
+          const own: any = fermata(notes[i], position);
+          if (own && fermata(notes[i + 1], position)) {
+            notes[i].osmdRoomAfter = Math.max(notes[i].osmdRoomAfter ?? 0,
+                                              own.getWidth() / 2 + VexFlowMusicSheetCalculator.fermataGapPx);
+            notes[i].osmdFermataRoom = true;
+          }
+        }
       }
     }
   }

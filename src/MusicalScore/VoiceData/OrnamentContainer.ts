@@ -15,6 +15,7 @@ export class OrnamentContainer {
      *  from "double-sharp" (like Pitch.AccidentalXml for notes). */
     public AccidentalAboveXml: string;
     public accidentalAboveParentheses: boolean = false;
+    public accidentalBelowParentheses: boolean = false;
     /** The MusicXML value of the accidental mark below, see AccidentalAboveXml. */
     public AccidentalBelowXml: string;
     /** The trill-step of a trill mark or mordent: the interval to the note it alternates with, for playback only (nothing is
