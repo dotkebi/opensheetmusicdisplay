@@ -153,6 +153,24 @@ describe("Dynamics: horizontal spacing", () => {
         }
     });
 
+    // The pp a wedge starts from is centred at its note's left border, which the flats move to the left: in the app it was
+    //   right after the p, as "ppp" (Debussy, Cello Sonata II, piano m63).
+    it("keeps the spacer before a dynamic with a wedge on a chord with accidentals", async () => {
+        const flat: (step: string, octave: number, chord: boolean) => string = (step, octave, chord) =>
+            `<note>${chord ? "<chord/>" : ""}<pitch><step>${step}</step><alter>-1</alter><octave>${octave}</octave></pitch>` +
+            "<duration>2</duration><voice>1</voice><type>eighth</type><accidental>flat</accidental></note>";
+        const osmd: OpenSheetMusicDisplay = await render(score([
+            below("<dynamics><p/></dynamics>"), "<note><rest/><duration>2</duration><voice>1</voice><type>eighth</type></note>",
+            below("<dynamics><pp/></dynamics>"), below("<wedge type=\"diminuendo\" number=\"1\"/>"),
+            flat("D", 4, false), flat("E", 4, true), flat("G", 4, true),
+            ...["C", "D", "E", "F"].map(step => note(step, 3, 2, "eighth")), below("<wedge type=\"stop\" number=\"1\"/>"),
+        ].join("\n")));
+        const [p, pp]: Box[] = expressionBoxes(firstStaffLine(osmd)).labels;
+        expect([p.name, pp.name]).to.deep.equal(["p", "pp"]);
+        expect(pp.left - p.right, `${describeBox(p)} and ${describeBox(pp)}`)
+            .to.be.at.least(osmd.EngravingRules.DynamicExpressionSpacer - 0.01);
+    });
+
     for (const [name, xml] of [["m38", sforzandoChain], ["eighths", sforzandoEighths]]) {
         it(`leaves room for a wedge between two dynamics (${name})`, async () => {
             const osmd: OpenSheetMusicDisplay = await render(xml);

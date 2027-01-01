@@ -45,6 +45,11 @@ export class IXmlElement {
         this.name = knownName !== undefined ? knownName : elem.nodeName.toLowerCase();
     }
 
+    /** The wrapped element. */
+    public get Element(): Element {
+        return this.elem;
+    }
+
     /** The text of the element if it only contains one text node, otherwise "". */
     public get value(): string {
         if (!this.valueKnown) {

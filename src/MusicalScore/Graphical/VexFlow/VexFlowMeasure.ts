@@ -1590,7 +1590,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 const rest: any = gve.vfStaveNote;
                 if (rest.isRest() && rest.isCenterAligned() && !rest.osmdExplicitRest && !rest.osmdInvisible &&
                     rest.getKeyLine(0) === 4 && accents.some(accent => accent.getStave() === rest.getStave() &&
-                        Math.abs(cue.getAbsoluteX() + cue.getXShift() + cue.getGlyphWidth() / 2 -
+                        Math.abs(accent.getAbsoluteX() + accent.getXShift() + accent.getGlyphWidth() / 2 -
                         (rest.getAbsoluteX() + rest.getXShift() + rest.getGlyphWidth() / 2)) < 11)) {
                     rest.setXShift(rest.getXShift() - 9);
                     rest.osmdCueRestShift = -9;
