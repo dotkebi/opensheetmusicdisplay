@@ -7263,7 +7263,10 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
    * by the end of the start note's system: a slur from its start note to the voice's last note there, one curve between the
    * staves (CrossStaffCurve) that goes on to the end of the system (GraphicalSlur.toSystemEnd). It was cut at a barline
    * within the system into a piece on each staff, the first running over a staff the voice had left (Beethoven, Cello
-   * Sonata Op. 69 I, piano m51-52; Rachmaninoff, Cello Sonata II, piano m92). Undefined where the pieces stay as they are:
+   * Sonata Op. 69 I, piano m51-52; Rachmaninoff, Cello Sonata II, piano m92). So too where the voice's beams go to and fro between
+   * the staves and it ends the system back on the start note's, the slur placed on the end note's side: to its last note on the
+   * end note's staff (Chopin, Cello Sonata Op. 65 I, piano m6-9: over the right hand's notes to the end of m8, its last four
+   * sixteenths in the left hand's staff). Undefined where the pieces stay as they are:
    * no XML placement, a slur running between the staves or over its beam on the other staff. Same as osmd-dart.
    */
   private crossStaffFirstPiece(slur: Slur): Slur {
@@ -7275,8 +7278,11 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       this.rules.GNote(slur.StartNote)?.parentVoiceEntry?.parentStaffEntry?.parentMeasure?.ParentStaffLine?.ParentMusicSystem;
     const from: number = slur.StartNote.getAbsoluteTimestamp().RealValue;
     const to: number = slur.EndNote.getAbsoluteTimestamp().RealValue;
+    const endStaff: Staff = slur.EndNote.ParentStaff;
     let last: Note = undefined;
     let lastTime: number = from;
+    let lastOnEndStaff: Note = undefined;
+    let beamedAcross: boolean = false;
     for (const voiceEntry of slur.StartNote.ParentVoiceEntry.ParentVoice.VoiceEntries) {
       const note: Note = voiceEntry.IsGrace ? undefined : voiceEntry.Notes.find(n => !n.isRest() && n.PrintObject);
       const time: number = note?.getAbsoluteTimestamp().RealValue;
@@ -7286,9 +7292,17 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       if (this.rules.GNote(note)?.parentVoiceEntry?.parentStaffEntry?.parentMeasure?.ParentStaffLine?.ParentMusicSystem === system) {
         last = note;
         lastTime = time;
+        if (note.ParentStaff === endStaff) {
+          lastOnEndStaff = note;
+          beamedAcross ||= !!note.NoteBeam?.Notes.some(beamed => beamed.ParentStaff === slur.StartNote.ParentStaff);
+        }
       }
     }
-    if (!system || !last || last.ParentStaff !== slur.EndNote.ParentStaff) {
+    if (last && last.ParentStaff !== endStaff && beamedAcross && slur.PlacementXml ===
+        (endStaff.idInMusicSheet < slur.StartNote.ParentStaff.idInMusicSheet ? PlacementEnum.Above : PlacementEnum.Below)) {
+      last = lastOnEndStaff;
+    }
+    if (!system || !last || last.ParentStaff !== endStaff) {
       return undefined;
     }
     const piece: Slur = new Slur();

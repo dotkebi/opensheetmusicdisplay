@@ -1549,7 +1549,8 @@ export class GraphicalSlur extends GraphicalCurve {
     private graceRangeStartX(rangeStartX: number, startNote: GraphicalNote, startX: number, endX: number): number {
         const entry: GraphicalStaffEntry = this.staffEntries[0];
         if (this.graceStart || entry === this.staffEntries[this.staffEntries.length - 1] ||
-            !startNote?.sourceNote.ParentVoiceEntry?.IsGrace || !this.hasOrnamentInMiddle(entry, startX, endX)) {
+            !startNote?.sourceNote.ParentVoiceEntry?.IsGrace ||
+            !this.startsAtMainStem && !this.hasOrnamentInMiddle(entry, startX, endX)) {
             return rangeStartX;
         }
         return Math.min(rangeStartX, startX + GraphicalSlur.graceRangeMargin);
@@ -2863,6 +2864,7 @@ export class GraphicalSlur extends GraphicalCurve {
         this.articulationCorners = [];
         this.articulationsOutside = [];
         this.labelsOutside = [];
+        this.startsAtMainStem = false;
 
         if (slurStartNote) {
             // must be relative to StaffLine
@@ -2908,7 +2910,9 @@ export class GraphicalSlur extends GraphicalCurve {
                 startY = this.placement === PlacementEnum.Above ? Math.min(startY, startBeamY) : Math.max(startY, startBeamY);
                 startX += this.placement === PlacementEnum.Above ? 0.5 : -0.5;
             }
-            startY = this.getYPastArticulations(slurStartNote, true, startX, startY, slurEndNote);
+            const pastStemY: number = this.graceStartAtMainStem(slurStartNote, slurEndNote, startY);
+            this.startsAtMainStem = pastStemY !== undefined;
+            startY = this.getYPastArticulations(slurStartNote, true, startX, pastStemY ?? startY, slurEndNote, pastStemY !== undefined);
 
             // If the stem points towards the starting point of the slur, shift the slur by a small amount to start (approximately) at the x-position
             // of the notehead. Note: an exact calculation using the position of the note is too complicate for the payoff
@@ -3107,7 +3111,8 @@ export class GraphicalSlur extends GraphicalCurve {
         //   other side while the other end is pulled: the ends hung up to two and a half spaces off the notes, or one of them
         //   only (Reger, Suites Op.131d, alto clef: No.2 II m51, E3-F#3 above, IV m17, No.3 III m5 and m27).
         // Nor a slur from the head of a note to the grace notes after it (see isToNextGrace()), likewise short.
-        if (this.onHeadSideAmongVoices(slurStartNote, slurEndNote) || GraphicalSlur.betweenGraceNotes(slurStartNote, slurEndNote) ||
+        // Nor one from a grace note over its main note's stem end (see graceStartAtMainStem()), at the beam it goes along.
+        if (this.startsAtMainStem || this.onHeadSideAmongVoices(slurStartNote, slurEndNote) || GraphicalSlur.betweenGraceNotes(slurStartNote, slurEndNote) ||
             this.isToNextGrace(slurStartNote?.sourceNote?.ParentVoiceEntry, slurEndNote?.sourceNote?.ParentVoiceEntry) &&
             this.outerHeadYOnStemSide(slurStartNote.parentVoiceEntry) !== undefined ||
             slurStartNote && slurEndNote && [startY, endY].some(y => this.placement === PlacementEnum.Above ?
@@ -3280,6 +3285,34 @@ export class GraphicalSlur extends GraphicalCurve {
             this.placement === PlacementEnum.Above && stem === StemDirectionType.Down;
     }
 
+    /** Whether the slur starts beside the stem of its start note's main note, see graceStartAtMainStem(). */
+    private startsAtMainStem: boolean = false;
+    /** How far (in units) inside the end of its main note's stem a slur from a grace note starts, see graceStartAtMainStem(). */
+    private static readonly graceStartInsideStem: number = 0.5;
+
+    /** The y from which a slur from a grace note over its main note to a later note starts (before SlurNoteHeadYOffset), where the
+     *  main note's stem points to the slur's side: beside that stem, graceStartInsideStem inside its end, as printed. Undefined for
+     *  other slurs, and where the grace note reaches as far itself. From the small head the slur ran through the main note's stem and
+     *  beam, or started beyond a bow or a fingering under the staff (Mozart, Violin Concerto K. 216 I, violin m85, m86, m117, m120:
+     *  under E6 before D6-C#6). As in osmd-dart. */
+    private graceStartAtMainStem(startNote: GraphicalNote, endNote: GraphicalNote, y: number): number | undefined {
+        const grace: VoiceEntry = startNote?.sourceNote?.ParentVoiceEntry;
+        if (!grace?.IsGrace || grace.GraceAfterMainNote || this.graceStart || endNote?.sourceNote?.ParentVoiceEntry?.IsGrace) {
+            return undefined;
+        }
+        const above: boolean = this.placement === PlacementEnum.Above;
+        const main: GraphicalVoiceEntry = startNote.parentVoiceEntry.parentStaffEntry.graphicalVoiceEntries.find(entry =>
+            !entry.parentVoiceEntry.IsGrace && entry.parentVoiceEntry.ParentVoice === grace.ParentVoice);
+        if (!main || main === endNote?.parentVoiceEntry || !main.notes.some(note => !note.sourceNote.isRest() && note.sourceNote.PrintObject) ||
+            main.parentVoiceEntry.StemDirection !== (above ? StemDirectionType.Up : StemDirectionType.Down)) {
+            return undefined;
+        }
+        const inset: number = GraphicalSlur.graceStartInsideStem + this.rules.SlurNoteHeadYOffset;
+        const box: BoundingBox = main.PositionAndShape;
+        const atStem: number = box.RelativePosition.y + (above ? box.BorderTop + inset : box.BorderBottom - inset);
+        return (above ? atStem < y : atStem > y) ? atStem : undefined;
+    }
+
     /** Distance in units from the staff entry position a grace note shares with its main note to the grace note's
      *  notehead (0 for other notes). As osmd_dart GraphicalSlur._graceNoteXOffset.
      */
@@ -3420,9 +3453,11 @@ export class GraphicalSlur extends GraphicalCurve {
      * @param isStart whether it is the start note
      * @param headX the x of the center of the note head, relative to the staff line
      * @param y the border of the note's voice entry on the slur's side, relative to the staff line
+     * @param atMainStem whether y is beside the main note's stem, see graceStartAtMainStem()
      * @returns y, or the outer edge of the outermost of the marks inside the slur
      */
-    private getYPastArticulations(note: GraphicalNote, isStart: boolean, headX: number, y: number, otherNote?: GraphicalNote): number {
+    private getYPastArticulations(note: GraphicalNote, isStart: boolean, headX: number, y: number, otherNote?: GraphicalNote,
+                                  atMainStem: boolean = false): number {
         const vfnote: any = (note as VexFlowGraphicalNote).vfnote?.[0];
         const otherVfnote: any = (otherNote as VexFlowGraphicalNote)?.vfnote?.[0];
         const stave: any = vfnote?.getStave?.();
@@ -3454,7 +3489,9 @@ export class GraphicalSlur extends GraphicalCurve {
                     };
                 };
                 return {...measure(), isStart, articulation, measure};
-            });
+            })
+            // (fork: a mark further out than the slur's start at the main note's stem is beyond the slur already, see graceStartAtMainStem())
+            .filter((mark: ArticulationOutside) => !atMainStem || mark.near < y * outward + this.rules.SlurNoteHeadYOffset);
         marks.sort((a: ArticulationExtent, b: ArticulationExtent): number => a.near - b.near); // from the note outward
         // a fermata goes outside even when the other marks don't (Behind Bars pp. 188-189, see retryPastArticulationsOutside()), but
         //   none of a grace note's do, which VexFlowMusicSheetCalculator.calculateMeasureXLayout() doesn't reset for each render,
