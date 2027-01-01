@@ -152,6 +152,24 @@ export class StringNumber extends Modifier {
   setLastNote(note) { this.last_note = note; return this; }
   setDashed(dashed) { this.dashed = dashed; return this; }
 
+  // VexFlowPatch: the y of the middle of a number above its note, moved up beyond the articulations there that it would touch.
+  aboveSigns(y, space) {
+    const gap = space * 0.3;
+    const [ascent, descent] = [4.5, 4.5]; // of the (10 pt) number around the middle
+    const extents = this.note.getModifiers()
+      .filter(sign => sign.inkYExtent && sign.getPosition() === Modifier.Position.ABOVE)
+      .map(sign => [sign.inkYExtent(), sign.slurClearanceYShift || 0])
+      .filter(([extent]) => extent)
+      .map(([extent, shift]) => [extent.top + shift, extent.bottom + shift])
+      .sort((a, b) => b[1] - a[1]); // from the staff upwards
+    for (const [top, bottom] of extents) {
+      if (top < y + descent + gap && bottom > y - ascent - gap) {
+        y = top - gap - descent;
+      }
+    }
+    return y;
+  }
+
   draw() {
     const ctx = this.checkContext();
     if (!(this.note && (this.index != null))) {
@@ -188,6 +206,12 @@ export class StringNumber extends Modifier {
         }
 
         dot_y += this.y_shift + this.y_offset;
+
+        // VexFlowPatch: the number has no line of its own in the modifier context, so "III" was drawn onto the down bow of its note
+        //   (Wieniawski, Violin Concerto No. 2 I m207): above the signs of the note that reach into it. osmd-dart gives it a text line.
+        if (this.clearOfSigns && this.position === Modifier.Position.ABOVE) {
+          dot_y = this.aboveSigns(dot_y, line_space);
+        }
 
         break;
       } case Modifier.Position.LEFT:

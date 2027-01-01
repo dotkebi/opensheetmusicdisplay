@@ -15,6 +15,7 @@ export * from "./VexFlowInstrumentBrace";
 export * from "./VexFlowInstrumentBracket";
 export * from "./VexFlowKeySignatureNote";
 export * from "./VexFlowMeasure";
+export * from "./VexFlowBeatRepeat";
 export * from "./VexFlowMeasureRepeat";
 export * from "./VexFlowMultiRestMeasure";
 export * from "./VexFlowMusicSheetCalculator";

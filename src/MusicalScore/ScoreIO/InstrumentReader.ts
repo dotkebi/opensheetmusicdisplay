@@ -7,6 +7,7 @@ import {SourceStaffEntry} from "../VoiceData/SourceStaffEntry";
 import {VerticalSourceStaffEntryContainer} from "../VoiceData/VerticalSourceStaffEntryContainer";
 import {ClefInstruction} from "../VoiceData/Instructions/ClefInstruction";
 import {KeyInstruction} from "../VoiceData/Instructions/KeyInstruction";
+import {BeatRepeat} from "../VoiceData/Instructions/BeatRepeat";
 import {MeasureRepeatInstruction, MeasureRepeatType} from "../VoiceData/Instructions/MeasureRepeatInstruction";
 import {RhythmInstruction} from "../VoiceData/Instructions/RhythmInstruction";
 import {AbstractNotationInstruction} from "../VoiceData/Instructions/AbstractNotationInstruction";
@@ -377,6 +378,7 @@ export class InstrumentReader {
               this.saveAbstractInstructionList(this.instrument.Staves.length, true);
               this.readMeasureRepeats(xmlNode);
             }
+            this.readBeatRepeats(xmlNode, currentFraction);
             if (this.isAttributesNodeAtEndOfMeasure(xmlMeasureListArr, xmlNodeIndex, currentFraction)) {
               this.saveClefInstructionAtEndOfMeasure(currentFraction);
             }
@@ -816,6 +818,7 @@ export class InstrumentReader {
                 }
               }
             }
+            this.readDirectionFermatas(xmlNode, currentFraction);
             if (!handeled || directionTypeNodes.length > 1) {
              let expressionReader: ExpressionReader = this.expressionReaders[0];
              const staffIndex: number = this.readExpressionStaffNumber(xmlNode) - 1;
@@ -1045,6 +1048,7 @@ export class InstrumentReader {
         }
       }
       this.attachGraceNotesAfterMainNote();
+      this.continueBeatRepeats(this.measureEndFraction);
       this.attachChordsWithOffset(offsetChords, this.measureEndFraction);
       this.setPlaybackPizzicato();
       for (const reader of this.expressionReaders) {
@@ -1658,6 +1662,70 @@ export class InstrumentReader {
     key.Parent = entry;
     const position: number = entry.Instructions[0] instanceof ClefInstruction ? 1 : 0;
     entry.Instructions.splice(position, 0, key);
+  }
+
+  /** Reads the fermatas given as <other-direction smufl="fermataAbove"> (SourceMeasure.directionFermatas), at the time of the
+   *  direction and its offset. */
+  private readDirectionFermatas(directionNode: IXmlElement, currentFraction: Fraction): void {
+    for (const directionTypeNode of directionNode.elements("direction-type")) {
+      for (const node of directionTypeNode.elements("other-direction")) {
+        const glyph: string = node.attribute("smufl")?.value;
+        if (!/^fermata(Above|Below)?$/.test(glyph ?? "") || node.attribute("print-object")?.value === "no") {
+          continue;
+        }
+        const offset: number = parseInt(directionNode.element("offset")?.value, 10);
+        const time: Fraction = offset ? Fraction.plus(currentFraction, new Fraction(offset, 4 * this.divisions)) : currentFraction.clone();
+        const placement: string = directionNode.attribute("placement")?.value;
+        this.currentMeasure.directionFermatas.push({
+          inverted: placement ? placement === "below" : glyph === "fermataBelow",
+          staffIndex: this.inSourceMeasureInstrumentIndex + this.readExpressionStaffNumber(directionNode) - 1,
+          timestamp: time.IsNegative() ? new Fraction(0, 1) : time,
+        });
+      }
+    }
+  }
+
+  /** The beat-repeats that have started and not stopped, by staff: their slashes and their start in the current measure. */
+  private openBeatRepeats: Map<number, {slashes: number, start: Fraction}> = new Map();
+
+  /** Reads the starts and stops of beat-repeats at a time in the measure (SourceMeasure.BeatRepeats). */
+  private readBeatRepeats(attributesNode: IXmlElement, time: Fraction): void {
+    for (const measureStyleNode of attributesNode.elements("measure-style")) {
+      const node: IXmlElement = measureStyleNode.element("beat-repeat");
+      if (!node) {
+        continue;
+      }
+      const type: string = node.attribute("type")?.value;
+      // An omitted number applies to every staff in the part.
+      const staffNumber: number = parseInt(measureStyleNode.attribute("number")?.value, 10);
+      for (let staff: number = 0; staff < this.instrument.Staves.length; staff++) {
+        if (!isNaN(staffNumber) && staff !== staffNumber - 1) {
+          continue;
+        }
+        this.closeBeatRepeat(staff, time);
+        if (type === "start") {
+          const slashes: number = parseInt(node.attribute("slashes")?.value, 10);
+          this.openBeatRepeats.set(staff, {slashes: slashes >= 1 ? slashes : 1, start: time.clone()});
+        }
+      }
+    }
+  }
+
+  private closeBeatRepeat(staff: number, time: Fraction): void {
+    const open: {slashes: number, start: Fraction} = this.openBeatRepeats.get(staff);
+    this.openBeatRepeats.delete(staff);
+    if (open?.start.lt(time)) {
+      this.currentMeasure.BeatRepeats.push(
+        new BeatRepeat(this.inSourceMeasureInstrumentIndex + staff, open.start, time.clone(), open.slashes));
+    }
+  }
+
+  /** At the end of the measure: a beat-repeat without a stop goes on in the next one. */
+  private continueBeatRepeats(measureEnd: Fraction): void {
+    for (const [staff, open] of Array.from(this.openBeatRepeats.entries())) {
+      this.closeBeatRepeat(staff, measureEnd);
+      this.openBeatRepeats.set(staff, {slashes: open.slashes, start: new Fraction(0, 1)});
+    }
   }
 
   /** Measure-repeat lengths supported by the renderer. */

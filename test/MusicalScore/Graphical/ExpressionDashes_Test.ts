@@ -6,6 +6,7 @@ import { GraphicalUnknownExpression } from "../../../src/MusicalScore/Graphical/
 import { GraphicalExpressionDashes } from "../../../src/MusicalScore/Graphical/GraphicalExpressionDashes";
 import { GraphicalContinuousDynamicExpression } from "../../../src/MusicalScore/Graphical/GraphicalContinuousDynamicExpression";
 import { ContinuousDynamicExpression } from "../../../src/MusicalScore/VoiceData/Expressions/ContinuousExpressions/ContinuousDynamicExpression";
+import { UnknownExpression } from "../../../src/MusicalScore/VoiceData/Expressions/UnknownExpression";
 import { GraphicalMeasure } from "../../../src/MusicalScore/Graphical/GraphicalMeasure";
 import { GraphicalStaffEntry } from "../../../src/MusicalScore/Graphical/GraphicalStaffEntry";
 import { TestUtils } from "../../Util/TestUtils";
@@ -150,9 +151,14 @@ describe("Expression dashes", () => {
         expect(line.ExpressionDashes[0].End.x, "into m3").to.be.greaterThan(staffEntryX(line, 3, 0));
     });
 
-    it("draws dashes two measures after words only for a gradual change (Reger, Suite Op.131d No.1 II m96-100)", async () => {
-        expect(staffLines(await render(dashesInLaterMeasure(4)))[0].ExpressionDashes.length, "cresc.").to.equal(1);
-        expect(staffLines(await render(dashesInLaterMeasure(4, "dolce")))[0].ExpressionDashes.length, "dolce").to.equal(0);
+    it("draws dashes two measures after words as theirs only for a gradual change (Reger, Suite Op.131d No.1 II m96-100)", async () => {
+        const cresc: GraphicalExpressionDashes[] = staffLines(await render(dashesInLaterMeasure(4)))[0].ExpressionDashes;
+        expect(cresc.length, "cresc.").to.equal(1);
+        expect(cresc[0].Expression instanceof UnknownExpression, "cresc.").to.equal(false);
+        // (the line alone, as printed, not that of "dolce")
+        const dolce: GraphicalExpressionDashes[] = staffLines(await render(dashesInLaterMeasure(4, "dolce")))[0].ExpressionDashes;
+        expect(dolce.length, "dolce").to.equal(1);
+        expect((dolce[0].Expression as UnknownExpression).Label, "dolce").to.equal("");
         // (read as a tempo word, not as other words)
         expect(staffLines(await render(dashesInLaterMeasure(4, "poco a poco sempre rit.", "above")))[0].ExpressionDashes.length, "rit.").to.equal(1);
     });

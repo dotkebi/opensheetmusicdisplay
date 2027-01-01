@@ -1,4 +1,5 @@
 import {Fraction} from "../../Common/DataObjects/Fraction";
+import {BeatRepeat} from "./Instructions/BeatRepeat";
 import {MeasureRepeatInstruction} from "./Instructions/MeasureRepeatInstruction";
 import {VerticalSourceStaffEntryContainer} from "./VerticalSourceStaffEntryContainer";
 import {SourceStaffEntry} from "./SourceStaffEntry";
@@ -29,6 +30,15 @@ import { RhythmInstruction } from "./Instructions";
 /** A fermata on a measure's ending barline (MusicXML <barline location="right"><fermata>), at a staff (index in the music sheet). */
 export interface BarlineFermata {
     staffIndex: number;
+    inverted: boolean;
+}
+
+/** A fermata at a time of its own (MusicXML <direction><other-direction smufl="fermataAbove">), not on a note: at a staff (index in
+ *  the music sheet), over it, or inverted under it. */
+export interface DirectionFermata {
+    staffIndex: number;
+    /** Relative to the measure. */
+    timestamp: Fraction;
     inverted: boolean;
 }
 
@@ -116,6 +126,9 @@ export class SourceMeasure {
      *  notes' own fermatas): the upright one at the part's first staff, the inverted one at its last (Saint-Saëns, Oboe
      *  Sonata Op. 166 II m6/63; Enesco, Concertstück m73). Drawn by VexFlowMeasure.drawBarlineFermatas(). */
     public endingBarlineFermatas: BarlineFermata[] = [];
+    /** The fermatas given as directions, e.g. between two notes (Glazunov, Violin Concerto, cadenza m112).
+     *  Placed by VexFlowMusicSheetCalculator.calculateDirectionFermatas(). */
+    public directionFermatas: DirectionFermata[] = [];
     /** Whether the MusicXML says to print a new system (line break). See OSMDOptions.newSystemFromXML */
     public printNewSystemXml: boolean = false;
     /** A <print><part-abbreviation-display> in this measure, by Instrument.Id: the abbreviation the systems show from here
@@ -181,6 +194,8 @@ export class SourceMeasure {
     // public multipleRestMeasuresPerStaff: Dictionary<number, number>; // key: staffId. value: how many rest measures
     /** MusicXML measure-repeat declarations indexed by global staff. */
     public MeasureRepeatInstructions: Map<number, MeasureRepeatInstruction[]> = new Map<number, MeasureRepeatInstruction[]>();
+    /** The MusicXML beat-repeats of this measure, in the order of their ends. */
+    public BeatRepeats: BeatRepeat[] = [];
     private absoluteTimestamp: Fraction;
     private completeNumberOfStaves: number;
     private duration: Fraction;

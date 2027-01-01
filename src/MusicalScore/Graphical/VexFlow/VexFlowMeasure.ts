@@ -1,6 +1,7 @@
 import Vex from "vexflow";
 import VF = Vex.Flow;
 import {GraphicalMeasure} from "../GraphicalMeasure";
+import {VexFlowBeatRepeat} from "./VexFlowBeatRepeat";
 import {VexFlowMeasureRepeat} from "./VexFlowMeasureRepeat";
 import {BarlineFermata, MiddleBarline, SourceMeasure} from "../../VoiceData/SourceMeasure";
 import {Staff} from "../../VoiceData/Staff";
@@ -124,6 +125,9 @@ export class VexFlowMeasure extends GraphicalMeasure {
     /** The fermatas drawn on this measure's ending barline at this staff (drawBarlineFermatas()) the last time the measure
      *  was drawn on the page, each with the element and the box it was drawn as. Empty until then. */
     public drawnBarlineFermatas: DrawnBarlineFermata[] = [];
+    /** Where the fermatas of SourceMeasure.directionFermatas are drawn at this staff, in pixels from the stave's left end and top
+     *  line (VexFlowMusicSheetCalculator.calculateDirectionFermatas()). */
+    public directionFermatas: { x: number, y: number, inverted: boolean }[] = [];
     /** The repetition instructions given as words or symbols (coda, dal segno..) */
     public vfRepetitionWords: VF.Repetition[] = [];
     /** Whether a metronome mark is drawn on this staff measure (they are drawn on the first visible staff). */
@@ -890,6 +894,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
         // Draw stave lines
         this.stave.setContext(ctx).draw();
         this.drawBarlineFermatas(ctx);
+        this.drawDirectionFermatas(ctx);
         for (const entry of this.staffEntries) {
             for (const gve of entry.graphicalVoiceEntries) {
                 if (gve.notes.length !== 1 || !gve.notes[0].sourceNote.displayDotBelow ||
@@ -928,6 +933,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 VexFlowCrossMeasureBeam.restoreFlags(crossMeasureBeams);
             }
             VexFlowCrossMeasureBeam.draw(ctx, this, crossMeasureBeams);
+            VexFlowBeatRepeat.draw(ctx, this);
         }
         ctx.closeGroup(); // close measure group
 
@@ -986,12 +992,14 @@ export class VexFlowMeasure extends GraphicalMeasure {
      * one 1.5 spaces over the top line, the inverted one 1.5 spaces under the bottom line, centred on the barline. Drawn with
      * the stave, so the sky/bottom line of the staff takes them in.
      * Each is drawn in an element of its own, class osmd-barline-fermata, kept with its box in drawnBarlineFermatas.
+     * A multiple rest measure ends with the barline of its last measure.
      */
-    private drawBarlineFermatas(ctx: Vex.IRenderContext): void {
+    protected drawBarlineFermatas(ctx: Vex.IRenderContext): void {
         if (!this.drawingForSkyline) {
             this.drawnBarlineFermatas = [];
         }
-        const fermatas: BarlineFermata[] = this.parentSourceMeasure?.endingBarlineFermatas;
+        const fermatas: BarlineFermata[] =
+            (this.parentSourceMeasure?.multiRestEnd ?? this.parentSourceMeasure)?.endingBarlineFermatas;
         if (!fermatas?.length) {
             return;
         }
@@ -1026,11 +1034,24 @@ export class VexFlowMeasure extends GraphicalMeasure {
         }
     }
 
+    /** Draws the fermatas given as directions. Not for the skyline, which has the places of the layout before then. */
+    private drawDirectionFermatas(ctx: Vex.IRenderContext): void {
+        if (this.drawingForSkyline) {
+            return;
+        }
+        for (const fermata of this.directionFermatas) {
+            (ctx as any).openGroup(undefined, undefined, { mergeIntoChild: true });
+            (VF.Glyph as any).renderGlyph(ctx, this.stave.getX() + fermata.x, this.stave.getYForLine(0) + fermata.y,
+                (VF as any).DEFAULT_NOTATION_FONT_SCALE, fermata.inverted ? "v5b" : "v43");
+            (ctx as any).closeGroup()?.classList?.add("osmd-direction-fermata");
+        }
+    }
+
     /** How far (px) left of the stave's end the centre of its ending barline is: Vexflow draws a double barline's two lines
      *  3px apart ending at the stave's end, an end barline's thin and thick line from 5px before it. */
     private endBarlineCentreOffset(): number {
-        const style: SystemLinesEnum = this.parentSourceMeasure.endsWithLineRepetition() ?
-            SystemLinesEnum.DotsThinBold : this.parentSourceMeasure.endingBarStyleEnum;
+        const end: SourceMeasure = this.parentSourceMeasure.multiRestEnd ?? this.parentSourceMeasure;
+        const style: SystemLinesEnum = end.endsWithLineRepetition() ? SystemLinesEnum.DotsThinBold : end.endingBarStyleEnum;
         switch (style) {
             case SystemLinesEnum.DoubleThin:
                 return 1.5;
@@ -5492,6 +5513,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     vfStringNumber.setPosition(VF.Modifier.Position.RIGHT);
                 } else {
                     vfStringNumber.setPosition(VF.Modifier.Position.ABOVE);
+                    (vfStringNumber as any).clearOfSigns = true; // VexFlowPatch: above a bowing or an accent of its note
                 }
                 vfStringNumber.setOffsetY(offsetY);
 

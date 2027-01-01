@@ -506,8 +506,8 @@ export class VoiceGenerator {
     if (articNode) {
       this.articulationReader.addArticulationExpression(articNode, currentVoiceEntry, true, notationNode.element("level"));
     }
-    const fermaNode: IXmlElement = notationNode.element("fermata");
-    if (fermaNode) {
+    // (one above and one below the same note or chord are two: Kalliwoda, Nocturnes Op.186 No.3 piano m78; only the first was read)
+    for (const fermaNode of notationNode.elements("fermata")) {
       // a fermata written after the caesura stands over it, one written before it is the note's (see addFermata())
       const names: string[] = notationNode.elements().map(node => node.name);
       caesuraBefore ||= articNode?.element("caesura") !== undefined &&

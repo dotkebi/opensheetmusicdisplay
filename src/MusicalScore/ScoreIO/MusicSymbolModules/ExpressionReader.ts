@@ -2192,7 +2192,7 @@ export class ExpressionReader {
     }
 
     /** Called for each direction: when a new measure begins, dashes of the previous measure that found no word
-     *  at their own timestamp are attached to the last word before them in it or shortly before it, or dropped. */
+     *  at their own timestamp are attached to the last word before them in it or shortly before it, or drawn without one. */
     private startMeasureForDashes(measure: SourceMeasure): void {
         if (measure === this.dashesMeasure) {
             return;
@@ -2215,14 +2215,19 @@ export class ExpressionReader {
                     dashes.expression = this.wordExpressionBeforeDashesMeasure(dashes.placement);
                     dashes.expressionInEarlierMeasure = dashes.expression !== undefined;
                 }
+                // or before a gradual change a little later in the measure (Wieniawski, Violin Concerto No. 2 III m11, piano: the
+                //   dashes from the first note, "crescendo" at the second): the line is that of the word
+                dashes.expression ??= this.wordExpressionsOfMeasure.find(word => word.placement === dashes.placement &&
+                    word.timestamp.gt(dashes.startTimestamp) && ExpressionReader.isGradual(word.expression) &&
+                    (dashes.endMeasure !== dashes.startMeasure || word.timestamp.lt(dashes.endTimestamp)))?.expression;
             }
-            if (!dashes.expression && dashes.bracket && dashes.startMeasure === this.dashesMeasure) {
+            if (!dashes.expression && dashes.startMeasure === this.dashesMeasure) {
                 this.addWordlessBracketExpression(dashes);
             }
             if (dashes.expression) {
                 this.finishDashesIfComplete(dashes);
             } else {
-                this.openDashes.splice(this.openDashes.indexOf(dashes), 1); // no text before them
+                this.openDashes.splice(this.openDashes.indexOf(dashes), 1); // of a measure read before, without an end
             }
         }
         for (const word of this.wordExpressionsOfMeasure) {
@@ -2261,16 +2266,21 @@ export class ExpressionReader {
     private wordExpressionBeforeDashesMeasure(placement: PlacementEnum): AbstractExpression {
         const last: {word: WordExpressionPosition, measureIndex: number} = this.lastWordExpressions.get(placement);
         const expression: AbstractExpression = last?.word.expression;
-        const isGradual: boolean = expression instanceof ContinuousDynamicExpression || expression instanceof ContinuousTempoExpression ||
+        return last && this.dashesMeasureIndex - last.measureIndex <= (ExpressionReader.isGradual(expression) ? 3 : 1) ? expression : undefined;
+    }
+
+    private static isGradual(expression: AbstractExpression): boolean {
+        return expression instanceof ContinuousDynamicExpression || expression instanceof ContinuousTempoExpression ||
             // "poco a poco sempre rit.", read as a tempo word or as other words
             (expression instanceof AbstractTempoExpression || expression instanceof UnknownExpression) &&
                 ExpressionReader.gradualWords.test(expression.Label);
-        return last && this.dashesMeasureIndex - last.measureIndex <= (isGradual ? 3 : 1) ? expression : undefined;
     }
 
     /** A bracket without a word at its start (an editorial bracket over notes, C.P.E. Bach, Concerto in A major Wq 172
-     *  cello part II m44-45) is drawn as its line and hooks alone: from an expression without text at its start, at the
-     *  time and on the side of the bracket (see MusicSheetCalculator.calculateExpressionDashes()). */
+     *  cello part II m44-45) and dashes without a word at, before or after it (Paganini, Caprice No. 9 m4-9: the line of words
+     *  three measures before; Chopin, Cello Sonata Op.65 I m199-208: that of a note's string, "2ª - - -") are drawn as their
+     *  line and hooks alone: from an expression without text at its start, at the time and on the side of the bracket (see
+     *  MusicSheetCalculator.calculateExpressionDashes()). Same as osmd-dart. */
     private addWordlessBracketExpression(dashes: OpenDashes): void {
         const previousMultiExpression: MultiExpression = this.getMultiExpression;
         const multiExpression: MultiExpression = this.createNewMultiExpressionIfNeeded(dashes.startMeasure, -1, dashes.startTimestamp);
