@@ -3,6 +3,7 @@ import { Label } from "./Label";
 import { MusicSheet } from "./MusicSheet";
 import { Voice } from "./VoiceData/Voice";
 import { Staff } from "./VoiceData/Staff";
+import { SourceMeasure } from "./VoiceData/SourceMeasure";
 import { SubInstrument } from "./SubInstrument";
 import { MidiInstrument } from "./VoiceData/Instructions/ClefInstruction";
 
@@ -46,6 +47,12 @@ export class Instrument extends InstrumentalGroup {
     }
     public get Staves(): Staff[] {
         return this.staves;
+    }
+    /** The staves the instrument begins with: without those hidden in the first measure, e.g. of an ossia printed for a few
+     *  measures later on (SourceMeasure.HiddenStaffIndices). */
+    public get StavesAtStart(): Staff[] {
+        const first: SourceMeasure = this.GetMusicSheet.SourceMeasures[0];
+        return this.staves.filter(staff => !first?.isStaffHidden(staff.idInMusicSheet));
     }
     public get NameLabel(): Label {
         return this.nameLabel;

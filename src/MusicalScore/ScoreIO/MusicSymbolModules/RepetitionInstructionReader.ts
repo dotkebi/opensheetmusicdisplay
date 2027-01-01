@@ -262,11 +262,12 @@ export class RepetitionInstructionReader {
       newInstruction.WordsFont = drawnWords !== undefined ? RepetitionInstructionReader.wordsFont(wordsNode) : undefined;
       // (not the coda of words with a coda sign, e.g. "Coda" and <coda/>: drawn at the start of the measure with its word, as
       //   before; a coda sign alone is drawn at its time, see the <coda> below)
-      if (symbolPlacement && type !== RepetitionInstructionEnum.Segno && !atBarlineBefore &&
+      if (symbolPlacement && type !== RepetitionInstructionEnum.Segno && (!atBarlineBefore || symbolPlacement.below) &&
           !(type === RepetitionInstructionEnum.Coda && drawnWords === undefined)) {
         // the words are drawn at the staff of their direction, below it if placed below (Schirmer, Twenty-Four Italian Songs and
         //   Arias, Pur dicesti m111: "D.S. al Fine" below the left hand). (A segno from words stays drawn at the start of the measure.)
-        //   Not a jump taken at the barline before: it belongs to the measure before, where the placement's time doesn't apply.
+        //   Of a jump taken at the barline before, which belongs to the measure before, only that it is below the staff: the
+        //   placement's time doesn't apply there (Campagnoli, Caprice No. 40 m37: "Fine").
         newInstruction.SymbolPlacements.push(symbolPlacement);
       }
       newInstruction.MarkedAsTarget = type === RepetitionInstructionEnum.Segno && !!soundNode?.attribute("segno");
@@ -320,6 +321,21 @@ export class RepetitionInstructionReader {
       return true;
     }
     return false;
+  }
+
+  /**
+   * Reads the start of a repeat without a sign for it from a <sound> at the start of the measure (MusicXML: "used when a
+   * forward repeat sign is implied but not displayed"), e.g. the start of each variation whose backward repeat goes back to it
+   * (Paganini, Caprice No. 24), or of a trio after a double barline. It is played, not drawn (RepetitionInstruction.Implicit).
+   * A measure with a forward repeat barline as well has the one of the barline (see addInstruction()).
+   */
+  public handleForwardRepeatOfSound(soundNode: IXmlElement): void {
+    if (soundNode?.attribute("forward-repeat")?.value !== "yes") {
+      return;
+    }
+    const start: RepetitionInstruction = new RepetitionInstruction(this.currentMeasureIndex, RepetitionInstructionEnum.StartLine);
+    start.Implicit = true;
+    this.addInstruction(this.repetitionInstructions, start);
   }
 
   /**

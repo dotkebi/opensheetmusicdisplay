@@ -116,7 +116,9 @@ export class RepetitionCalculator {
               //   A repetition without a forward repeat and without a backward jump repeats nothing, e.g. one from an ending
               //   without any repeat sign (played once) or one left open by a D.C. al Coda: finalizeRepetition() drops it.
               if (last.RepetitonUnderConstruction.BackwardJumpInstructions.length === 0 &&
-                  last.RepetitonUnderConstruction.startMarker?.type !== RepetitionInstructionEnum.None) {
+                  last.RepetitonUnderConstruction.startMarker?.type !== RepetitionInstructionEnum.None &&
+                  // (a start without a sign for it, and no backward repeat either: nothing says to play it again)
+                  !last.RepetitonUnderConstruction.startMarker?.Implicit) {
                   const lastMeasureIndex: number = sourceMeasures.length - 1;
                   const backJumpInstruction: RepetitionInstruction = new RepetitionInstruction( lastMeasureIndex,
                                                                                                 RepetitionInstructionEnum.BackJumpLine,
@@ -404,7 +406,7 @@ export class RepetitionCalculator {
             currentRepetition.RepetitonUnderConstruction.FromWords = true;
             currentRepetition.FineFound = true;
             currentRepetition.RepetitonUnderConstruction.forwardJumpInstruction = currentRepetitionInstruction;
-            currentRepetition.RepetitonUnderConstruction.setEndingStartIndex(2, this.getFineTarget());
+            currentRepetition.RepetitonUnderConstruction.setEndingStartIndex(2, -2);
             this.currentMeasure.LastRepetitionInstructions.push(currentRepetitionInstruction);
             break;
         case RepetitionInstructionEnum.ToCoda:
@@ -522,7 +524,7 @@ export class RepetitionCalculator {
                     currentRepetition.FineFound = true;
                     currentRepetition.RepetitonUnderConstruction.forwardJumpInstruction =
                       this.createFoundInstruction(RepetitionInstructionEnum.Fine, fineMeasureIndex, currentRepetition.RepetitonUnderConstruction);
-                    currentRepetition.RepetitonUnderConstruction.setEndingStartIndex(2, this.getFineTarget());
+                    currentRepetition.RepetitonUnderConstruction.setEndingStartIndex(2, -2);
                     this.removeDroppedInstructions(fineMeasureIndex, RepetitionInstructionEnum.Fine);
                     this.musicSheet.SourceMeasures[fineMeasureIndex].LastRepetitionInstructions.
                       splice(0, 0, currentRepetition.RepetitonUnderConstruction.forwardJumpInstruction);
@@ -564,7 +566,7 @@ export class RepetitionCalculator {
                     currentRepetition.FineFound = true;
                     currentRepetition.RepetitonUnderConstruction.forwardJumpInstruction =
                       this.createFoundInstruction(RepetitionInstructionEnum.Fine, fineMeasureIndex, currentRepetition.RepetitonUnderConstruction);
-                    currentRepetition.RepetitonUnderConstruction.setEndingStartIndex(2, this.getFineTarget());
+                    currentRepetition.RepetitonUnderConstruction.setEndingStartIndex(2, -2);
                     this.removeDroppedInstructions(fineMeasureIndex, RepetitionInstructionEnum.Fine);
                     this.musicSheet.SourceMeasures[fineMeasureIndex].LastRepetitionInstructions.
                       splice(0, 0, currentRepetition.RepetitonUnderConstruction.forwardJumpInstruction);
@@ -922,7 +924,7 @@ export class RepetitionCalculator {
       fine.Implicit = true;
       container.FineFound = true;
       container.RepetitonUnderConstruction.forwardJumpInstruction = fine;
-      container.RepetitonUnderConstruction.setEndingStartIndex(2, this.getFineTarget());
+      container.RepetitonUnderConstruction.setEndingStartIndex(2, -2);
       this.musicSheet.SourceMeasures[endIndex].LastRepetitionInstructions.splice(0, 0, fine);
   }
 
@@ -968,14 +970,6 @@ export class RepetitionCalculator {
   private static isDalSegno(type: RepetitionInstructionEnum): boolean {
       return type === RepetitionInstructionEnum.DalSegno || type === RepetitionInstructionEnum.DalSegnoAlFine ||
         type === RepetitionInstructionEnum.DalSegnoAlCoda;
-  }
-
-  /**
-   * Returns where a D.C. or D.S. al Fine goes on at its Fine: the start of the next movement, or -2 (the end of the piece)
-   * in the last movement.
-   */
-  private getFineTarget(): number {
-      return this.movementStartIndices.find(movementStart => movementStart > this.currentMeasureIndex) ?? -2;
   }
 
   /** Whether the instruction type jumps back: a backward repeat, D.C. or D.S. */

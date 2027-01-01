@@ -7,6 +7,7 @@ import {SourceStaffEntry} from "../VoiceData/SourceStaffEntry";
 import {VerticalSourceStaffEntryContainer} from "../VoiceData/VerticalSourceStaffEntryContainer";
 import {ClefInstruction} from "../VoiceData/Instructions/ClefInstruction";
 import {KeyInstruction} from "../VoiceData/Instructions/KeyInstruction";
+import {BeatRepeat} from "../VoiceData/Instructions/BeatRepeat";
 import {MeasureRepeatInstruction, MeasureRepeatType} from "../VoiceData/Instructions/MeasureRepeatInstruction";
 import {RhythmInstruction} from "../VoiceData/Instructions/RhythmInstruction";
 import {AbstractNotationInstruction} from "../VoiceData/Instructions/AbstractNotationInstruction";
@@ -100,9 +101,11 @@ export class InstrumentReader {
   /** The tie stops of the measure being read that wait for another voice's tie, matched at the measure's end. */
   private pendingTieStops: PendingTieStops = new PendingTieStops();
   private laterEndingCurves: LaterEndingCurves = new LaterEndingCurves();
-  /** Matches the slur and tie stops of second endings, once the whole sheet and its repetitions are read. */
+  /** Matches the slur and tie stops of second endings, and the slurs over a repeat sign back to the repeat's start, once
+   *  the whole sheet and its repetitions are read. */
   public resolveLaterEndingCurves(): void {
     this.laterEndingCurves.resolve(this.musicSheet);
+    this.laterEndingCurves.endSlursAtRepeats(this.musicSheet, this.slurReader.openSlurs);
   }
 
   public pluginManager: ReaderPluginManager;
@@ -113,7 +116,6 @@ export class InstrumentReader {
   private divisions: number = 0;
   private currentMeasure: SourceMeasure;
   private previousMeasure: SourceMeasure;
-  private currentClefNumber: number = 1;
   private currentXmlMeasureIndex: number = 0;
   private currentStaff: Staff;
   private currentStaffEntry: SourceStaffEntry;
@@ -140,6 +142,8 @@ export class InstrumentReader {
   private pizzicatoChanges: [Fraction, boolean][] = [];
   private readonly soundTies: Map<string, { note: Note; onset: number }> = new Map();
   private pizzicatoNotes: [Note, Fraction, boolean][] = [];
+  /** The measure's notes that can make an octave together, hidden or printed: see playHiddenOctaves(). */
+  private octaveNotes: { note: Note, time: number, staff: number }[] = [];
   //TODO: remove line below if it is not needed anymore?
   //private openChordSymbolContainers: ChordSymbolContainer[] = [];
   private expressionReaders: ExpressionReader[];
@@ -242,6 +246,7 @@ export class InstrumentReader {
     this.measureEndFraction = new Fraction(0, 1);
     this.pizzicatoChanges = [];
     this.pizzicatoNotes = [];
+    this.octaveNotes = [];
     let divisionsException: boolean = false;
     this.maxTieNoteFraction = new Fraction(0, 1);
     this.maxForwardFraction = new Fraction(0, 1);
@@ -377,6 +382,7 @@ export class InstrumentReader {
               this.saveAbstractInstructionList(this.instrument.Staves.length, true);
               this.readMeasureRepeats(xmlNode);
             }
+            this.readBeatRepeats(xmlNode, currentFraction);
             if (this.isAttributesNodeAtEndOfMeasure(xmlMeasureListArr, xmlNodeIndex, currentFraction)) {
               this.saveClefInstructionAtEndOfMeasure(currentFraction);
             }
@@ -709,8 +715,13 @@ export class InstrumentReader {
               note.PlaybackPasses = Note.parseTimeOnly(xmlNode.attribute("time-only")?.value);
             }
             if (note && !printObject) {
-              note.PlayHidden = xmlNode.elements("notations").some(notations => notations.elements("other-notation").some(
-                other => other.value.trim() === Note.PlayHiddenXmlToken));
+              // (the hidden notes under the slashes of a beat-repeat are the notes they stand for: Paganini, Caprice Op. 1 No. 4 m33)
+              note.PlayHidden = this.openBeatRepeats.has(noteStaff - 1) ||
+                xmlNode.elements("notations").some(notations => notations.elements("other-notation").some(
+                  other => other.value.trim() === Note.PlayHiddenXmlToken));
+            }
+            if (note && !isGraceNote && !restNote && this.canMakeOctave(xmlNode, note)) {
+              this.octaveNotes.push({ note, staff: noteStaff, time: musicTimestamp.RealValue });
             }
             if (note && (this.ossiaStaves.has(noteStaff - 1) || this.isOssiaPart())) {
               // an ossia (alternative) staff is not played with the other staves (see isOssiaPart)
@@ -791,6 +802,9 @@ export class InstrumentReader {
               relativePositionInMeasure /= this.activeRhythm.Rhythm.RealValue;
             }
             let handeled: boolean = false;
+            if (currentFraction.RealValue === 0) {
+              this.repetitionInstructionReader?.handleForwardRepeatOfSound(xmlNode.element("sound"));
+            }
             if (this.repetitionInstructionReader) {
               const directionStaff: Staff = this.instrument.Staves[this.readExpressionStaffNumber(xmlNode) - 1] ?? this.instrument.Staves[0];
               const symbolPlacement: RepetitionSymbolPlacement =
@@ -816,6 +830,7 @@ export class InstrumentReader {
                 }
               }
             }
+            this.readDirectionFermatas(xmlNode, currentFraction);
             if (!handeled || directionTypeNodes.length > 1) {
              let expressionReader: ExpressionReader = this.expressionReaders[0];
              const staffIndex: number = this.readExpressionStaffNumber(xmlNode) - 1;
@@ -976,6 +991,9 @@ export class InstrumentReader {
           } else if (xmlNode.name === "sound") {
             // (*) MetronomeReader.readTempoInstruction(xmlNode, this.musicSheet, this.currentXmlMeasureIndex);
             this.repetitionInstructionReader?.handleMeasureSoundRepetitionInstructions(xmlNode);
+            if (currentFraction.RealValue === 0) {
+              this.repetitionInstructionReader?.handleForwardRepeatOfSound(xmlNode);
+            }
             // an unprinted switch, e.g. the arco of the cellos on a staff they share with the basses
             this.readPizzicato(xmlNode, currentFraction);
             // a <sound tempo> outside a direction changes playback like one in a direction, without a printed tempo
@@ -1045,8 +1063,10 @@ export class InstrumentReader {
         }
       }
       this.attachGraceNotesAfterMainNote();
+      this.continueBeatRepeats(this.measureEndFraction);
       this.attachChordsWithOffset(offsetChords, this.measureEndFraction);
       this.setPlaybackPizzicato();
+      this.playHiddenOctaves();
       for (const reader of this.expressionReaders) {
         reader?.resolvePendingWedgeStops(this.measureEndFraction);
         reader?.resolveFiguredBass(this.currentMeasure);
@@ -1530,6 +1550,32 @@ export class InstrumentReader {
     this.pizzicatoNotes = [];
   }
 
+  /** Whether the note can be one of an octave for playHiddenOctaves(): not a cue or a harmonic (its second note shows the
+   *  sounding pitch), not silenced, and not a hidden end of a tie. */
+  private canMakeOctave(xmlNode: IXmlElement, note: Note): boolean {
+    const notehead: string = xmlNode.element("notehead")?.value?.trim() ?? "normal";
+    return !xmlNode.element("cue") && !note.PlaybackMuted && notehead === "normal" &&
+      !xmlNode.elements("notations").some(notations =>
+        notations.elements("technical").some(technical => technical.element("harmonic") !== undefined)) &&
+      (note.PrintObject || !xmlNode.elements("tie").some(tie => tie.attribute("type")?.value === "stop"));
+  }
+
+  /** A hidden note an octave from a printed one of the same staff, time and length is played: the doubling that "con 8va"
+   *  stands for, written out (Paganini, Caprice Op. 1 No. 17 m28-39; Reinecke, Phantasiestücke Op. 43 No. 3 m118). Not if
+   *  its pitch is printed there too. Other hidden notes stay silent without their mark. Same as osmd-dart. */
+  private playHiddenOctaves(): void {
+    for (const { note, staff, time } of this.octaveNotes) {
+      if (note.PrintObject) {
+        continue;
+      }
+      const printed: { note: Note }[] = this.octaveNotes.filter(other =>
+        other.note.PrintObject && other.staff === staff && Math.abs(other.time - time) < 1e-9);
+      note.PlayHidden ||= !printed.some(other => other.note.halfTone === note.halfTone) &&
+        printed.some(other => Math.abs(other.note.halfTone - note.halfTone) === 12 && other.note.Length.Equals(note.Length));
+    }
+    this.octaveNotes = [];
+  }
+
   /** Keep a key at the actual measure end for the following measure, including pickups.
    *  The last measure has no following measure: a key at its end is the courtesy key of what follows (an attacca
    *  movement), drawn after the final barline (SourceMeasure.EndCourtesyKeys; upstream PR #1890 kept it in the measure,
@@ -1658,6 +1704,70 @@ export class InstrumentReader {
     key.Parent = entry;
     const position: number = entry.Instructions[0] instanceof ClefInstruction ? 1 : 0;
     entry.Instructions.splice(position, 0, key);
+  }
+
+  /** Reads the fermatas given as <other-direction smufl="fermataAbove"> (SourceMeasure.directionFermatas), at the time of the
+   *  direction and its offset. */
+  private readDirectionFermatas(directionNode: IXmlElement, currentFraction: Fraction): void {
+    for (const directionTypeNode of directionNode.elements("direction-type")) {
+      for (const node of directionTypeNode.elements("other-direction")) {
+        const glyph: string = node.attribute("smufl")?.value;
+        if (!/^fermata(Above|Below)?$/.test(glyph ?? "") || node.attribute("print-object")?.value === "no") {
+          continue;
+        }
+        const offset: number = parseInt(directionNode.element("offset")?.value, 10);
+        const time: Fraction = offset ? Fraction.plus(currentFraction, new Fraction(offset, 4 * this.divisions)) : currentFraction.clone();
+        const placement: string = directionNode.attribute("placement")?.value;
+        this.currentMeasure.directionFermatas.push({
+          inverted: placement ? placement === "below" : glyph === "fermataBelow",
+          staffIndex: this.inSourceMeasureInstrumentIndex + this.readExpressionStaffNumber(directionNode) - 1,
+          timestamp: time.IsNegative() ? new Fraction(0, 1) : time,
+        });
+      }
+    }
+  }
+
+  /** The beat-repeats that have started and not stopped, by staff: their slashes and their start in the current measure. */
+  private openBeatRepeats: Map<number, {slashes: number, start: Fraction}> = new Map();
+
+  /** Reads the starts and stops of beat-repeats at a time in the measure (SourceMeasure.BeatRepeats). */
+  private readBeatRepeats(attributesNode: IXmlElement, time: Fraction): void {
+    for (const measureStyleNode of attributesNode.elements("measure-style")) {
+      const node: IXmlElement = measureStyleNode.element("beat-repeat");
+      if (!node) {
+        continue;
+      }
+      const type: string = node.attribute("type")?.value;
+      // An omitted number applies to every staff in the part.
+      const staffNumber: number = parseInt(measureStyleNode.attribute("number")?.value, 10);
+      for (let staff: number = 0; staff < this.instrument.Staves.length; staff++) {
+        if (!isNaN(staffNumber) && staff !== staffNumber - 1) {
+          continue;
+        }
+        this.closeBeatRepeat(staff, time);
+        if (type === "start") {
+          const slashes: number = parseInt(node.attribute("slashes")?.value, 10);
+          this.openBeatRepeats.set(staff, {slashes: slashes >= 1 ? slashes : 1, start: time.clone()});
+        }
+      }
+    }
+  }
+
+  private closeBeatRepeat(staff: number, time: Fraction): void {
+    const open: {slashes: number, start: Fraction} = this.openBeatRepeats.get(staff);
+    this.openBeatRepeats.delete(staff);
+    if (open?.start.lt(time)) {
+      this.currentMeasure.BeatRepeats.push(
+        new BeatRepeat(this.inSourceMeasureInstrumentIndex + staff, open.start, time.clone(), open.slashes));
+    }
+  }
+
+  /** At the end of the measure: a beat-repeat without a stop goes on in the next one. */
+  private continueBeatRepeats(measureEnd: Fraction): void {
+    for (const [staff, open] of Array.from(this.openBeatRepeats.entries())) {
+      this.closeBeatRepeat(staff, measureEnd);
+      this.openBeatRepeats.set(staff, {slashes: open.slashes, start: new Fraction(0, 1)});
+    }
   }
 
   /** Measure-repeat lengths supported by the renderer. */
@@ -1867,22 +1977,19 @@ export class InstrumentReader {
           }
 
         }
-        if (nodeList.hasAttributes && nodeList.attribute("number")) {
-          try {
-            staffNumber = parseInt(nodeList.attribute("number").value, 10);
-            if (staffNumber > this.currentClefNumber) {
-              staffNumber = this.currentClefNumber;
-            }
-            this.currentClefNumber = staffNumber + 1;
-          } catch (err) {
-            errorMsg = ITextTranslation.translateText(
-              "ReaderErrorMessages/ClefError",
-              "Invalid clef. Using default."
-            );
-            this.musicSheet.SheetErrors.pushMeasureError(errorMsg);
-            staffNumber = 1;
-            this.currentClefNumber = staffNumber + 1;
+        // The staff is the one the MusicXML says, whichever staff's clef came before. It was at most one more than the staff
+        //   of the clef before it: a part whose first staff is hidden and has no <clef> (Chopin, Polonaise brillante Op. 3,
+        //   piano: clefs of staves 2 and 3 only) got its clefs one staff too high. A part with one staff has all its notes on
+        //   it (getNoteStaff()), also those of a <staves> that grows later, and so the clefs: the cello's for staff 2 went to
+        //   the next part's first staff (Saint-Saëns, Cello Concerto No. 1 m522). The clef of a staff that a part with more
+        //   doesn't have is none of theirs (Wieniawski, Violin Concerto No. 2 m242: an ossia on staves 3 and 4 of the piano).
+        //   Same as osmd-dart.
+        const clefStaffNumber: number = parseInt(nodeList.attribute("number")?.value, 10);
+        if (clefStaffNumber >= 1 && this.instrument.Staves.length > 1) {
+          if (clefStaffNumber > this.instrument.Staves.length) {
+            continue;
           }
+          staffNumber = clefStaffNumber;
         }
 
         const clefInstruction: ClefInstruction = new ClefInstruction(clefEnum, clefOctaveOffset, line);

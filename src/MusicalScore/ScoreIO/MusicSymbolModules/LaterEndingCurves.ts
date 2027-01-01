@@ -20,6 +20,7 @@ interface Ending {
  */
 export class LaterEndingCurves {
     private slurStops: { note: Note, ended: Slur[] }[] = [];
+    private stopsWithoutStart: { note: Note, number: number }[] = [];
     private tieStops: { note: Note, direction: PlacementEnum }[] = [];
 
     /** A slur stop without an open slur. ended are the slurs of its staff and number that were ended. */
@@ -27,14 +28,46 @@ export class LaterEndingCurves {
         this.slurStops.push({ note, ended });
     }
 
+    /** A slur stop of this number without an open slur (see endSlursAtRepeats()). */
+    public addStopWithoutStart(note: Note, number: number): void {
+        this.stopsWithoutStart.push({ note, number });
+    }
+
     /** The slur stop on the note was matched after all (a slur written end first, see SlurReader). */
-    public removeSlurStop(note: Note): void {
+    public removeSlurStop(note: Note, number: number): void {
         this.slurStops = this.slurStops.filter(stop => stop.note !== note);
+        this.stopsWithoutStart = this.stopsWithoutStart.filter(stop => stop.note !== note || stop.number !== number);
     }
 
     /** A tie stop without an open tie, with the direction it gives. */
     public addTieStop(note: Note, direction: PlacementEnum): void {
         this.tieStops.push({ note, direction });
+    }
+
+    /**
+     * A slur that runs over a repeat sign back to the repeat's start: its start is the last note before the sign, its stop
+     * in the repeat's first measure, and so read before it (Tchaikovsky, Rococo Variations, solo cello m39: from the upbeat
+     * before the repeat sign to the first note of the variation, m32). Its start is drawn up to the barline (see
+     * Slur.HasUnattachedEnd), instead of not at all. Same as osmd-dart.
+     */
+    public endSlursAtRepeats(musicSheet: MusicSheet, openSlurs: { slur: Slur, number: number }[]): void {
+        const measures: SourceMeasure[] = musicSheet.SourceMeasures;
+        for (const { slur, number } of openSlurs) {
+            const start: Note = slur.StartNote;
+            if (slur.HasUnattachedEnd || !start?.SourceMeasure.endsWithLineRepetition()) {
+                continue;
+            }
+            let repeatStart: number = measures.indexOf(start.SourceMeasure);
+            while (repeatStart > 0 && !measures[repeatStart].beginsWithLineRepetition()) {
+                repeatStart--;
+            }
+            if (this.stopsWithoutStart.some(stop => stop.number === number && stop.note.ParentStaff === start.ParentStaff &&
+                stop.note.SourceMeasure === measures[repeatStart])) {
+                slur.HasUnattachedEnd = true;
+                start.NoteSlurs.push(slur);
+            }
+        }
+        this.stopsWithoutStart = [];
     }
 
     public resolve(musicSheet: MusicSheet): void {

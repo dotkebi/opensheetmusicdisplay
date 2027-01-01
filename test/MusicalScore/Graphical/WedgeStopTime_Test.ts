@@ -17,8 +17,9 @@ import { TestUtils } from "../../Util/TestUtils";
  *   Deh più a me non v'ascondete m4: a dotted half rest in voice 2 drew the crescendo to the end of the measure, and the
  *   diminuendo starting at its stop was stacked below it; m7 without the diminuendo);
  * - a start with a negative <offset> starts between the notes (Legrenzi m12);
- * - a wedge written for a staff without notes in the measure still ends at the measure's end (Schumann, Myrthen 7 m7: the
- *   crescendo of the empty right hand over the left-hand chords was drawn 3 spaces long);
+ * - a wedge written for a staff without notes in the measure ends at its stop by the notes of the other staff (Schumann, Myrthen 7
+ *   m7: the crescendo of the empty right hand ends at the last left-hand chord; it was drawn 3 spaces long, then to the measure's
+ *   end. See WedgeOnEmptyStaff_Test.ts);
  * - a wedge in one measure gets WedgeMinReservedLength from its start to its stop by widening the measure: in a tight measure
  *   the one over a dotted quarter was a short ">" over the accent (Gluck m6).
  * Same as osmd-dart test/wedge_stop_time_test.dart.
@@ -252,7 +253,7 @@ describe("Wedge stops and drawn wedge ends", () => {
         expect(length(unreserved)).to.be.lessThan(7 - 0.1);
     });
 
-    it("ends a wedge on a staff without notes at the measure end", async () => {
+    it("ends a wedge on a staff without notes at its stop", async () => {
         const chord: (staff: number) => string = staff => `<note><pitch><step>C</step><octave>${staff === 1 ? 5 : 3}</octave></pitch>` +
             `<duration>2</duration><voice>${staff === 1 ? 1 : 5}</voice><type>quarter</type><staff>${staff}</staff></note>`;
         const rest: (staff: number) => string = staff => "<note><rest measure=\"yes\"/><duration>8</duration>" +
@@ -270,8 +271,9 @@ describe("Wedge stops and drawn wedge ends", () => {
         const osmd: OpenSheetMusicDisplay = await render(1600, undefined, source);
         const all: GraphicalContinuousDynamicExpression[] = wedges(osmd);
         expect(all.length).to.equal(1);
-        const m: GraphicalMeasure = measure(osmd, 2);
-        const measureEnd: number = m.PositionAndShape.RelativePosition.x + m.PositionAndShape.Size.width;
-        expect(right(all[0])).to.be.closeTo(measureEnd - osmd.EngravingRules.WedgeHorizontalMargin, 0.1);
+        const leftHand: GraphicalMeasure = osmd.GraphicSheet.MeasureList[1][1];
+        const lastChord: number = leftHand.PositionAndShape.RelativePosition.x +
+            leftHand.staffEntries[leftHand.staffEntries.length - 1].PositionAndShape.RelativePosition.x;
+        expect(right(all[0])).to.be.closeTo(lastChord - osmd.EngravingRules.WedgeHorizontalMargin, 0.1);
     });
 });

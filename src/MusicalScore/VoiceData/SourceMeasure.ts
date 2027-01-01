@@ -1,4 +1,5 @@
 import {Fraction} from "../../Common/DataObjects/Fraction";
+import {BeatRepeat} from "./Instructions/BeatRepeat";
 import {MeasureRepeatInstruction} from "./Instructions/MeasureRepeatInstruction";
 import {VerticalSourceStaffEntryContainer} from "./VerticalSourceStaffEntryContainer";
 import {SourceStaffEntry} from "./SourceStaffEntry";
@@ -29,6 +30,15 @@ import { RhythmInstruction } from "./Instructions";
 /** A fermata on a measure's ending barline (MusicXML <barline location="right"><fermata>), at a staff (index in the music sheet). */
 export interface BarlineFermata {
     staffIndex: number;
+    inverted: boolean;
+}
+
+/** A fermata at a time of its own (MusicXML <direction><other-direction smufl="fermataAbove">), not on a note: at a staff (index in
+ *  the music sheet), over it, or inverted under it. */
+export interface DirectionFermata {
+    staffIndex: number;
+    /** Relative to the measure. */
+    timestamp: Fraction;
     inverted: boolean;
 }
 
@@ -116,6 +126,9 @@ export class SourceMeasure {
      *  notes' own fermatas): the upright one at the part's first staff, the inverted one at its last (Saint-Saëns, Oboe
      *  Sonata Op. 166 II m6/63; Enesco, Concertstück m73). Drawn by VexFlowMeasure.drawBarlineFermatas(). */
     public endingBarlineFermatas: BarlineFermata[] = [];
+    /** The fermatas given as directions, e.g. between two notes (Glazunov, Violin Concerto, cadenza m112).
+     *  Placed by VexFlowMusicSheetCalculator.calculateDirectionFermatas(). */
+    public directionFermatas: DirectionFermata[] = [];
     /** Whether the MusicXML says to print a new system (line break). See OSMDOptions.newSystemFromXML */
     public printNewSystemXml: boolean = false;
     /** A <print><part-abbreviation-display> in this measure, by Instrument.Id: the abbreviation the systems show from here
@@ -181,6 +194,8 @@ export class SourceMeasure {
     // public multipleRestMeasuresPerStaff: Dictionary<number, number>; // key: staffId. value: how many rest measures
     /** MusicXML measure-repeat declarations indexed by global staff. */
     public MeasureRepeatInstructions: Map<number, MeasureRepeatInstruction[]> = new Map<number, MeasureRepeatInstruction[]>();
+    /** The MusicXML beat-repeats of this measure, in the order of their ends. */
+    public BeatRepeats: BeatRepeat[] = [];
     private absoluteTimestamp: Fraction;
     private completeNumberOfStaves: number;
     private duration: Fraction;
@@ -652,6 +667,9 @@ export class SourceMeasure {
     public beginsWithLineRepetition(): boolean {
         for (let idx: number = 0, len: number = this.FirstRepetitionInstructions.length; idx < len; ++idx) {
             const instr: RepetitionInstruction = this.FirstRepetitionInstructions[idx];
+            if (instr.Implicit && instr.type === RepetitionInstructionEnum.StartLine) {
+                continue; // (<sound forward-repeat="yes">: played, but there's no barline for it)
+            }
             if (instr.type === RepetitionInstructionEnum.StartLine) {
                 // Skip virtual "overall repetition" StartLine markers (FromWords=true) that are created by RepetitionCalculator
                 //   for cursor/playback purposes - these should not force a visible repeat barline.
@@ -802,12 +820,13 @@ export class SourceMeasure {
 
     /** Whether the repetition instruction is a start marker that isn't drawn (see beginsWithLineRepetition()):
      *  the start of the repetition of the whole piece, which RepetitionCalculator adds for the iteration (a StartLine from words),
+     *  the start of a repeat without a sign for it (an implicit StartLine),
      *  or the start of a repetition without a start line (None), e.g. at the start of a piece with a backward repeat or a D.C.
      */
     private static isUndrawnStartMarker(instruction: RepetitionInstruction): boolean {
         return instruction.type === RepetitionInstructionEnum.None ||
             instruction.type === RepetitionInstructionEnum.StartLine &&
-            instruction.parentRepetition !== undefined && instruction.parentRepetition.FromWords;
+            (instruction.Implicit || instruction.parentRepetition !== undefined && instruction.parentRepetition.FromWords);
     }
 
     /** Whether a visible staff has a note that is printed (not a rest) in this measure. */

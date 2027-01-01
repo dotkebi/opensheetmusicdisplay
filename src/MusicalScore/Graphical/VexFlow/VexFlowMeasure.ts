@@ -1,6 +1,7 @@
 import Vex from "vexflow";
 import VF = Vex.Flow;
 import {GraphicalMeasure} from "../GraphicalMeasure";
+import {VexFlowBeatRepeat} from "./VexFlowBeatRepeat";
 import {VexFlowMeasureRepeat} from "./VexFlowMeasureRepeat";
 import {BarlineFermata, MiddleBarline, SourceMeasure} from "../../VoiceData/SourceMeasure";
 import {Staff} from "../../VoiceData/Staff";
@@ -124,6 +125,9 @@ export class VexFlowMeasure extends GraphicalMeasure {
     /** The fermatas drawn on this measure's ending barline at this staff (drawBarlineFermatas()) the last time the measure
      *  was drawn on the page, each with the element and the box it was drawn as. Empty until then. */
     public drawnBarlineFermatas: DrawnBarlineFermata[] = [];
+    /** Where the fermatas of SourceMeasure.directionFermatas are drawn at this staff, in pixels from the stave's left end and top
+     *  line (VexFlowMusicSheetCalculator.calculateDirectionFermatas()). */
+    public directionFermatas: { x: number, y: number, inverted: boolean }[] = [];
     /** The repetition instructions given as words or symbols (coda, dal segno..) */
     public vfRepetitionWords: VF.Repetition[] = [];
     /** Whether a metronome mark is drawn on this staff measure (they are drawn on the first visible staff). */
@@ -890,6 +894,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
         // Draw stave lines
         this.stave.setContext(ctx).draw();
         this.drawBarlineFermatas(ctx);
+        this.drawDirectionFermatas(ctx);
         for (const entry of this.staffEntries) {
             for (const gve of entry.graphicalVoiceEntries) {
                 if (gve.notes.length !== 1 || !gve.notes[0].sourceNote.displayDotBelow ||
@@ -928,6 +933,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 VexFlowCrossMeasureBeam.restoreFlags(crossMeasureBeams);
             }
             VexFlowCrossMeasureBeam.draw(ctx, this, crossMeasureBeams);
+            VexFlowBeatRepeat.draw(ctx, this);
         }
         ctx.closeGroup(); // close measure group
 
@@ -986,12 +992,14 @@ export class VexFlowMeasure extends GraphicalMeasure {
      * one 1.5 spaces over the top line, the inverted one 1.5 spaces under the bottom line, centred on the barline. Drawn with
      * the stave, so the sky/bottom line of the staff takes them in.
      * Each is drawn in an element of its own, class osmd-barline-fermata, kept with its box in drawnBarlineFermatas.
+     * A multiple rest measure ends with the barline of its last measure.
      */
-    private drawBarlineFermatas(ctx: Vex.IRenderContext): void {
+    protected drawBarlineFermatas(ctx: Vex.IRenderContext): void {
         if (!this.drawingForSkyline) {
             this.drawnBarlineFermatas = [];
         }
-        const fermatas: BarlineFermata[] = this.parentSourceMeasure?.endingBarlineFermatas;
+        const fermatas: BarlineFermata[] =
+            (this.parentSourceMeasure?.multiRestEnd ?? this.parentSourceMeasure)?.endingBarlineFermatas;
         if (!fermatas?.length) {
             return;
         }
@@ -1026,11 +1034,24 @@ export class VexFlowMeasure extends GraphicalMeasure {
         }
     }
 
+    /** Draws the fermatas given as directions. Not for the skyline, which has the places of the layout before then. */
+    private drawDirectionFermatas(ctx: Vex.IRenderContext): void {
+        if (this.drawingForSkyline) {
+            return;
+        }
+        for (const fermata of this.directionFermatas) {
+            (ctx as any).openGroup(undefined, undefined, { mergeIntoChild: true });
+            (VF.Glyph as any).renderGlyph(ctx, this.stave.getX() + fermata.x, this.stave.getYForLine(0) + fermata.y,
+                (VF as any).DEFAULT_NOTATION_FONT_SCALE, fermata.inverted ? "v5b" : "v43");
+            (ctx as any).closeGroup()?.classList?.add("osmd-direction-fermata");
+        }
+    }
+
     /** How far (px) left of the stave's end the centre of its ending barline is: Vexflow draws a double barline's two lines
      *  3px apart ending at the stave's end, an end barline's thin and thick line from 5px before it. */
     private endBarlineCentreOffset(): number {
-        const style: SystemLinesEnum = this.parentSourceMeasure.endsWithLineRepetition() ?
-            SystemLinesEnum.DotsThinBold : this.parentSourceMeasure.endingBarStyleEnum;
+        const end: SourceMeasure = this.parentSourceMeasure.multiRestEnd ?? this.parentSourceMeasure;
+        const style: SystemLinesEnum = end.endsWithLineRepetition() ? SystemLinesEnum.DotsThinBold : end.endingBarStyleEnum;
         switch (style) {
             case SystemLinesEnum.DoubleThin:
                 return 1.5;
@@ -1590,7 +1611,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
                 const rest: any = gve.vfStaveNote;
                 if (rest.isRest() && rest.isCenterAligned() && !rest.osmdExplicitRest && !rest.osmdInvisible &&
                     rest.getKeyLine(0) === 4 && accents.some(accent => accent.getStave() === rest.getStave() &&
-                        Math.abs(cue.getAbsoluteX() + cue.getXShift() + cue.getGlyphWidth() / 2 -
+                        Math.abs(accent.getAbsoluteX() + accent.getXShift() + accent.getGlyphWidth() / 2 -
                         (rest.getAbsoluteX() + rest.getXShift() + rest.getGlyphWidth() / 2)) < 11)) {
                     rest.setXShift(rest.getXShift() - 9);
                     rest.osmdCueRestShift = -9;
@@ -4588,10 +4609,13 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     }
                     // A tuplet opened and closed at one written note or chord (a tremolo standing for its notes) has its number
                     //   too: MusicXML shows it unless show-number is "none". Not one with a single note left to draw here (of a
-                    //   cross-staff tuplet, or beside invisible ones), nor a rest. Same as osmd-dart.
+                    //   cross-staff tuplet, or beside invisible ones), nor a rest, unless show-number is "actual": a triplet whose
+                    //   beamed notes are a tuplet of their own without a number (Brahms, Cello Sonata No. 2 Op. 99 I, piano m42).
+                    //   Same as osmd-dart.
                     const singleLabel: boolean = tupletStaveNotes.length === 1 && tupletBuilder[0].Notes.length === 1 &&
                         !tupletBuilder[0].ShowNumberNoneGivenInXml && tupletBuilder[0].TupletLabelNumber > 0 &&
-                        tupletBuilder[0].Notes[0].some(note => !note.isRest() && note.PrintObject);
+                        tupletBuilder[0].Notes[0].some(note => (!note.isRest() || tupletBuilder[0].ShowNumberActualGivenInXml) &&
+                            note.PrintObject);
                     if (tupletStaveNotes.length > 1 || singleLabel) {
                       const tuplet: Tuplet = tupletBuilder[0];
                       const notesOccupied: number = tuplet.Notes[0][0].NormalNotes;
@@ -5165,14 +5189,17 @@ export class VexFlowMeasure extends GraphicalMeasure {
     }
 
     /** Adds the bracket before a chord that isn't arpeggiated (see VoiceEntry.NonArpeggiateNotes) to the voice entry of its
-     *  first note. It takes the place of an arpeggio's line. */
+     *  first note, or the curve before a chord (see VoiceEntry.ChordParenthesis). It takes the place of an arpeggio's line. */
     private createNonArpeggiateBracket(voiceEntry: GraphicalVoiceEntry): void {
-        const notes: Note[] = voiceEntry.parentVoiceEntry?.NonArpeggiateNotes;
+        const bracketNotes: Note[] = voiceEntry.parentVoiceEntry?.NonArpeggiateNotes;
+        const curved: boolean = !bracketNotes && voiceEntry.parentVoiceEntry?.ChordParenthesis === true;
+        const notes: Note[] = curved ? voiceEntry.parentVoiceEntry.Notes : bracketNotes;
         if (!this.rules.RenderArpeggios || !(notes?.length > 1) || notes[0].ParentVoiceEntry !== voiceEntry.parentVoiceEntry) {
             return;
         }
         const strokeOptions: any = { // VexFlowPatch strokes.js: not in the vexflow typings
             all_voices: false,
+            bracket_curved: curved,
             bracket_notes_resolver: () => {
                 const ownNote: StemmableNote = (voiceEntry as VexFlowVoiceEntry).vfStaveNote;
                 const otherNotes: StemmableNote[] = this.arpeggioSpanNotes(voiceEntry as VexFlowVoiceEntry, notes);
@@ -5492,6 +5519,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     vfStringNumber.setPosition(VF.Modifier.Position.RIGHT);
                 } else {
                     vfStringNumber.setPosition(VF.Modifier.Position.ABOVE);
+                    (vfStringNumber as any).clearOfSigns = true; // VexFlowPatch: above a bowing or an accent of its note
                 }
                 vfStringNumber.setOffsetY(offsetY);
 
@@ -5700,9 +5728,29 @@ export class VexFlowMeasure extends GraphicalMeasure {
         }
     }
 
+    /**
+     * Gives the staves of a tuplet's notes in the other staff's measure, which is drawn after this one, the coordinates the
+     * drawer (VexFlowMusicSheetDrawer.drawMeasure) will give them: the number is drawn in the middle between the first and the
+     * last note, and stood a measure or more before its notes while one of them was where the layout had it (Chopin, Cello
+     * Sonata Op. 65, IV piano m48, I piano m92). Same as osmd-dart.
+     */
+    private placeStavesOfTuplet(tuplet: Tuplet): void {
+        if (this.drawingForSkyline) {
+            return;
+        }
+        for (const note of tuplet.Notes.flat()) {
+            const measure: GraphicalMeasure = (this.rules.GNote(note) as VexFlowGraphicalNote)?.parentVoiceEntry?.parentStaffEntry?.parentMeasure;
+            if (measure instanceof VexFlowMeasure && measure !== this) {
+                const position: PointF2D = measure.PositionAndShape.AbsolutePosition;
+                measure.setAbsoluteCoordinates(position.x * unitInPixels, position.y * unitInPixels);
+            }
+        }
+    }
+
     /** Draws a tuplet, its number moved to where [[TupletNumberPlacement]] puts it. */
     private drawTuplet(ctx: Vex.IRenderContext, vftuplet: any, tuplet: Tuplet, voiceID: string): void {
         vftuplet.setContext(ctx);
+        this.placeStavesOfTuplet(tuplet);
         const move: TupletNumberMove = vftuplet.bracketed || !vftuplet.RenderTupletNumber ? undefined :
             this.tupletNumberMove(vftuplet, tuplet, voiceID);
         if (!move) {

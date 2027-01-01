@@ -86,6 +86,8 @@ export class Stroke extends Modifier {
     this.drawn_bot_y = undefined;
     // VexFlowPatch: the notes at the ends of a bracket (Stroke.Type.NON_ARPEGGIATE), as [note, key index], resolved at draw time
     this.bracket_notes_resolver = this.options.bracket_notes_resolver;
+    // VexFlowPatch: draw the bracket as a curve, like an opening parenthesis
+    this.bracket_curved = this.options.bracket_curved === true;
 
     // multi voice - end note of stroke, set in draw()
     this.note_end = null;
@@ -99,6 +101,7 @@ export class Stroke extends Modifier {
       stroke_spacing: 10,
       bracket_hook_px: 5, // VexFlowPatch
       bracket_line_px: 1, // VexFlowPatch
+      bracket_curve_px: 1.6, // VexFlowPatch: the curve's line in its middle
     };
 
     this.font = {
@@ -176,7 +179,7 @@ export class Stroke extends Modifier {
   }
 
   // VexFlowPatch: the bracket before a chord that isn't arpeggiated: a vertical line with a hook to the right at each end,
-  //   from half a space above its highest to half a space below its lowest note head
+  //   from half a space above its highest to half a space below its lowest note head, or a curve like an opening parenthesis
   drawBracket() {
     const ends = this.bracket_notes_resolver ? this.bracket_notes_resolver() : [];
     if (ends.length < 2) return; // an end isn't drawn, e.g. on another stave while drawing the skyline
@@ -191,6 +194,19 @@ export class Stroke extends Modifier {
     this.drawn_x = x;
     this.drawn_top_y = topY;
     this.drawn_bot_y = botY;
+    if (this.bracket_curved) {
+      // (a cubic curve goes 3/4 of the way to its control points)
+      const third = (botY - topY) / 3;
+      const outerX = x + hook - hook / 0.75;
+      const innerX = outerX + this.render_options.bracket_curve_px / 0.75;
+      this.context.beginPath();
+      this.context.moveTo(x + hook, topY);
+      this.context.bezierCurveTo(outerX, topY + third, outerX, botY - third, x + hook, botY);
+      this.context.bezierCurveTo(innerX, botY - third, innerX, topY + third, x + hook, topY);
+      this.context.closePath();
+      this.context.fill();
+      return;
+    }
     this.context.fillRect(x, topY, line, botY - topY);
     this.context.fillRect(x, topY, hook, line);
     this.context.fillRect(x, botY - line, hook, line);

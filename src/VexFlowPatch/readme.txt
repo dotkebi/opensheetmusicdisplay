@@ -191,6 +191,7 @@ option span_notes_resolver: the stroke spans the Y range of its note and of the 
   OSMD: arpeggio spread over several voice entries (VexFlowMeasure.createArpeggio).
 type NON_ARPEGGIATE (8), option bracket_notes_resolver: the bracket before a chord that isn't arpeggiated, from its highest to
   its lowest end note, which the resolver returns as [note, key index] (VexFlowMeasure.createNonArpeggiateBracket)
+  option bracket_curved: a curve like an opening parenthesis instead (VoiceEntry.ChordParenthesis)
 
 stem.js (fixed vexflow 4 (or earlier)):
 able to give an id+class to the stem node in SVG

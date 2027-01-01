@@ -76,10 +76,16 @@ export class ArticulationReader {
   public addArticulationExpression(node: IXmlElement, currentVoiceEntry: VoiceEntry, printObject: boolean = true,
                                    levelNode: IXmlElement = undefined): void {
     if (node !== undefined && node.elements().length > 0) {
-      const childNodes: IXmlElement[] = node.elements();
-      for (let idx: number = 0, len: number = childNodes.length; idx < len; ++idx) {
-        const childNode: IXmlElement = childNodes[idx];
-        let name: string = childNode.name;
+      // <detached-legato>, a tenuto line and a staccato dot as one element, is read as those two: the same marks as
+      //   <staccato/><tenuto/> (Elgar, Cello Concerto Op.85 III m7; it was neither drawn nor played). Same as osmd-dart.
+      const childNodes: {childNode: IXmlElement, childName: string}[] = [];
+      for (const child of node.elements()) {
+        for (const childName of child.name === "detached-legato" ? ["staccato", "tenuto"] : [child.name]) {
+          childNodes.push({childNode: child, childName});
+        }
+      }
+      for (const {childNode, childName} of childNodes) {
+        let name: string = childName;
         try {
           // some Articulations appear in Xml separated with a "-" (eg strong-accent), we remove it for enum parsing
           name = name.replace("-", "");
@@ -561,11 +567,28 @@ export class ArticulationReader {
           currentVoiceEntry.OrnamentContainer = above;
           return;
         }
-        ornament.OtherSide = chordOrnament?.OtherSide;
+        ornament.OtherSide = chordOrnament?.OtherSide ?? ArticulationReader.trillBelowOf(ornament, ornamentsNode);
         currentVoiceEntry.OrnamentContainer = ornament;
       }
     }
   } // /addOrnament
+
+  /** The trill below the note of an <ornaments> with two <trill-mark>s, one above and one below (Campagnoli, Caprice Op.22
+   *  No.7 m21: a third trilled in both notes, a tr on each side); undefined without one. Same as osmd-dart. */
+  private static trillBelowOf(ornament: OrnamentContainer, ornamentsNode: IXmlElement): OrnamentContainer {
+    const trills: IXmlElement[] = ornamentsNode.elements("trill-mark");
+    if (ornament.GetOrnament !== OrnamentEnum.Trill || ornament.placement === PlacementEnum.Below || trills.length !== 2 ||
+      trills[0].attribute("placement")?.value === "below" || trills[1].attribute("placement")?.value !== "below") {
+      return undefined;
+    }
+    const below: OrnamentContainer = new OrnamentContainer(OrnamentEnum.Trill);
+    below.placement = PlacementEnum.Below;
+    const trillStep: string = trills[1].attribute("trill-step")?.value;
+    if (trillStep === "half" || trillStep === "whole") {
+      below.TrillStep = trillStep;
+    }
+    return below;
+  }
 
   /** The ornaments drawn one over the other as one compound sign (OrnamentContainer.Stacked). */
   private static readonly stackableOrnaments: OrnamentEnum[] = [

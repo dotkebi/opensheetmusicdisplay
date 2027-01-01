@@ -114,7 +114,8 @@ export class Note {
     /** The other-notation text that marks a hidden note (print-object="no") as played: one written out only for playback
      *  under an abbreviated repetition (Vieuxtemps, Élégie Op. 30 m121: "//" for the last six notes). */
     public static readonly PlayHiddenXmlToken: string = "play-hidden-note";
-    /** A hidden note that is played (see PlayHiddenXmlToken). Hidden notes without the mark stay silent. Same as osmd-dart. */
+    /** A hidden note that is played: one with the mark (see PlayHiddenXmlToken), under the slashes of a <beat-repeat>, or the
+     *  written-out octave of a printed note (InstrumentReader.playHiddenOctaves). Others stay silent. Same as osmd-dart. */
     public PlayHidden: boolean = false;
     /** The passes of its repeat that the note is played in, e.g. [2] for a note of the second verse (MusicXML note@time-only,
      *  "1" or "1, 2"). Undefined: played in every pass. Playback only: the note is always drawn. See isPlayedInPass(). */
@@ -345,11 +346,29 @@ export class Note {
      * there is no such note. A note of a hidden voice (Voice.isHiddenInShownInstrument()) shares none: it isn't drawn
      * at all, not even its stem, beam or tie at another voice's notehead. */
     public visibleUnisonNoteSharingNotehead(): Note {
-        // A silent, explicitly hidden timing carrier must not borrow a visible
-        // unison's head, stem or beam. Printed muted string doublings are distinct.
-        if (!this.PrintObject && this.PlaybackMuted) {
+        // A silent, explicitly hidden timing carrier must not borrow a visible unison's head or stem. Printed muted
+        // string doublings are distinct, and so is a silent hidden note in a beam with printed notes: it is the first
+        // note of that beam, muted only to keep the shared head from sounding twice, and its stem is printed (Brahms,
+        // Violin Sonata Op. 78 I m180-182, piano: eighths beamed from the quarters' heads).
+        if (this.isSilentHiddenCarrier()) {
             return undefined;
         }
+        return this.visibleUnisonNoteInOtherVoice();
+    }
+
+    /** Whether this note is hidden (print-object="no") and silent (dynamics="0"), and its beam isn't a printed one: it has
+     * no printed note, nor are the heads of all its notes printed by other voices (II m77, m79 and m80 of the same sonata:
+     * a beam over two sixteenths that start a quarter and a dotted eighth). */
+    private isSilentHiddenCarrier(): boolean {
+        return !this.PrintObject && this.PlaybackMuted && !this.voiceEntry?.Notes.some(note => note.beam !== undefined &&
+            (note.beam.Notes.some(other => other.PrintObject && !other.isRest()) ||
+             note.beam.Notes.every(other => other.visibleUnisonNoteInOtherVoice() !== undefined)));
+    }
+
+    /** The visible note in another voice at the same place of the staff as this note, whose own notehead isn't drawn:
+     * it prints the head, and the accidental (see AccidentalCalculator), also of a silent hidden note that draws
+     * nothing at it. */
+    public visibleUnisonNoteInOtherVoice(): Note {
         if (this.isVisible() && this.notehead?.Shape !== NoteHeadShape.NONE) {
             return undefined; // this note's own notehead is visible, nothing to share
         }

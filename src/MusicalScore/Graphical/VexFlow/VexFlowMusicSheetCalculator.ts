@@ -1,4 +1,5 @@
 import { TieTypes } from "../../../Common/Enums";
+import { AccidentalEnum } from "../../../Common/DataObjects/Pitch";
 import { MusicSheetCalculator } from "../MusicSheetCalculator";
 import { VexFlowGraphicalSymbolFactory } from "./VexFlowGraphicalSymbolFactory";
 import { GraphicalMeasure } from "../GraphicalMeasure";
@@ -15,7 +16,7 @@ import { GraphicalStaffEntry } from "../GraphicalStaffEntry";
 import { GraphicalVoiceEntry } from "../GraphicalVoiceEntry";
 import { GraphicalTie } from "../GraphicalTie";
 import { Tie } from "../../VoiceData/Tie";
-import { SourceMeasure } from "../../VoiceData/SourceMeasure";
+import { DirectionFermata, SourceMeasure } from "../../VoiceData/SourceMeasure";
 import { SourceStaffEntry } from "../../VoiceData/SourceStaffEntry";
 import { MultiExpression, MultiExpressionEntry } from "../../VoiceData/Expressions/MultiExpression";
 import { AlignmentType, RepetitionInstruction, RepetitionInstructionEnum } from "../../VoiceData/Instructions/RepetitionInstruction";
@@ -506,6 +507,56 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       }
     }
     return ranges;
+  }
+
+  /** Places the fermatas given as directions (SourceMeasure.directionFermatas) clear of what is over (or under) the staff there: at a
+   *  note of that time over its head, else between the notes before and after it, as far as its time is between theirs. */
+  protected calculateDirectionFermatas(): void {
+    for (const measures of this.graphicalMusicSheet.MeasureList) {
+      for (const graphicalMeasure of measures) {
+        const measure: VexFlowMeasure = graphicalMeasure as VexFlowMeasure;
+        if (!measure) {
+          continue;
+        }
+        measure.directionFermatas = [];
+        const fermatas: DirectionFermata[] = measure.parentSourceMeasure?.directionFermatas;
+        if (!fermatas?.length || !measure.ParentStaffLine || !measure.isVisible()) {
+          continue;
+        }
+        for (const fermata of fermatas) {
+          if (fermata.staffIndex !== measure.ParentStaff.idInMusicSheet) {
+            continue;
+          }
+          const headCentre: number = 0.6;
+          const entries: GraphicalStaffEntry[] = measure.staffEntries.filter(e => e.relInMeasureTimestamp);
+          const before: GraphicalStaffEntry = [...entries].reverse().find(e => e.relInMeasureTimestamp.lte(fermata.timestamp));
+          const after: GraphicalStaffEntry = entries.find(e => fermata.timestamp.lt(e.relInMeasureTimestamp));
+          const startX: number = before ? before.PositionAndShape.RelativePosition.x + headCentre : measure.beginInstructionsWidth + headCentre;
+          const endX: number = after ? after.PositionAndShape.RelativePosition.x + headCentre : measure.PositionAndShape.Size.width;
+          const startTime: number = before?.relInMeasureTimestamp.RealValue ?? 0;
+          const endTime: number = (after?.relInMeasureTimestamp ?? measure.parentSourceMeasure.Duration).RealValue;
+          const x: number = endTime > startTime ?
+            startX + (endX - startX) * Math.min(1, (fermata.timestamp.RealValue - startTime) / (endTime - startTime)) : startX;
+          const box: VF.BoundingBox =
+            (VF.Glyph as any).outlineBox(fermata.inverted ? "v5b" : "v43", (VF as any).DEFAULT_NOTATION_FONT_SCALE);
+          const top: number = box.getY() / unitInPixels;
+          const bottom: number = top + box.getH() / unitInPixels;
+          const left: number = measure.PositionAndShape.RelativePosition.x + x + box.getX() / unitInPixels;
+          const right: number = left + box.getW() / unitInPixels;
+          const skyBottomLine: SkyBottomLineCalculator = measure.ParentStaffLine.SkyBottomLineCalculator;
+          const gap: number = 0.4;
+          let y: number;
+          if (fermata.inverted) {
+            y = Math.max(measure.ParentStaffLine.StaffHeight, skyBottomLine.getBottomLineMaxInRange(left, right)) + gap - top;
+            skyBottomLine.updateBottomLineInRange(left, right, y + bottom);
+          } else {
+            y = Math.min(0, skyBottomLine.getSkyLineMinInRange(left, right)) - gap - bottom;
+            skyBottomLine.updateSkyLineInRange(left, right, y + top);
+          }
+          measure.directionFermatas.push({ inverted: fermata.inverted, x: x * unitInPixels, y: y * unitInPixels });
+        }
+      }
+    }
   }
 
   /** Reserve after calculateSkyBottomLines() replaces the skyline and before measure numbers are placed above it. */
@@ -1162,7 +1213,12 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
             full.setXShift(small.getGlyphWidth() + 2);
           }
           const mark: any = small.getModifiers().find((m: any) => m.getCategory() === "accidentals");
-          if (mark && full.getModifiers().some((m: any) => m.getCategory() === "accidentals")) {
+          const fullMarks: any[] = full.getModifiers().filter((m: any) => m.getCategory() === "accidentals");
+          // (not where one of the full-size notes' accidentals stands in a column further left already: moved, the sharp
+          //   of a cue-size C6 stood on the flat of the B flat 5 below it: Saint-Saëns, Cello Concerto No. 1, piano m466.
+          //   As in osmd-dart.)
+          if (mark && fullMarks.length > 0 &&
+              !fullMarks.some(m => Math.abs(m.getXShift()) > Math.abs(mark.getXShift()))) {
             mark.setXShift(Math.max(Math.abs(mark.getXShift()), mark.getWidth() + 3));
           }
           if (entry.graphicalVoiceEntries.some(v => v.parentVoiceEntry.IsGrace && v.GraceSlash) && full.beam) {
@@ -2118,9 +2174,17 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       const instantaneous: InstantaneousDynamicExpression = multiExpression.InstantaneousDynamic;
       if (instantaneous) {
         const box: BoundingBox = VexFlowInstantaneousDynamicExpression.createLabel(instantaneous, this.rules).PositionAndShape;
+        // A dynamic that a wedge starts from is centred at its note's left border, accidentals included, not at its head
+        //   (calculateDynamicExpressionsForMultiExpression()): "p" on a rest and "pp >" on the next chord with flats read as
+        //   "ppp" (Debussy, Cello Sonata II, piano m63, in osmd-dart). Without accidentals the border is only half a head away and
+        //   the spacer covers it: widening the measure for it broke lines of dense measures (Chopin, Introduction et Polonaise
+        //   brillante, piano m149). As in osmd-dart.
+        const wedge: ContinuousDynamicExpression = multiExpression.StartingContinuousDynamic;
+        const borderLeft: number = !wedge || wedge.IsStartOfSoftAccent || !this.hasAccidentalAt(measure, timestamp) ? 0 :
+          this.staffEntryBorderLeft(measure, timestamp);
         slots.push({
           below: instantaneous.Placement === PlacementEnum.Below, endTimestamp: timestamp, isLabel: true,
-          left: box.BorderMarginLeft, right: box.BorderMarginRight, text: DynamicEnum[instantaneous.DynEnum], timestamp,
+          left: box.BorderMarginLeft + borderLeft, right: box.BorderMarginRight, text: DynamicEnum[instantaneous.DynEnum], timestamp,
         });
       }
       // calculateDynamicExpressions() skips a continuous dynamic that its words carry unless there is an instantaneous dynamic too.
@@ -2151,6 +2215,17 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       }
     }
     return slots;
+  }
+
+  /** How far the staff entry of measure at timestamp reaches left of its x (negative), 0 without one. */
+  private staffEntryBorderLeft(measure: VexFlowMeasure, timestamp: number): number {
+    return measure.staffEntries.find(se => se.relInMeasureTimestamp.RealValue === timestamp)?.PositionAndShape.BorderLeft ?? 0;
+  }
+
+  /** Whether a note of the staff entry of measure at timestamp has a drawn accidental. */
+  private hasAccidentalAt(measure: VexFlowMeasure, timestamp: number): boolean {
+    return measure.staffEntries.some(se => se.relInMeasureTimestamp.RealValue === timestamp &&
+      se.graphicalVoiceEntries.some(gve => gve.notes.some(note => note.DrawnAccidental !== AccidentalEnum.NONE)));
   }
 
   /** Dynamic pairs on one side of a staff that start at different timestamps, with the distance the later one must keep from the earlier one. */
@@ -2210,13 +2285,11 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
           (!paired && stop > lastEntry) !== toMeasureEnd) {
         continue;
       }
-      const borderLeftAt: (timestamp: number) => number = (timestamp: number): number =>
-        measure.staffEntries.find(se => se.relInMeasureTimestamp.RealValue === timestamp)?.PositionAndShape.BorderLeft ?? 0;
       // the wedge starts after a dynamic at its start (startCollideBox)
       const labels: ExpressionSlot[] = slots.filter(s => s.isLabel && s.below === wedge.below && s.timestamp === wedge.timestamp);
-      const startRight: number = labels.length === 0 ? borderLeftAt(wedge.timestamp) :
+      const startRight: number = labels.length === 0 ? this.staffEntryBorderLeft(measure, wedge.timestamp) :
         labels.reduce((r, s) => Math.max(r, s.right + margin), 0);
-      const stopLeft: number = wedge.diminuendo && !paired ? borderLeftAt(stop) : 0;
+      const stopLeft: number = wedge.diminuendo && !paired ? this.staffEntryBorderLeft(measure, stop) : 0;
       pairs.push({
         earlier: { below: wedge.below, endTimestamp: wedge.timestamp, isLabel: true, left: 0, right: startRight, text: "",
                    timestamp: wedge.timestamp },
@@ -5624,19 +5697,22 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
     if (repetitionInstruction.Implicit) {
       return; // played, but nothing is printed for it (e.g. read from a <sound> of the measure, see RepetitionInstruction.Implicit)
     }
-    const measures: VexFlowMeasure[] = <VexFlowMeasure[]>this.graphicalMusicSheet.MeasureList[measureIndex];
+    // the signs and words inside a multiple rest measure are drawn at it (xInMultiRest()), endings are not
+    const multiRestIndex: number = repetitionInstruction.type === RepetitionInstructionEnum.Ending ? undefined :
+      this.multiRestHiding(measureIndex);
+    const measures: VexFlowMeasure[] = <VexFlowMeasure[]>this.graphicalMusicSheet.MeasureList[multiRestIndex ?? measureIndex];
     // (a coda sign, <coda/>, drawn as the sign alone at its time, as a segno: VexFlow's CODA_LEFT drew the word "Coda" the
     //   score doesn't have before it, onto the sign)
     if ((repetitionInstruction.type === RepetitionInstructionEnum.Segno ||
          repetitionInstruction.type === RepetitionInstructionEnum.Coda && repetitionInstruction.Words === undefined) &&
         repetitionInstruction.SymbolPlacements.length > 0 &&
-        this.calculateSegnoSigns(repetitionInstruction, measures)) {
+        this.calculateSegnoSigns(repetitionInstruction, measures, measureIndex)) {
       return;
     }
     if (repetitionInstruction.type === RepetitionInstructionEnum.BackJumpLine) {
       // the renvoi sign of the repeat (see RepetitionInstructionReader.repeatOfRenvoi()), if any
       if (repetitionInstruction.SymbolPlacements.length > 0) {
-        this.calculateSegnoSigns(repetitionInstruction, measures);
+        this.calculateSegnoSigns(repetitionInstruction, measures, measureIndex);
       }
       return;
     }
@@ -5706,8 +5782,9 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
    * above the staff of each sign, at the note of its timestamp (a sign at the start of the measure stays after the begin instructions).
    * @returns false if none of the staves is drawn, so that the segno is drawn above the uppermost one
    */
-  protected calculateSegnoSigns(repetitionInstruction: RepetitionInstruction, measures: VexFlowMeasure[]): boolean {
+  protected calculateSegnoSigns(repetitionInstruction: RepetitionInstruction, measures: VexFlowMeasure[], measureIndex: number): boolean {
     let drawn: boolean = false;
+    const sourceMeasure: SourceMeasure = this.graphicalMusicSheet.ParentMusicSheet.SourceMeasures[measureIndex];
     for (const placement of repetitionInstruction.SymbolPlacements) {
       const measure: VexFlowMeasure = measures.find(m => m?.ParentStaffLine && m.ParentStaff === placement.staff && m.isVisible());
       if (!measure) {
@@ -5726,13 +5803,19 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       (repetition as any).reservesSkyline = measure !== measures.find(m => m?.ParentStaffLine && m.isVisible());
       let anchorX: number = undefined;
       let atMeasureEnd: boolean = false;
-      if (placement.timestamp.RealValue > 0) {
+      const endX: number = measure.PositionAndShape.Size.width - 1.6 - 0.4;
+      if (measure.parentSourceMeasure !== sourceMeasure) {
+        // inside a multiple rest measure: at its time there, at the end of the last one before the barline
+        atMeasureEnd = sourceMeasure === measure.parentSourceMeasure.multiRestEnd && !placement.timestamp.lt(sourceMeasure.Duration);
+        anchorX = atMeasureEnd ? endX :
+          this.xInMultiRest(measure, Fraction.plus(sourceMeasure.AbsoluteTimestamp, placement.timestamp), 2) - measure.PositionAndShape.RelativePosition.x;
+      } else if (placement.timestamp.RealValue > 0) {
         // the first staff entry at or after the timestamp (e.g. after a rest or a grace note), else the measure end
         const entry: GraphicalStaffEntry = measure.staffEntries.find(e => e.relInMeasureTimestamp?.gte(placement.timestamp));
         atMeasureEnd = !entry;
         // the glyph is centered on the notehead (about 1.2 units wide), the sign (v8c at 30pt) is about 1.6 units wide;
         //   after the last note (a renvoi) it goes right before the end barline
-        anchorX = entry ? entry.PositionAndShape.RelativePosition.x + 0.6 - 0.8 : measure.PositionAndShape.Size.width - 1.6 - 0.4;
+        anchorX = entry ? entry.PositionAndShape.RelativePosition.x + 0.6 - 0.8 : endX;
       } else if (placement.below || coda) {
         anchorX = measure.beginInstructionsWidth + 0.4;
       }
@@ -5751,6 +5834,8 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       }
       if (anchorX !== undefined) {
         (repetition as any).anchorX = anchorX;
+        (repetition as any).beforeStrongBarline = atMeasureEnd && (sourceMeasure.endsWithLineRepetition() ||
+          ![undefined, SystemLinesEnum.None, SystemLinesEnum.SingleThin].includes(sourceMeasure.endingBarStyleEnum));
         const anchorPx: number = anchorX * unitInPixels;
         (repetition as any).draw = function(stave: any): any {
           this.setRendered();
@@ -5867,6 +5952,12 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       // a segno at a note, see calculateSegnoSigns()
       startX = measureStartX + (repetition as any).anchorX;
       endX = startX + 1.6;
+      if ((repetition as any).beforeStrongBarline) {
+        // drawn left of the barline's own room, over where the words at the end of the measure go: "D.S." ran into the sign
+        //   (Campagnoli, Caprice No. 25 m15, m30)
+        startX -= 1.5;
+        endX -= 0.5;
+      }
     } else if (type === repetitionTypes.SEGNO_LEFT) {
       // drawSignoFixed() draws the glyph after the measure's begin instructions (clef, key, time signature):
       //   its x anchor additionally gets the stave's modifier x shift, which is the begin instructions width
