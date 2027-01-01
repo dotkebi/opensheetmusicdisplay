@@ -575,6 +575,7 @@ export class Formatter {
 
     if (remainingX < 0) this.keepLastNoteBeforeBarline(contextList, contextMap, justifyWidth);
     this.makeRoomAfterNotes(contextList, contextMap, justifyWidth);
+    this.moveRestsFromFermatas(contextList.map(tick => contextMap[tick]));
 
     // Just one context. Done formatting.
     if (contextList.length === 1) return;
@@ -682,6 +683,24 @@ export class Formatter {
     contexts.forEach((context, i) => context.setX(places[i]));
     contexts.forEach(context => context.getCenterAlignedTickables().forEach(tickable => { // eslint-disable-line
       tickable.center_x_shift = justifyWidth / 2 - context.getX();
+    }));
+  }
+
+  // VexFlowPatch: moves a rest with a fermata (note.osmdFermataRoom of the note before it) right by what a full measure could not
+  //   give of the room asked for, up to a staff space: the fermatas of the two nearly touched (Chopin, Introduction et Polonaise
+  //   brillante Op. 3, introduction m38: the cello's two in a cadenza of the piano over the whole system).
+  moveRestsFromFermatas(contexts) {
+    const rooms = this.roomsAfterNotes(contexts);
+    this.voices.forEach(voice => voice.getTickables().forEach((note, i, notes) => {
+      const rest = notes[i + 1];
+      if (!rest || !note.osmdFermataRoom || !rest.isRest()) return;
+      rest.setXShift((rest.x_shift || 0) - (rest.osmdFermataShift || 0)); // (formatted before)
+      const a = contexts.indexOf(note.getTickContext());
+      const b = contexts.indexOf(rest.getTickContext());
+      const own = rooms.find(room => room.a === a && room.b === b);
+      const missing = own ? own.room - (contexts[b].getX() - contexts[a].getX()) : 0;
+      rest.osmdFermataShift = Math.max(0, Math.min(10, missing));
+      rest.setXShift((rest.x_shift || 0) + rest.osmdFermataShift);
     }));
   }
 

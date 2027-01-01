@@ -2218,6 +2218,7 @@ export class VexFlowConverter {
                 vfOrna.setLowerAccidental(oContainer.LowerMarks.reduce((codes, mark) =>
                     codes.concat(VexFlowConverter.ornamentAccidentals(mark.accidental, mark.xml)), [] as string[]) as any);
             } else if (oContainer.AccidentalBelow !== AccidentalEnum.NONE) {
+                (vfOrna as any).lowerParentheses = oContainer.accidentalBelowParentheses;
                 vfOrna.setLowerAccidental(
                     VexFlowConverter.ornamentAccidentals(oContainer.AccidentalBelow, oContainer.AccidentalBelowXml) as any);
             }

@@ -651,8 +651,11 @@ export class Stave extends Element {
     if (!this.formatted) this.format();
 
     const num_lines = this.options.num_lines;
-    const width = this.width;
-    const x = this.x;
+    // VexFlowPatch (OSMD): osmdLateStart: the lines, the clef and the signatures begin this much after the stave's start
+    //   (an ossia from the middle of the measure, see StaffLine.lateStart)
+    const late = this.osmdLateStart || 0;
+    const width = this.width - late;
+    const x = this.x + late;
     let y;
 
     // Render lines
@@ -680,9 +683,14 @@ export class Stave extends Element {
     for (let i = 0; i < this.modifiers.length; i++) {
       // Only draw modifier if it has a draw function
       if (typeof this.modifiers[i].draw === 'function') {
+        const moved = late && ['clefs', 'keysignatures', 'timesignatures'].includes(this.modifiers[i].getCategory()) &&
+          this.modifiers[i].getPosition() === StaveModifier.Position.BEGIN;
+        const modifierX = this.modifiers[i].getX();
+        if (moved) this.modifiers[i].setX(modifierX + late);
         this.modifiers[i].applyStyle(this.context);
         this.modifiers[i].draw(this, this.getModifierXShift(i));
         this.modifiers[i].restoreStyle(this.context);
+        if (moved) this.modifiers[i].setX(modifierX);
       }
     }
 

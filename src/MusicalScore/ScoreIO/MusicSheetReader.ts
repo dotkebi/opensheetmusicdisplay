@@ -640,10 +640,13 @@ export class MusicSheetReader /*implements IMusicSheetReader*/ {
     }
 
     private areRhythmInstructionsMixed(rhythmInstructions: RhythmInstruction[]): boolean {
-        for (let i: number = 1; i < rhythmInstructions.length; i++) {
+        // (a time signature that isn't printed is not beside the others: the 4/4 of a hidden alternative part turned the C of the
+        //   solo part into a 4/4)
+        const printed: RhythmInstruction[] = rhythmInstructions.filter(rhythm => rhythm.PrintObject !== false);
+        for (let i: number = 1; i < printed.length; i++) {
             if (
-                Math.abs(rhythmInstructions[i].Rhythm.RealValue - rhythmInstructions[0].Rhythm.RealValue) < 0.000001 &&
-                rhythmInstructions[i].SymbolEnum !== rhythmInstructions[0].SymbolEnum
+                Math.abs(printed[i].Rhythm.RealValue - printed[0].Rhythm.RealValue) < 0.000001 &&
+                printed[i].SymbolEnum !== printed[0].SymbolEnum
             ) {
                 return true;
             }

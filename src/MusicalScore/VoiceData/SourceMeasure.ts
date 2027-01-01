@@ -155,10 +155,15 @@ export class SourceMeasure {
 
     /** Whether the hidden staff would be drawn as an empty measure in a system that shows it because the staff is left out of
      * the print there: no rest is printed in it, and it has no notes. Hidden notes are played in a staff that goes on
-     * (Canon in D in osmd-dart: the viola's staff has print-object="no" in all measures, its notes from m7 on are drawn). */
+     * (Canon in D in osmd-dart: the viola's staff has print-object="no" in all measures, its notes from m7 on are drawn).
+     * A cue note with a tie or slur that isn't printed doesn't count: it only holds the end of the tie or slur into an ossia that
+     * is printed from the next measure on, or out of one (Chopin, Introduction et Polonaise brillante Op.3, cello part of the
+     * Polonaise m95). Same as osmd-dart. */
     public isHiddenStaffEmpty(staffIndex: number): boolean {
         return this.isStaffHidden(staffIndex) && !this.verticalSourceStaffEntryContainers.some(container =>
-            container.StaffEntries[staffIndex]?.VoiceEntries.some(voiceEntry => voiceEntry.Notes.some(note => note.PrintObject || !note.isRest())));
+            container.StaffEntries[staffIndex]?.VoiceEntries.some(voiceEntry =>
+                voiceEntry.Notes.some(note => note.PrintObject ||
+                    !note.isRest() && !(note.IsCueNote && (note.NoteTie || note.NoteSlurs.length > 0)))));
     }
 
     /** Whether the MusicXML says to print a new page (page break). See OSMDOptions.newPageFromXML */
