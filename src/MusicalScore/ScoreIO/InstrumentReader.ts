@@ -142,8 +142,6 @@ export class InstrumentReader {
   private pizzicatoChanges: [Fraction, boolean][] = [];
   private readonly soundTies: Map<string, { note: Note; onset: number }> = new Map();
   private pizzicatoNotes: [Note, Fraction, boolean][] = [];
-  /** The staves (index in the instrument) inside a <beat-repeat>: its slashes stand for the hidden notes written there. */
-  private beatRepeatStaves: Set<number> = new Set<number>();
   /** The measure's notes that can make an octave together, hidden or printed: see playHiddenOctaves(). */
   private octaveNotes: { note: Note, time: number, staff: number }[] = [];
   //TODO: remove line below if it is not needed anymore?
@@ -388,7 +386,6 @@ export class InstrumentReader {
             if (this.isAttributesNodeAtEndOfMeasure(xmlMeasureListArr, xmlNodeIndex, currentFraction)) {
               this.saveClefInstructionAtEndOfMeasure(currentFraction);
             }
-            this.readBeatRepeat(xmlNode);
             const staffDetailsNodes: IXmlElement[] = xmlNode.elements("staff-details"); // there can be multiple, even if redundant. see #1041
             for (const staffDetailsNode of staffDetailsNodes) {
               const printObject: string = staffDetailsNode.attribute("print-object")?.value;
@@ -718,7 +715,8 @@ export class InstrumentReader {
               note.PlaybackPasses = Note.parseTimeOnly(xmlNode.attribute("time-only")?.value);
             }
             if (note && !printObject) {
-              note.PlayHidden = this.beatRepeatStaves.has(noteStaff - 1) ||
+              // (the hidden notes under the slashes of a beat-repeat are the notes they stand for: Paganini, Caprice Op. 1 No. 4 m33)
+              note.PlayHidden = this.openBeatRepeats.has(noteStaff - 1) ||
                 xmlNode.elements("notations").some(notations => notations.elements("other-notation").some(
                   other => other.value.trim() === Note.PlayHiddenXmlToken));
             }
@@ -1550,29 +1548,6 @@ export class InstrumentReader {
     }
     this.pizzicatoChanges = [];
     this.pizzicatoNotes = [];
-  }
-
-  /** Reads the <beat-repeat> of an <attributes>: from its start to its stop, a slash (or several) is drawn instead of the
-   *  notes it repeats, which are written as hidden notes and played (Paganini, Caprice Op. 1 No. 4 m33). Same as osmd-dart. */
-  private readBeatRepeat(attributesNode: IXmlElement): void {
-    for (const measureStyle of attributesNode.elements("measure-style")) {
-      const type: string = measureStyle.element("beat-repeat")?.attribute("type")?.value;
-      if (type !== "start" && type !== "stop") {
-        continue;
-      }
-      // without a number: all staves of the part
-      const number: number = parseInt(measureStyle.attribute("number")?.value, 10);
-      for (let i: number = 0; i < this.instrument.Staves.length; i++) {
-        if (!isNaN(number) && number - 1 !== i) {
-          continue;
-        }
-        if (type === "start") {
-          this.beatRepeatStaves.add(i);
-        } else {
-          this.beatRepeatStaves.delete(i);
-        }
-      }
-    }
   }
 
   /** Whether the note can be one of an octave for playHiddenOctaves(): not a cue or a harmonic (its second note shows the
