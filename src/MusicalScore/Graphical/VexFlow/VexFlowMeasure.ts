@@ -4588,10 +4588,13 @@ export class VexFlowMeasure extends GraphicalMeasure {
                     }
                     // A tuplet opened and closed at one written note or chord (a tremolo standing for its notes) has its number
                     //   too: MusicXML shows it unless show-number is "none". Not one with a single note left to draw here (of a
-                    //   cross-staff tuplet, or beside invisible ones), nor a rest. Same as osmd-dart.
+                    //   cross-staff tuplet, or beside invisible ones), nor a rest, unless show-number is "actual": a triplet whose
+                    //   beamed notes are a tuplet of their own without a number (Brahms, Cello Sonata No. 2 Op. 99 I, piano m42).
+                    //   Same as osmd-dart.
                     const singleLabel: boolean = tupletStaveNotes.length === 1 && tupletBuilder[0].Notes.length === 1 &&
                         !tupletBuilder[0].ShowNumberNoneGivenInXml && tupletBuilder[0].TupletLabelNumber > 0 &&
-                        tupletBuilder[0].Notes[0].some(note => !note.isRest() && note.PrintObject);
+                        tupletBuilder[0].Notes[0].some(note => (!note.isRest() || tupletBuilder[0].ShowNumberActualGivenInXml) &&
+                            note.PrintObject);
                     if (tupletStaveNotes.length > 1 || singleLabel) {
                       const tuplet: Tuplet = tupletBuilder[0];
                       const notesOccupied: number = tuplet.Notes[0][0].NormalNotes;
@@ -5700,9 +5703,29 @@ export class VexFlowMeasure extends GraphicalMeasure {
         }
     }
 
+    /**
+     * Gives the staves of a tuplet's notes in the other staff's measure, which is drawn after this one, the coordinates the
+     * drawer (VexFlowMusicSheetDrawer.drawMeasure) will give them: the number is drawn in the middle between the first and the
+     * last note, and stood a measure or more before its notes while one of them was where the layout had it (Chopin, Cello
+     * Sonata Op. 65, IV piano m48, I piano m92). Same as osmd-dart.
+     */
+    private placeStavesOfTuplet(tuplet: Tuplet): void {
+        if (this.drawingForSkyline) {
+            return;
+        }
+        for (const note of tuplet.Notes.flat()) {
+            const measure: GraphicalMeasure = (this.rules.GNote(note) as VexFlowGraphicalNote)?.parentVoiceEntry?.parentStaffEntry?.parentMeasure;
+            if (measure instanceof VexFlowMeasure && measure !== this) {
+                const position: PointF2D = measure.PositionAndShape.AbsolutePosition;
+                measure.setAbsoluteCoordinates(position.x * unitInPixels, position.y * unitInPixels);
+            }
+        }
+    }
+
     /** Draws a tuplet, its number moved to where [[TupletNumberPlacement]] puts it. */
     private drawTuplet(ctx: Vex.IRenderContext, vftuplet: any, tuplet: Tuplet, voiceID: string): void {
         vftuplet.setContext(ctx);
+        this.placeStavesOfTuplet(tuplet);
         const move: TupletNumberMove = vftuplet.bracketed || !vftuplet.RenderTupletNumber ? undefined :
             this.tupletNumberMove(vftuplet, tuplet, voiceID);
         if (!move) {
