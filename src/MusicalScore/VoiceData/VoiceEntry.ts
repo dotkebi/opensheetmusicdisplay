@@ -71,6 +71,10 @@ export class VoiceEntry {
      *  m4: from the right hand's C4 down to the left hand's D3): their voice entries share this list, and the bracket is drawn
      *  once, at the first note's, see VexFlowMeasure.createNonArpeggiateBracket(). Undefined if there is none. */
     public NonArpeggiateNotes: Note[];
+    /** Whether a thin curve like an opening parenthesis is printed before the chord, from its lowest to its highest note
+     *  (<other-notation type="single">(</other-notation> on one of its notes; Chopin, Cello Sonata Op. 65 II, cello m107-108).
+     *  Drawn like the bracket of NonArpeggiateNotes, over this entry's notes. */
+    public ChordParenthesis: boolean = false;
     /** MusicXML <non-arpeggiate number="n">, undefined if not given. Only used while reading, to group the notes. */
     public NonArpeggiateXmlNumber: string;
     private ornamentContainer: OrnamentContainer;
@@ -185,7 +189,16 @@ export class VoiceEntry {
         return this.notes.some((note: Note) => note.NoteSlurs.some((slur: Slur) =>
             slur.StartNote === note && slur.PlacementXml === placement && slur.isGraceGroupSlur()));
     }
+    /** The side of the group's arc in the XML: of this grace note's slur to the group's main note, where it was of the first slur
+     *  that starts here. That can be a longer one on the other side, and the arc was then drawn on both sides (Kalliwoda,
+     *  Six Nocturnes Op. 186 I, viola m13 and m15: a slur above on to the next notes, one below to the main note). As osmd_dart. */
     public get GraceSlurPlacement(): PlacementEnum {
+        for (const note of this.notes) {
+            const slur: Slur = note.NoteSlurs.find((s: Slur) => s.StartNote === note && s.isGraceGroupSlur());
+            if (slur) {
+                return slur.PlacementXml;
+            }
+        }
         return this.graceSlurPlacement;
     }
     public set GraceSlurPlacement(value: PlacementEnum) {
