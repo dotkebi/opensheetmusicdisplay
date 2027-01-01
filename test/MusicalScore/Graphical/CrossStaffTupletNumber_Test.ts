@@ -78,4 +78,16 @@ describe("Cross-staff tuplet: one number and bracket", () => {
         const below: any = vfTuplets(measure(1, 1))[0];
         expect(below.y_pos).to.be.at.least(lowerStave.getYForLine(4) + 20);
     });
+
+    // the other staff's measure is drawn after this one: its first notes still were where the layout had them, and the number stood
+    //   a measure before them (Chopin, Cello Sonata Op. 65, IV piano m48, I piano m92)
+    it("places the number between its first and its last note in a later measure", async () => {
+        await osmd.load(TestUtils.getScore("test_cross_staff_tuplet_number_later_measure.musicxml"));
+        osmd.render();
+        const tuplet: any = vfTuplets(measure(1, 0))[0];
+        expect(tuplet.notes.length).to.equal(3);
+        expect(tuplet.x_pos).to.be.closeTo(tuplet.notes[0].getStemX(), 0.01);
+        expect(tuplet.x_pos).to.be.greaterThan(measure(1, 0).getVFStave().getX());
+        expect(tuplet.x_pos + tuplet.width).to.be.closeTo(tuplet.notes[2].getStemX(), 0.01);
+    });
 });

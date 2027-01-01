@@ -179,6 +179,14 @@ export abstract class MusicSystem extends GraphicalObject {
         this.staffLines = value;
     }
 
+    /** Whether the system holds one measure only, besides the one after it that shows the next system's clef, key or time signature:
+     *  with that one a long cadenza was pressed into the system like the measures of any other, its staff lines and barline ended
+     *  among its notes (Chopin, Introduction et Polonaise brillante Op.3, m38 before 3/4; Paganini, Caprice 5 m1 before C).
+     *  Same as osmd-dart. */
+    public get HasSingleMeasure(): boolean {
+        return this.staffLines[0]?.Measures.filter((measure: GraphicalMeasure) => !measure.IsExtraGraphicalMeasure).length === 1;
+    }
+
     public get GraphicalMeasures(): GraphicalMeasure[][] {
         return this.graphicalMeasures;
     }

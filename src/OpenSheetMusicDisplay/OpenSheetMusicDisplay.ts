@@ -3,6 +3,7 @@ import { VexFlowMusicSheetCalculator } from "./../MusicalScore/Graphical/VexFlow
 import { VexFlowBackend } from "./../MusicalScore/Graphical/VexFlow/VexFlowBackend";
 import { VexFlowTextMeasurer } from "./../MusicalScore/Graphical/VexFlow/VexFlowTextMeasurer";
 import { MusicSheetReader } from "./../MusicalScore/ScoreIO/MusicSheetReader";
+import { BoundingBox } from "../MusicalScore/Graphical/BoundingBox";
 import { GraphicalMusicSheet } from "./../MusicalScore/Graphical/GraphicalMusicSheet";
 import { MusicSheetCalculator } from "./../MusicalScore/Graphical/MusicSheetCalculator";
 import { VexFlowMusicSheetDrawer } from "./../MusicalScore/Graphical/VexFlow/VexFlowMusicSheetDrawer";
@@ -1880,12 +1881,14 @@ export class OpenSheetMusicDisplay {
             const backend: VexFlowBackend = this.createBackend(this.backendType, page);
             width = viewportWidth;
             if (backend.getOSMDBackendType() === BackendType.SVG && (!this.rules.PageFormat || this.rules.PageFormat.IsUndefined)) {
-                // Match the scroll surface to oversized single-measure systems on this page only.
+                // Match the scroll surface to oversized single-measure systems on this page only. (By where the system ends: one
+                //   narrower than the page that starts after the part names or the brace was cut off at its edge. Chopin,
+                //   Introduction et Polonaise brillante Op. 3, m38)
                 for (const system of page.MusicSystems) {
-                    const line = system.StaffLines[0];
-                    if (line?.Measures.length === 1 && line.PositionAndShape.Size.width * 10 * this.zoom > viewportWidth) {
-                        width = Math.max(width, Math.ceil((line.PositionAndShape.AbsolutePosition.x +
-                            line.PositionAndShape.Size.width + this.rules.PageRightMargin) * 10 * this.zoom));
+                    const shape: BoundingBox = system.StaffLines[0]?.PositionAndShape;
+                    if (system.HasSingleMeasure && (shape.AbsolutePosition.x + shape.Size.width) * 10 * this.zoom > viewportWidth) {
+                        width = Math.max(width, Math.ceil((shape.AbsolutePosition.x + shape.Size.width + this.rules.PageRightMargin) *
+                            10 * this.zoom));
                     }
                 }
             }
