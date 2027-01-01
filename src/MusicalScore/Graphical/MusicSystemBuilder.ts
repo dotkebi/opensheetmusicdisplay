@@ -47,6 +47,9 @@ export class MusicSystemBuilder {
      *  staff line's width where they are wider than the courtesy signs and half the page's right margin, so that they end
      *  inside the page. Same as osmd-dart. */
     public endWordsWidth: (sourceMeasure: SourceMeasure) => number;
+    /** The width (units) of the words drawn at the multiple rest measure a source measure begins
+     *  (MusicSheetCalculator.multiRestWordsWidth()), set by the calculator: it is at least that wide. */
+    public multiRestWordsWidth: (sourceMeasure: SourceMeasure) => number;
     /** The width (units) of a measure ending its staff line that its words need
      *  (MusicSheetCalculator.lastMeasureWordsWidth()), set by the calculator. */
     public lastMeasureWordsWidth: (measures: GraphicalMeasure[]) => number;
@@ -174,7 +177,8 @@ export class MusicSystemBuilder {
             let totalMeasureWidth: number = currentMeasureBeginInstructionsWidth + currentMeasureFirstNoteRoom +
                 currentMeasureEndInstructionsWidth + currentMeasureVarWidth;
             if (this.rules.RenderMultipleRestMeasures && graphicalMeasures[0]?.parentSourceMeasure?.multipleRestMeasures) {
-                currentMeasureVarWidth = this.rules.MultipleRestMeasureDefaultWidth;
+                currentMeasureVarWidth = Math.max(this.rules.MultipleRestMeasureDefaultWidth,
+                                                  this.multiRestWordsWidth?.(graphicalMeasures[0].parentSourceMeasure) ?? 0);
                 totalMeasureWidth = currentMeasureBeginInstructionsWidth + currentMeasureFirstNoteRoom +
                     currentMeasureEndInstructionsWidth + currentMeasureVarWidth;
                 // Set minimumStaffEntriesWidth so stretchMusicSystem uses a correct value (not -1 from constructor)

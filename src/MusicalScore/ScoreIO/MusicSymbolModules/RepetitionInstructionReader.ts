@@ -262,11 +262,12 @@ export class RepetitionInstructionReader {
       newInstruction.WordsFont = drawnWords !== undefined ? RepetitionInstructionReader.wordsFont(wordsNode) : undefined;
       // (not the coda of words with a coda sign, e.g. "Coda" and <coda/>: drawn at the start of the measure with its word, as
       //   before; a coda sign alone is drawn at its time, see the <coda> below)
-      if (symbolPlacement && type !== RepetitionInstructionEnum.Segno && !atBarlineBefore &&
+      if (symbolPlacement && type !== RepetitionInstructionEnum.Segno && (!atBarlineBefore || symbolPlacement.below) &&
           !(type === RepetitionInstructionEnum.Coda && drawnWords === undefined)) {
         // the words are drawn at the staff of their direction, below it if placed below (Schirmer, Twenty-Four Italian Songs and
         //   Arias, Pur dicesti m111: "D.S. al Fine" below the left hand). (A segno from words stays drawn at the start of the measure.)
-        //   Not a jump taken at the barline before: it belongs to the measure before, where the placement's time doesn't apply.
+        //   Of a jump taken at the barline before, which belongs to the measure before, only that it is below the staff: the
+        //   placement's time doesn't apply there (Campagnoli, Caprice No. 40 m37: "Fine").
         newInstruction.SymbolPlacements.push(symbolPlacement);
       }
       newInstruction.MarkedAsTarget = type === RepetitionInstructionEnum.Segno && !!soundNode?.attribute("segno");

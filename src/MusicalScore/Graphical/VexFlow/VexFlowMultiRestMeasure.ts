@@ -76,7 +76,8 @@ export class VexFlowMultiRestMeasure extends VexFlowMeasure {
         this.multiRestElement.setContext(ctx);
         this.multiRestElement.draw();
         // Draw once above the count. Leave the actual hold on the final rest for playback.
-        const end: SourceMeasure = this.parentSourceMeasure.multiRestEnd;
+        // (one measure of rest under a 1 is its own last one: Paganini, Caprice No. 2 m66)
+        const end: SourceMeasure = this.parentSourceMeasure.multiRestEnd ?? this.parentSourceMeasure;
         const staff: number = this.ParentStaff.idInMusicSheet;
         if (end?.VerticalSourceStaffEntryContainers.some(c => c.StaffEntries[staff]?.VoiceEntries.some(v =>
             v.Articulations.some(a => a.printObject && a.articulationEnum === ArticulationEnum.fermata)))) {
@@ -87,6 +88,7 @@ export class VexFlowMultiRestMeasure extends VexFlowMeasure {
             ctx.closeGroup();
         }
         ctx.closeGroup();
+        this.drawBarlineFermatas(ctx);
 
         ctx.closeGroup();
 

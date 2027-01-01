@@ -2004,6 +2004,7 @@ export class VexFlowConverter {
                                                 baseShift: number): number {
         const note: any = art.getNote();
         const stave: any = note?.getStave();
+        art.textLineAtOwnHead = undefined;
         if (!stave) {
             return 0;
         }
@@ -2022,6 +2023,7 @@ export class VexFlowConverter {
         const offset: number = ((art.text_line ?? 0) + (onStemTip ? 0.5 : 1)) * space;
         const natural: number = art.outsideStaffAtStemEnd(above ? start - offset : start + offset) + baseShift;
         let extreme: number = undefined;
+        let nearest: number = undefined; // the end toward the articulation's note of the other voices on that side
         for (const entry of staffEntry.graphicalVoiceEntries) {
             if (entry === ownEntry || entry.parentVoiceEntry?.IsGrace ||
                 !entry.notes.some(n => n.sourceNote.PrintObject && !n.sourceNote.isRest())) {
@@ -2053,6 +2055,8 @@ export class VexFlowConverter {
                     bottom = Math.max(bottom, stemExtents.topY, stemExtents.baseY);
                 }
             }
+            const near: number = above ? bottom : top;
+            nearest = nearest === undefined ? near : above ? Math.max(nearest, near) : Math.min(nearest, near);
             // the articulation (about a space high, drawn above/below its y) doesn't reach this voice: nothing to avoid
             if (above ? bottom <= natural - space || top >= natural : top >= natural + space || bottom <= natural) {
                 continue;
@@ -2063,6 +2067,18 @@ export class VexFlowConverter {
             return 0;
         }
         const margin: number = space / 2;
+        // Vexflow stacks the marks of all voices at a time. Without the other voices' marks under it, it can have room right at its
+        //   own head, as engraved there (Bruch, Romanze Op.85 m41, left hand: the accents of G3, stem up, and of G2, stem down)
+        const stacked: number = onStemTip ? 0 : space * Math.min(...note.modifiers
+            .filter((mark: any) => mark instanceof VF.Articulation && mark.getPosition() === art.getPosition())
+            .map((mark: any) => mark.text_line ?? 0));
+        if (stacked > 0) {
+            const atHead: number = above ? natural + stacked : natural - stacked;
+            if (above ? nearest <= atHead - space - margin : nearest >= atHead + space + margin) {
+                art.textLineAtOwnHead = (art.text_line ?? 0) - stacked / space;
+                return 0;
+            }
+        }
         return above ? Math.min(0, extreme - margin - natural) : Math.max(0, extreme + margin - natural);
     }
 

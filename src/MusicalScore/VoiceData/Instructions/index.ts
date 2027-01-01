@@ -3,6 +3,7 @@
 export * from "./AbstractNotationInstruction";
 export * from "./ClefInstruction";
 export * from "./KeyInstruction";
+export * from "./BeatRepeat";
 export * from "./MeasureRepeatInstruction";
 export * from "./RepetitionInstruction";
 export * from "./RhythmInstruction";
