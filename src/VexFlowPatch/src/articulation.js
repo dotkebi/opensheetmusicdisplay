@@ -96,6 +96,21 @@ const tenutoOffLedgerLine = (type, note, position, snappedLine) => {
   return Math.abs(snappedLine - outermost) <= 1 ? TENUTO_LEDGER_LINE_SHIFT : 0;
 };
 
+// VexFlowPatch: how much farther (staff spaces) an accent goes from its note inside the staff where it would lie in the space next
+//   to the head's: a head and an accent are each about a space high, so they touched (Kalliwoda, Nocturnes Op.186 No.3 m41,
+//   piano: the accent over the lower voice's F2). A note on a line has the accent one and a half spaces from it. Same as
+//   vexflow-dart's accentOffHead().
+const ACCENT_HEAD_SHIFT = 0.25;
+const accentOffHead = (type, note, position, snappedLine) => {
+  if (type !== 'a>' || snappedLine % 1 === 0 || snappedLine < 1 || snappedLine > 5) return 0;
+  const lines = note.getKeyProps().map(({ line }) => line);
+  const outermost = position === ABOVE ? Math.max(...lines) : Math.min(...lines);
+  return Math.abs(snappedLine - outermost) === 1 ? ACCENT_HEAD_SHIFT : 0;
+};
+
+const furtherFromHead = (type, note, position, snappedLine) =>
+  tenutoOffLedgerLine(type, note, position, snappedLine) + accentOffHead(type, note, position, snappedLine);
+
 const isStaveNote = (note) => {
   const noteCategory = note.getCategory();
   return noteCategory === 'stavenotes' || noteCategory === 'gracenotes';
@@ -440,13 +455,22 @@ export class Articulation extends Modifier {
     const position = this.position;
     const offsetDirection = position === ABOVE ? -1 : +1;
     let y = state.y + slurClearanceYShift;
+    if (slurClearanceYShift) y += this.ownHeadShift(state) * state.staffSpace * offsetDirection;
     const articLine = (state.noteY - y) / state.staffSpace + state.noteLine;
     const snappedLine = snapLineToStaff(state.canSitBetweenLines, articLine, position, offsetDirection);
     const centred = isWithinLines(snappedLine, position);
-    y += (Math.abs(snappedLine - articLine) + tenutoOffLedgerLine(this.type, this.note, position, snappedLine)) *
+    y += (Math.abs(snappedLine - articLine) + furtherFromHead(this.type, this.note, position, snappedLine)) *
       state.staffSpace * offsetDirection;
     const top = centred ? y - state.height / 2 : position === ABOVE ? y - state.height : y;
     return top / state.staffSpace;
+  }
+
+  // VexFlowPatch: accentOffHead() where the accent stands without the slur clearance shift: the shift over a slur is counted from
+  //   there, though the accent isn't next to its note any more.
+  ownHeadShift({ y, noteY, staffSpace, noteLine, canSitBetweenLines }) {
+    const offsetDirection = this.position === ABOVE ? -1 : +1;
+    const line = (noteY - y) / staffSpace + noteLine;
+    return accentOffHead(this.type, this.note, this.position, snapLineToStaff(canSitBetweenLines, line, this.position, offsetDirection));
   }
 
   // VexFlowPatch: the top and bottom (px) of the ink draw() puts the articulation at, without the move beyond a slur
@@ -477,7 +501,7 @@ export class Articulation extends Modifier {
     const noteLine = note.getKeyProps()[index].line;
     const articLine = (note.getYs()[index] - y) / staffSpace + noteLine;
     const snappedLine = snapLineToStaff(canSitBetweenLines, articLine, position, offsetDirection);
-    y += (Math.abs(snappedLine - articLine) + tenutoOffLedgerLine(this.type, note, position, snappedLine)) *
+    y += (Math.abs(snappedLine - articLine) + furtherFromHead(this.type, note, position, snappedLine)) *
       staffSpace * offsetDirection;
     const { height } = glyph.getMetrics();
     const top = isWithinLines(snappedLine, position) ? y - height / 2 : position === ABOVE ? y - height : y;
@@ -902,22 +926,23 @@ export class Articulation extends Modifier {
     if (!isTab) {
       const offsetDirection = position === ABOVE ? -1 : +1;
       const noteLine = isTab ? note.positions[index].str : note.getKeyProps()[index].line;
-      const distanceFromNote = (note.getYs()[index] - y) / staffSpace;
-      const articLine = distanceFromNote + noteLine;
-      const snappedLine = snapLineToStaff(canSitBetweenLines, articLine, position, offsetDirection);
       // VexFlowPatch: what the place depends on, without the slur clearance shift, for raisedInkTop()
       this.snapState = {
         y: y - this.slurClearanceYShift - stave.getYForLine(0),
         noteY: note.getYs()[index] - stave.getYForLine(0),
         noteLine, canSitBetweenLines, staffSpace, height: glyph.getMetrics().height,
       };
+      if (this.slurClearanceYShift) y += this.ownHeadShift(this.snapState) * staffSpace * offsetDirection;
+      const distanceFromNote = (note.getYs()[index] - y) / staffSpace;
+      const articLine = distanceFromNote + noteLine;
+      const snappedLine = snapLineToStaff(canSitBetweenLines, articLine, position, offsetDirection);
 
       if (isWithinLines(snappedLine, position)) {
         glyph.setOrigin(0.5, 0.5);
         centred = true;
       }
 
-      y += (Math.abs(snappedLine - articLine) + tenutoOffLedgerLine(this.type, note, position, snappedLine)) *
+      y += (Math.abs(snappedLine - articLine) + furtherFromHead(this.type, note, position, snappedLine)) *
         staffSpace * offsetDirection;
     }
     // An accent squeezed between the bottom line and the first ledger

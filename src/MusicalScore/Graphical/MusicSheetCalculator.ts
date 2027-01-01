@@ -4042,6 +4042,8 @@ export abstract class MusicSheetCalculator {
             }
         }
         const moved: BoundingBox[] = [];
+        // (the line of a later system has its text in the system before)
+        const textOnStaffLine: boolean = staffLine.AbstractExpressions.some(expression => this.expressionTextBox(expression) === ownBox);
         for (const expression of staffLine.AbstractExpressions) {
             const textBox: BoundingBox = this.expressionTextBox(expression);
             // (words beside the dynamic of their time stay on its line with it)
@@ -4057,6 +4059,13 @@ export abstract class MusicSheetCalculator {
             const left: number = textBox.RelativePosition.x + textBox.BorderMarginLeft;
             const right: number = textBox.RelativePosition.x + textBox.BorderMarginRight;
             if (right <= startX || left > endX) {
+                continue;
+            }
+            // (nor words that reach over the line's own text: long words before it, its text moved under them, would be on it;
+            //   Mozart, Violin Concerto No.3 K.216, ed. Marteau, II m10, "(poco f)" from the first beat and "II - - -" from the second)
+            if (textOnStaffLine && ownBox.BorderRight > ownBox.BorderLeft &&
+                textBox.RelativePosition.x + textBox.BorderLeft < ownBox.RelativePosition.x + ownBox.BorderRight &&
+                textBox.RelativePosition.x + textBox.BorderRight > ownBox.RelativePosition.x + ownBox.BorderLeft) {
                 continue;
             }
             const center: number = textBox.RelativePosition.y + (textBox.BorderTop + textBox.BorderBottom) / 2;

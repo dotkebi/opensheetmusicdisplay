@@ -288,9 +288,11 @@ export abstract class MusicSystem extends GraphicalObject {
         if (isFirstSystem) {
             xPosition = this.maxLabelLength + systemLabelsRightMargin - lineWidth / 2;
         }
-        const top: GraphicalMeasure = this.staffLines[0].Measures[0];
+        // (not along an ossia that begins later in the measure, see StaffLine.lateStart)
+        const first: number = this.staffLines.length > 1 && this.staffLines[0].lateStart ? 1 : 0;
+        const top: GraphicalMeasure = this.staffLines[first].Measures[0];
         let bottom: GraphicalMeasure = undefined;
-        if (this.staffLines.length > 1) {
+        if (this.staffLines.length > first + 1) {
             bottom = this.staffLines[this.staffLines.length - 1].Measures[0];
         }
         const leftSystemLine: SystemLine = this.createSystemLine(xPosition, lineWidth, SystemLinesEnum.SingleThin,
@@ -394,7 +396,8 @@ export abstract class MusicSystem extends GraphicalObject {
                 let firstStaffLine: StaffLine = undefined, lastStaffLine: StaffLine = undefined;
                 for (let idx2: number = 0, len2: number = this.staffLines.length; idx2 < len2; ++idx2) {
                     const staffLine: StaffLine = this.staffLines[idx2];
-                    if (staffLine.ParentStaff.ParentInstrument === instrument && staffLine.ParentStaff.Visible) {
+                    if (staffLine.ParentStaff.ParentInstrument === instrument && staffLine.ParentStaff.Visible &&
+                        (firstStaffLine || !staffLine.lateStart)) {
                         firstStaffLine = firstStaffLine ?? staffLine;
                         lastStaffLine = staffLine;
                     }

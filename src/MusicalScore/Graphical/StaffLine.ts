@@ -17,6 +17,8 @@ import { AbstractGraphicalExpression } from "./AbstractGraphicalExpression";
 import { GraphicalPedal } from "./GraphicalPedal";
 import { GraphicalGlissando } from "./GraphicalGlissando";
 import { GraphicalWavyLine } from "./GraphicalWavyLine";
+import { Fraction } from "../../Common/DataObjects/Fraction";
+import { SourceMeasure } from "../VoiceData/SourceMeasure";
 import { GraphicalKeyboardHandBracket } from "./GraphicalKeyboardHandBracket";
 
 /**
@@ -42,6 +44,27 @@ export abstract class StaffLine extends GraphicalObject {
      * (see SourceMeasure.HiddenStaffIndices, MusicSystem.removeHiddenStaffLine()).
      */
     public hiddenInSystem: boolean = false;
+    /**
+     * When the music of the staff begins in the staffline's first measure, if that is where the MusicXML shows the staff again
+     * (SourceMeasure.HiddenStaffIndices) and nothing is printed in it before: an ossia from the middle of a measure. Its lines
+     * begin there, as printed, with the clef, and the brace and the line left of the system leave it out (Chopin, Introduction
+     * et Polonaise brillante Op.3, Polonaise m49, m136, piano: an empty staff of five eighths before the "Ossia"). Else
+     * undefined. Same as osmd-dart.
+     */
+    public get lateStart(): Fraction {
+        const measure: GraphicalMeasure = this.measures[0];
+        const sourceMeasure: SourceMeasure = measure?.parentSourceMeasure;
+        const staffIndex: number = this.parentStaff.idInMusicSheet;
+        const before: SourceMeasure = sourceMeasure?.measureListIndex > 0 ?
+            this.parentStaff.ParentInstrument.GetMusicSheet.SourceMeasures[sourceMeasure.measureListIndex - 1] : undefined;
+        if (!before?.isHiddenStaffEmpty(staffIndex) || sourceMeasure.isStaffHidden(staffIndex)) {
+            return undefined;
+        }
+        const first: GraphicalStaffEntry = measure.staffEntries.find(entry =>
+            entry.graphicalVoiceEntries.some(gve => gve.notes.some(note => note.sourceNote.PrintObject)));
+        return first?.relInMeasureTimestamp.RealValue > 0 ? first.relInMeasureTimestamp : undefined;
+    }
+
     /** The bottom line of the staff line over this one, without its lyrics, over the lyrics above this one (placement="above"),
      *  relative to that staff line. Undefined without lyrics above, see LyricRows.raiseLyricsAbove(). */
     public BottomLineOverLyricsAbove: number;

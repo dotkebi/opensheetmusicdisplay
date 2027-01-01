@@ -362,6 +362,11 @@ export class Ornament extends Modifier {
     }
     if (this.accidentalLower) {
       this.accidentalLower.render(ctx, glyphX, glyphY);
+      if (this.lowerParentheses) {
+        const size = this.accidentalLower.getMetrics();
+        drawLevelEnclosure(ctx, 'parentheses', glyphX - size.width / 2, glyphY - size.height,
+          glyphX + size.width / 2, glyphY, this.note.getStave().getSpacingBetweenLines());
+      }
       glyphY -= this.accidentalLower.getMetrics().height;
       glyphY -= this.render_options.accidentalLowerPadding;
     }

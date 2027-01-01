@@ -880,6 +880,24 @@ export class VexFlowMeasure extends GraphicalMeasure {
     }
 
     /**
+     * How far (px) the lines and the clef of a staff that begins later in the measure (StaffLine.lateStart) stand right of the
+     * measure's start: right before its first note, 0 if there is no room for the clef between them. Same as osmd-dart.
+     */
+    private lateStartShift(): number {
+        const start: Fraction = this.ParentStaffLine?.Measures[0] === this ? this.ParentStaffLine.lateStart : undefined;
+        if (!start) {
+            return 0;
+        }
+        const entry: GraphicalStaffEntry = this.staffEntries.find(staffEntry => staffEntry.relInMeasureTimestamp.Equals(start));
+        // the signs left of its notes (accidentals, grace notes), and half a notehead
+        const left: number = Math.max(...entry.graphicalVoiceEntries.map(gve =>
+            ((gve as VexFlowVoiceEntry).vfStaveNote as any)?.getMetrics?.().modLeftPx ?? 0));
+        const room: number = 1.1 * unitInPixels;
+        return Math.max(0, this.stave.getX() + entry.PositionAndShape.RelativePosition.x * unitInPixels - left - room -
+            this.stave.getNoteStartX());
+    }
+
+    /**
      * Draw this measure on a VexFlow CanvasContext
      * @param ctx
      */
@@ -892,6 +910,7 @@ export class VexFlowMeasure extends GraphicalMeasure {
         this.svgGElement = measureNode; // undefined with the canvas backend
 
         // Draw stave lines
+        (this.stave as any).osmdLateStart = this.lateStartShift();
         this.stave.setContext(ctx).draw();
         this.drawBarlineFermatas(ctx);
         this.drawDirectionFermatas(ctx);

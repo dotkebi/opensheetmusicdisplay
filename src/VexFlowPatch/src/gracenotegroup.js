@@ -310,6 +310,17 @@ export class GraceNoteGroup extends Modifier {
     const spacing = this.getSpacingFromNextModifier();
     this.setSpacingFromNextModifier(spacing +
       (this.position === Modifier.Position.LEFT ? GraceNoteGroup.instructionRoom(note) : 0));
+    // (left of the modifiers of the note's own staff: Modifier.alignSubNotesWithNote() takes the widest of the whole tick
+    //   context, and an arpeggio, grace notes or accidentals of another staff drew these that much further left, at the note
+    //   before: Mozart, Violin Concerto K. 216 I, piano m49, m101, m167, m228. Same as osmd-dart.)
+    const tickContext = note.getTickContext();
+    const others = tickContext.getExtraPx();
+    const own = tickContext.getTickables().filter(tickable => tickable === note ||
+      (note.modifierContext && tickable.modifierContext === note.modifierContext));
+    const ownExtraLeft = Math.max(...own.map(tickable => tickable.extraLeftPx || 0));
+    const ownLeft = note.modifierContext ? note.modifierContext.state.left_shift : 0;
+    this.setSpacingFromNextModifier(this.getSpacingFromNextModifier() +
+      (this.position === Modifier.Position.LEFT ? others.left + others.extraLeft - ownLeft - ownExtraLeft : 0));
     super.alignSubNotesWithNote(subNotes, note);
     this.setSpacingFromNextModifier(spacing);
   }

@@ -76,11 +76,6 @@
           </technical>
         </notations>
       </note>
-      <direction placement="below">
-        <direction-type>
-          <words>poco rit.</words>
-        </direction-type>
-      </direction>
       <note>
         <pitch>
           <step>D</step>
@@ -121,11 +116,6 @@
       </barline>
     </measure>
     <measure number="257">
-      <direction placement="below">
-        <direction-type>
-          <dashes type="start" number="1"/>
-        </direction-type>
-      </direction>
       <note>
         <pitch>
           <step>B</step>
@@ -203,11 +193,6 @@
           </technical>
         </notations>
       </note>
-      <direction placement="below">
-        <direction-type>
-          <dashes type="stop" number="1"/>
-        </direction-type>
-      </direction>
       <barline location="right">
         <bar-style>regular</bar-style>
       </barline>

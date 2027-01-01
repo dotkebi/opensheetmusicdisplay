@@ -1124,6 +1124,7 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       }
       this.setTrillLineRooms(measure as VexFlowMeasure);
       this.setDisplacedHeadRooms(measure as VexFlowMeasure);
+      this.setFermataRooms(measure as VexFlowMeasure);
       // all voices that belong to one stave are collectively added to create a common context in VexFlow.
       formatter.joinVoices(voices);
     }
@@ -1389,6 +1390,32 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       if (last instanceof VF.StaveNote && (last as any).displaced && last.getStemDirection() === VF.Stem.UP) {
         (last as any).osmdRoomAtEnd = Math.max((last as any).osmdRoomAtEnd ?? 0,
                                                2 * (last as any).getGlyphWidth() + VexFlowMusicSheetCalculator.displacedHeadRoomAtEndPx);
+      }
+    }
+  }
+
+  /** The room (px) between the fermatas of two notes or rests in a row: about a staff space. */
+  private static readonly fermataGapPx: number = 10;
+
+  /** Asks the formatter for a gap between the fermatas of two notes or rests in a row on the same side: each takes half of its width
+   *  beside its note, so in a full measure the ends of the two arcs touched and read as one sign (Chopin, Introduction et
+   *  Polonaise brillante Op.3, introduction m38, cello: the half note and the half rest). osmd-dart's measures have room for it already. */
+  private setFermataRooms(measure: VexFlowMeasure): void {
+    const fermata: (note: any, position: number) => any = (note, position) => note instanceof VF.StaveNote ?
+      (note as any).getModifiers().find((modifier: any) => modifier instanceof VF.Articulation &&
+        ((modifier as any).type === "a@a" || (modifier as any).type === "a@u") && modifier.getPosition() === position) : undefined;
+    for (const voiceID in measure.vfVoices) {
+      if (!measure.vfVoices.hasOwnProperty(voiceID)) { continue; }
+      const notes: any[] = measure.vfVoices[voiceID].getTickables();
+      for (let i: number = 0; i + 1 < notes.length; i++) {
+        for (const position of [VF.Modifier.Position.ABOVE, VF.Modifier.Position.BELOW]) {
+          const own: any = fermata(notes[i], position);
+          if (own && fermata(notes[i + 1], position)) {
+            notes[i].osmdRoomAfter = Math.max(notes[i].osmdRoomAfter ?? 0,
+                                              own.getWidth() / 2 + VexFlowMusicSheetCalculator.fermataGapPx);
+            notes[i].osmdFermataRoom = true;
+          }
+        }
       }
     }
   }
@@ -7263,7 +7290,10 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
    * by the end of the start note's system: a slur from its start note to the voice's last note there, one curve between the
    * staves (CrossStaffCurve) that goes on to the end of the system (GraphicalSlur.toSystemEnd). It was cut at a barline
    * within the system into a piece on each staff, the first running over a staff the voice had left (Beethoven, Cello
-   * Sonata Op. 69 I, piano m51-52; Rachmaninoff, Cello Sonata II, piano m92). Undefined where the pieces stay as they are:
+   * Sonata Op. 69 I, piano m51-52; Rachmaninoff, Cello Sonata II, piano m92). So too where the voice's beams go to and fro between
+   * the staves and it ends the system back on the start note's, the slur placed on the end note's side: to its last note on the
+   * end note's staff (Chopin, Cello Sonata Op. 65 I, piano m6-9: over the right hand's notes to the end of m8, its last four
+   * sixteenths in the left hand's staff). Undefined where the pieces stay as they are:
    * no XML placement, a slur running between the staves or over its beam on the other staff. Same as osmd-dart.
    */
   private crossStaffFirstPiece(slur: Slur): Slur {
@@ -7275,8 +7305,11 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       this.rules.GNote(slur.StartNote)?.parentVoiceEntry?.parentStaffEntry?.parentMeasure?.ParentStaffLine?.ParentMusicSystem;
     const from: number = slur.StartNote.getAbsoluteTimestamp().RealValue;
     const to: number = slur.EndNote.getAbsoluteTimestamp().RealValue;
+    const endStaff: Staff = slur.EndNote.ParentStaff;
     let last: Note = undefined;
     let lastTime: number = from;
+    let lastOnEndStaff: Note = undefined;
+    let beamedAcross: boolean = false;
     for (const voiceEntry of slur.StartNote.ParentVoiceEntry.ParentVoice.VoiceEntries) {
       const note: Note = voiceEntry.IsGrace ? undefined : voiceEntry.Notes.find(n => !n.isRest() && n.PrintObject);
       const time: number = note?.getAbsoluteTimestamp().RealValue;
@@ -7286,9 +7319,17 @@ export class VexFlowMusicSheetCalculator extends MusicSheetCalculator {
       if (this.rules.GNote(note)?.parentVoiceEntry?.parentStaffEntry?.parentMeasure?.ParentStaffLine?.ParentMusicSystem === system) {
         last = note;
         lastTime = time;
+        if (note.ParentStaff === endStaff) {
+          lastOnEndStaff = note;
+          beamedAcross ||= !!note.NoteBeam?.Notes.some(beamed => beamed.ParentStaff === slur.StartNote.ParentStaff);
+        }
       }
     }
-    if (!system || !last || last.ParentStaff !== slur.EndNote.ParentStaff) {
+    if (last && last.ParentStaff !== endStaff && beamedAcross && slur.PlacementXml ===
+        (endStaff.idInMusicSheet < slur.StartNote.ParentStaff.idInMusicSheet ? PlacementEnum.Above : PlacementEnum.Below)) {
+      last = lastOnEndStaff;
+    }
+    if (!system || !last || last.ParentStaff !== endStaff) {
       return undefined;
     }
     const piece: Slur = new Slur();
